@@ -215,8 +215,11 @@ public final class Hj212AccessService implements SmartLifecycle {
 
     // ---------------- 密钥 ----------------
 
-    /** 现场机请求换钥（1014，附录 C.7）：生成新密钥，用旧密钥加密下发（C.8），执行成功后在 {@link #onKeyChanged} 换上。 */
-    private void rotateKey(Hj212Packet request) {
+    /**
+     * 现场机请求换钥（1014，附录 C.7）：生成新密钥，用旧密钥加密下发（C.8），执行成功后在 {@link #onKeyChanged} 换上。
+     * 新密钥发回请求进来的那条连接：同一 MN 可能有多条连接，最近活跃的那条不一定是持有旧密钥的真设备
+     */
+    private void rotateKey(Session from, Hj212Packet request) {
         String mn = request.getMn();
         if (!props.getKey().isAutoRotate() || vault.keys(mn).isEmpty()) {
             return;
@@ -229,7 +232,8 @@ public final class Hj212AccessService implements SmartLifecycle {
         }
         String newKey = Hj212Crypto.newKey();
         String created = LocalDateTime.now(GMT8).format(SK_TIME);
-        server.getCommandSender().send(Hj212Request.of(mn, "1014").param("SKCreateTime", created).param("NewSK", newKey))
+        server.getCommandSender().send(Hj212Request.of(mn, "1014").param("SKCreateTime", created).param("NewSK", newKey)
+                        .channel(from.getChannel()))
                 .whenComplete((r, e) -> {
                     if (e != null || !r.isSuccess()) {
                         log.warn("数采仪 {} 换钥失败：{}", mn, e != null ? e.toString() : r);

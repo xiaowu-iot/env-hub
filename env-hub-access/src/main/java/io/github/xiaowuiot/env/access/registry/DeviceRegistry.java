@@ -42,6 +42,11 @@ public class DeviceRegistry implements DeviceDirectory {
         return p;
     }
 
+    /** 把档案恢复成之前的样子（赋码失败回滚用）。 */
+    public void restore(DeviceProfile profile) {
+        devices.put(profile.mn(), profile);
+    }
+
     public boolean remove(String mn) {
         return devices.remove(mn) != null;
     }

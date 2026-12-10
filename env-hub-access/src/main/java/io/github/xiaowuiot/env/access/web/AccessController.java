@@ -75,16 +75,19 @@ public class AccessController {
     static final String KEY_PATTERN = "^$|^[0-9A-Za-z]{16}$";
 
     /**
-     * @param keyFingerprint 密钥指纹（前后各 4 位），没有登记为空
+     * @param keyFingerprint 密钥指纹（SHA-256 前 8 位十六进制），没有登记为空
      */
     public record DeviceView(String mn, long dauId, String siteName, EncryptMode encrypt, String detectedVersion,
                              boolean autoCreated, boolean online, int connections, String keyFingerprint,
                              Instant keyExpiresAt, Instant createdAt) {
     }
 
+    /**
+     * @param reactivate MN 已经登记过时必须为 true 才覆盖（重新激活），否则拒绝
+     */
     public record ApproveForm(@NotBlank @Size(max = 24) String mn, @Size(max = 32) String password,
                               EncryptMode encrypt, @Pattern(regexp = KEY_PATTERN) String key,
-                              @Size(max = 64) String siteName) {
+                              @Size(max = 64) String siteName, Boolean reactivate) {
     }
 
     public record ActivationResult(String mn, boolean success, int qnRtn, Integer exeRtn) {
@@ -163,13 +166,14 @@ public class AccessController {
         return ApiResponse.ok(activation.pending());
     }
 
-    @Operation(summary = "联网激活：赋码", description = "登记新 MN（和初始密钥），从原连接下发 1002，等现场机 9012")
+    @Operation(summary = "联网激活：赋码", description = "登记新 MN，从原连接下发 1002，等现场机 9012，成功后登记初始密钥；"
+            + "失败时登记恢复原样。MN 已登记时要带 reactivate=true；同一硬件序号出现在多条连接上时拒绝")
     @PreAuthorize("hasAuthority('dau:activate')")
     @PostMapping("/activations/{hardwareSn}/approve")
     public ApiResponse<ActivationResult> approve(@PathVariable String hardwareSn, @Valid @RequestBody ApproveForm form) {
         Hj212CommandSender.Result r = await(activation.approve(hardwareSn, new ActivationService.Approval(
                 form.mn().trim(), blankToNull(form.password()), form.encrypt(), blankToNull(form.key()),
-                blankToNull(form.siteName()))));
+                blankToNull(form.siteName()), Boolean.TRUE.equals(form.reactivate()))));
         return ApiResponse.ok(new ActivationResult(form.mn().trim(), r.isSuccess(), r.qnRtn, r.exeRtn));
     }
 

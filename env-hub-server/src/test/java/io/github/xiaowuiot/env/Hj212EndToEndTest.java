@@ -42,6 +42,7 @@ import static org.awaitility.Awaitility.await;
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "eh.roles=access",
+        "eh.access.admin-token=" + Hj212EndToEndTest.ADMIN_TOKEN,
         "eh.hj212.port=0",
         "eh.media.port=0",
         "eh.hj212.devices[0].mn=" + Hj212EndToEndTest.MN_2017,
@@ -54,6 +55,7 @@ class Hj212EndToEndTest {
     static final String MN_2017 = "8888888" + "0000000000000000" + "1";
     static final String NEW_MN_2025 = "010000A8900016F000169DC0";
     static final String KEY = "1234567890abcdef";
+    static final String ADMIN_TOKEN = "e2e-admin-token";
     static final String UNKNOWN_MN = "7777777" + "0000000000000000" + "1";
 
     @TempDir
@@ -119,7 +121,20 @@ class Hj212EndToEndTest {
         HubEvent.ActivationRequested req = (HubEvent.ActivationRequested) awaitEvent(
                 e -> e instanceof HubEvent.ActivationRequested);
         assertThat(req.hardware()).containsEntry("i23005", d2025.hardwareSn());
-        assertThat(get("/api/v1/access/activations")).contains(d2025.hardwareSn());
+        assertThat(req.remoteAddress()).contains("127.0.0.1");
+        // 只开接入角色：管理接口必须带内部令牌
+        HttpResponse<String> anonymous = http.send(HttpRequest.newBuilder(uri("/api/v1/access/activations")).GET()
+                .build(), HttpResponse.BodyHandlers.ofString());
+        assertThat(anonymous.statusCode()).isEqualTo(401);
+        HttpResponse<String> wrongToken = http.send(HttpRequest.newBuilder(uri("/api/v1/access/devices"))
+                .header("X-Admin-Token", "wrong").GET().build(), HttpResponse.BodyHandlers.ofString());
+        assertThat(wrongToken.statusCode()).isEqualTo(401);
+        assertThat(get("/api/v1/access/activations")).contains(d2025.hardwareSn()).contains("remoteAddress");
+        // MN 已登记（这里用 2017 那台的 MN）：不带 reactivate 拒绝，不下发 1002
+        HttpResponse<String> taken = post("/api/v1/access/activations/" + d2025.hardwareSn() + "/approve",
+                "{\"mn\":\"" + MN_2017 + "\"}");
+        assertThat(taken.statusCode()).as(taken.body()).isEqualTo(409);
+        assertThat(d2025.mn()).isEmpty();
         HttpResponse<String> approved = post("/api/v1/access/activations/" + d2025.hardwareSn() + "/approve",
                 "{\"mn\":\"" + NEW_MN_2025 + "\",\"key\":\"" + KEY + "\",\"siteName\":\"2 号烟囱\"}");
         assertThat(approved.statusCode()).as(approved.body()).isEqualTo(200);
@@ -166,14 +181,15 @@ class Hj212EndToEndTest {
     }
 
     private String get(String path) throws Exception {
-        HttpResponse<String> r = http.send(HttpRequest.newBuilder(uri(path)).GET().build(),
-                HttpResponse.BodyHandlers.ofString());
+        HttpResponse<String> r = http.send(HttpRequest.newBuilder(uri(path)).header("X-Admin-Token", ADMIN_TOKEN)
+                .GET().build(), HttpResponse.BodyHandlers.ofString());
         assertThat(r.statusCode()).as(r.body()).isEqualTo(200);
         return r.body();
     }
 
     private HttpResponse<String> post(String path, String body) throws Exception {
-        return http.send(HttpRequest.newBuilder(uri(path)).header("Content-Type", "application/json")
+        return http.send(HttpRequest.newBuilder(uri(path)).header("X-Admin-Token", ADMIN_TOKEN)
+                .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(body)).build(), HttpResponse.BodyHandlers.ofString());
     }
 

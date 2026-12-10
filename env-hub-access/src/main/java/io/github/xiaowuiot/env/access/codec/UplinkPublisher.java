@@ -22,7 +22,7 @@ import java.time.format.DateTimeParseException;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
-import java.util.function.Consumer;
+import java.util.function.BiConsumer;
 
 /**
  * 协议库交上来的报文 → 总线事件（详细设计 2.1）。应答（9013 / 9014）由协议库按 Flag 的应答位回，这里只发事件，
@@ -45,7 +45,7 @@ public final class UplinkPublisher implements Hj212Server.Listener {
     private final ProtocolZone zone;
     private final Clock clock;
     private final Counter upMessages;
-    private volatile Consumer<Hj212Packet> keyRequestHandler = p -> {
+    private volatile BiConsumer<Session, Hj212Packet> keyRequestHandler = (s, p) -> {
     };
 
     public UplinkPublisher(EventBus bus, DeviceRegistry registry, ProtocolZone zone, Clock clock, MeterRegistry meters) {
@@ -57,8 +57,8 @@ public final class UplinkPublisher implements Hj212Server.Listener {
                 : Counter.builder("eh.access.messages").tag("direction", "up").register(meters);
     }
 
-    /** 现场机请求换钥（1014）时调用，自动换钥在这里接上。 */
-    public void onKeyRequest(Consumer<Hj212Packet> handler) {
+    /** 现场机请求换钥（1014）时调用，带上请求来自的会话（连接），自动换钥在这里接上。 */
+    public void onKeyRequest(BiConsumer<Session, Hj212Packet> handler) {
         this.keyRequestHandler = handler;
     }
 
@@ -80,7 +80,7 @@ public final class UplinkPublisher implements Hj212Server.Listener {
             bus.publish(event);
         }
         if (Hj212Commands.SECRET_KEY.equals(p.getCn())) {
-            keyRequestHandler.accept(p);
+            keyRequestHandler.accept(session, p);
         }
         return CompletableFuture.completedFuture(null);
     }

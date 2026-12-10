@@ -11,6 +11,11 @@ eh:
   # 平台默认语言（zh-CN / en）：通知、导出、定时报告用它
   locale: zh-CN
 
+  # 没开 platform 角色的进程（只跑 access）没有登录和权限点：接入管理接口 /api/v1/access/** 要带请求头
+  # X-Admin-Token，值等于这里；不配置时这些接口一律拒绝。开了 platform 角色时走平台登录，不用这一项
+  # access:
+  #   admin-token: 换成足够长的随机串
+
   hj212:
     # 数采仪接入端口
     port: 9212

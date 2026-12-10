@@ -32,7 +32,8 @@ class LocalKeyVaultTest {
         assertThat(vault.keys("MN1")).singleElement()
                 .satisfies(k -> assertThat(new String(k, StandardCharsets.US_ASCII)).isEqualTo("1234567890abcdef"));
         assertThat(vault.info("MN1")).hasValueSatisfying(i -> {
-            assertThat(i.fingerprint()).isEqualTo("1234********cdef");
+            // SHA-256 前 8 位十六进制，不露密钥字符
+            assertThat(i.fingerprint()).isEqualTo("8E9916C5");
             assertThat(i.expiresAt()).isEqualTo(t0.plus(Duration.ofDays(90)));
         });
 

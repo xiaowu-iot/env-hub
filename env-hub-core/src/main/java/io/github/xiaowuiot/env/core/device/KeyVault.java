@@ -26,7 +26,7 @@ public interface KeyVault {
     Optional<KeyInfo> info(String mn);
 
     /**
-     * @param fingerprint  如 {@code ab12********9z0y}
+     * @param fingerprint  SHA-256(密钥) 的前 8 位十六进制（大写），如 {@code 8E9916C5}；不含密钥原文字符
      * @param skCreateTime 报文里的 SKCreateTime 原样
      */
     record KeyInfo(String fingerprint, String skCreateTime, Instant createdAt, Instant expiresAt) {
