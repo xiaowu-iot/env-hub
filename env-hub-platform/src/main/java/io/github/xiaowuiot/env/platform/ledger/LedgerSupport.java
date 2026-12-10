@@ -4,6 +4,7 @@ import io.github.xiaowuiot.env.core.common.BizException;
 import io.github.xiaowuiot.env.core.common.CommonError;
 import io.github.xiaowuiot.env.core.device.DeviceDirectory;
 import io.github.xiaowuiot.env.core.i18n.Messages;
+import io.github.xiaowuiot.env.core.security.AccessGuard;
 import io.github.xiaowuiot.env.platform.common.DataScope;
 import io.github.xiaowuiot.env.platform.security.DataScopeResolver;
 import lombok.RequiredArgsConstructor;
@@ -30,9 +31,18 @@ public class LedgerSupport {
     private final SiteRepository sites;
     private final DataScopeResolver scopes;
     private final DeviceDirectory directory;
+    private final AccessGuard guard;
 
     public DataScope scope() {
         return scopes.current();
+    }
+
+    /**
+     * 当前用户能不能看报文里的访问密码原文：有密钥管理权限（dau:key）的能看，其他的接口返回时打码
+     * （{@link io.github.xiaowuiot.env.core.device.FrameMasks}；库里、内存里保留原文，排查密码错误用）。
+     */
+    public boolean canSeePassword() {
+        return guard.hasPermission("dau:key");
     }
 
     /** 站点存在、当前用户能看。 */

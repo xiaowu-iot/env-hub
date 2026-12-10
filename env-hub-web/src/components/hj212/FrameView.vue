@@ -2,7 +2,14 @@
 import { computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useFactorStore } from '@/stores/factor'
-import { formatHjTime, maskSecret, parseFrame, type CpItem } from '@/utils/hj212'
+import {
+  formatHjTime,
+  hasMaskedSecret,
+  isMaskedValue,
+  maskSecret,
+  parseFrame,
+  type CpItem,
+} from '@/utils/hj212'
 
 /**
  * 报文逐段显示：包头、长度、QN / ST / CN / PW / MN / Flag、CP 各字段、CRC、包尾分色；
@@ -45,9 +52,12 @@ const HEADER_CLASS: Record<string, string> = {
 const FACTOR_FIELD = /^([a-zA-Z][0-9a-zA-Z]{5}|L[0-9A-Za-z]{1,3})-([A-Za-z]+)$/
 const TIME_KEYS = new Set(['DataTime', 'BeginTime', 'EndTime', 'SystemTime', 'RestartTime', 'SKCreateTime'])
 
-// 解密过的、解不开的密文：本地算不了 CRC，以接入层的结果为准
+// 后端打过码（访问密码、新密钥、新密码）：数据段和链路上的不一样，本地算的长度和 CRC 不作数
+const masked = computed(() => hasMaskedSecret(props.frame))
+
+// 解密过的、解不开的密文、打过码的：本地算不了 CRC，以接入层的结果为准
 const crcPassed = computed(() =>
-  props.decrypted || props.decryptFailed ? props.crcOk !== false : p.value.crcOk,
+  props.decrypted || props.decryptFailed || masked.value ? props.crcOk !== false : p.value.crcOk,
 )
 
 function segName(key: string): string {
@@ -63,7 +73,7 @@ function headerMeaning(key: string, value: string): string {
     case 'CN':
       return te(`hj212.cn.${value}`) ? t(`hj212.cn.${value}`) : t('hj212.detail.unknownCn')
     case 'PW':
-      return t('hj212.detail.pw')
+      return isMaskedValue(value) ? t('hj212.detail.pwMasked') : t('hj212.detail.pw')
     case 'MN':
       return value.length === 0 ? t('hj212.detail.mnEmpty') : t('hj212.detail.mnLength', { n: value.length })
     case 'PNUM':
@@ -192,12 +202,13 @@ const inline = computed<Segment[]>(() => {
           <td class="mono">{{ p.lenDecl }}</td>
           <td>
             <template v-if="decrypted">{{ t('hj212.detail.encryptedLen') }}</template>
+            <template v-else-if="masked">{{ t('hj212.detail.maskedLen') }}</template>
             <template v-else>
               {{ t('hj212.detail.length', { decl: Number.parseInt(p.lenDecl, 10), actual: p.lenActual }) }}
             </template>
           </td>
           <td class="ok">
-            <span v-if="decrypted" class="muted">—</span>
+            <span v-if="decrypted || masked" class="muted">—</span>
             <el-icon v-else-if="p.lenOk" color="var(--el-color-success)"><CircleCheck /></el-icon>
             <el-icon v-else color="var(--el-color-danger)"><CircleClose /></el-icon>
           </td>
@@ -260,6 +271,7 @@ const inline = computed<Segment[]>(() => {
           <td class="mono">{{ p.crc }}</td>
           <td>
             <template v-if="decrypted">{{ t('hj212.detail.encryptedCrc') }}</template>
+            <template v-else-if="masked">{{ t('hj212.detail.maskedCrc') }}</template>
             <template v-else>{{ t('hj212.detail.crc', { crc: p.crcCalc }) }}</template>
           </td>
           <td class="ok">

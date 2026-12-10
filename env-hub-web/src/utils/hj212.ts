@@ -129,11 +129,27 @@ export interface ParsedFrame {
   ack: boolean
 }
 
-/** 密钥字段不显示原文（6.4.3 f：不以明文显示密钥） */
-export const SECRET_FIELDS = new Set(['NewSK'])
+/** 密钥字段不显示原文（6.4.3 f：不以明文显示密钥）；新访问密码同样不显示 */
+export const SECRET_FIELDS = new Set(['NewSK', 'NewPW'])
 
 export function maskSecret(key: string, value: string): string {
   return SECRET_FIELDS.has(key) && value ? '*'.repeat(value.length) : value
+}
+
+/** 后端打过码的字段：访问密码 PW（没有密钥管理权限时）、新密钥 NewSK、新密码 NewPW，值全是星号 */
+const MASKED_FIELD = /(?:^|[;&])(?:PW|NewPW|NewSK)=\*+(?=[;&]|$)/
+
+/** 访问密码是不是被打了码（全是星号） */
+export function isMaskedValue(value: string | undefined): boolean {
+  return !!value && /^\*+$/.test(value)
+}
+
+/**
+ * 报文里有没有后端打过码的字段。打码改了数据段，本地算出的长度和 CRC 对不上原报文，
+ * 这时以接入层的校验结果为准
+ */
+export function hasMaskedSecret(frame: string): boolean {
+  return MASKED_FIELD.test(frame)
 }
 
 function parseItems(text: string): [string, string][] {

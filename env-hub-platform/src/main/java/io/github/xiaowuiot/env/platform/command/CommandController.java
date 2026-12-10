@@ -10,7 +10,9 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -48,12 +50,20 @@ public class CommandController {
         return ApiResponse.ok(service.get(id));
     }
 
-    @Operation(summary = "开始临时抓包", description = "这台数采仪接下来收发的报文全部记下（默认 10 分钟、1000 帧），24 小时后清理")
+    @Operation(summary = "开始临时抓包", description = "这台数采仪接下来收发的报文全部记下（默认 10 分钟、1000 帧，最多 10000 帧），"
+            + "24 小时后清理；同一台同时只能有一个进行中的任务，已有时返回 409，data 是那个任务的 ID")
     @PreAuthorize("hasAuthority('raw:capture')")
     @Audited(module = "raw", action = "临时抓包", target = "#form.dauId()")
     @PostMapping("/raw-captures")
     public ApiResponse<Long> capture(@Valid @RequestBody CommandService.CaptureForm form) {
         return ApiResponse.ok(service.capture(form));
+    }
+
+    /** 已有进行中的抓包任务：409，data 带上那个任务的 ID，页面可以直接跳过去看 */
+    @ExceptionHandler(CommandService.CaptureActiveException.class)
+    ResponseEntity<ApiResponse<Long>> captureActive(CommandService.CaptureActiveException e) {
+        return ResponseEntity.status(e.getError().httpStatus())
+                .body(new ApiResponse<>(e.getError().code(), e.getMessage(), e.captureId()));
     }
 
     @Operation(summary = "抓包任务", description = "某台数采仪最近的抓包任务")

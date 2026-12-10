@@ -4,6 +4,7 @@ import io.github.xiaowuiot.env.core.config.ConditionalOnHubRole;
 import io.github.xiaowuiot.env.core.config.HubRole;
 import io.github.xiaowuiot.env.core.device.DeviceDirectory;
 import io.github.xiaowuiot.env.core.i18n.Messages;
+import io.github.xiaowuiot.env.core.security.AccessGuard;
 import io.github.xiaowuiot.env.platform.org.OrgReferenceCheck;
 import io.github.xiaowuiot.env.platform.security.DataScopeResolver;
 import io.github.xiaowuiot.env.platform.security.SiteOrgLookup;
@@ -18,8 +19,9 @@ import org.springframework.context.annotation.Configuration;
 class LedgerConfiguration {
 
     @Bean
-    LedgerSupport ledgerSupport(SiteRepository sites, DataScopeResolver scopes, DeviceDirectory directory) {
-        return new LedgerSupport(sites, scopes, directory);
+    LedgerSupport ledgerSupport(SiteRepository sites, DataScopeResolver scopes, DeviceDirectory directory,
+                                AccessGuard guard) {
+        return new LedgerSupport(sites, scopes, directory, guard);
     }
 
     @Bean

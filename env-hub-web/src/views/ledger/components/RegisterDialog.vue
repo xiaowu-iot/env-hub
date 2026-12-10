@@ -5,7 +5,7 @@ import type { FormRules } from 'element-plus'
 import { pendingDeviceApi } from '@/api/ledger'
 import { useFormDialog } from '@/composables/useFormDialog'
 import type { EncryptMode, PendingDevice, PendingRegister, ProtocolVersion } from '@/types/ledger'
-import { parseFrame } from '@/utils/hj212'
+import { isMaskedValue, parseFrame } from '@/utils/hj212'
 import SiteSelect from '@/components/ledger/SiteSelect.vue'
 
 /** 未登记设备一键登记：版本、密码按最近一帧预填 */
@@ -40,8 +40,8 @@ watch(visible, (v) => {
   const version: ProtocolVersion = p && p.version !== 'unknown' && !p.error ? p.version : 'AUTO'
   dialog.open(props.device.id, {
     siteId: '',
-    // 报文里的 PW 就是现场机的访问密码，预填省得再去现场问
-    password: p?.header.PW ?? '',
+    // 报文里的 PW 就是现场机的访问密码，预填省得再去现场问；没有密钥管理权限时后端给的是星号，不预填
+    password: p?.header.PW && !isMaskedValue(p.header.PW) ? p.header.PW : '',
     protocolVersion: version,
     // 能看懂明文说明没加密；2025 设备登记后建议在台账里改成必须加密并录初始密钥
     encryptMode: version === '2025' ? 'OPTIONAL' : 'NONE',

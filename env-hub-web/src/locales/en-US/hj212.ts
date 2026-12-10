@@ -173,6 +173,9 @@ export default {
       'Encrypted frame: the length on the wire counts the ciphertext; this shows the decrypted text',
     crc: 'Computed {crc} (over the data from QN to the end of CP)',
     encryptedCrc: 'Encrypted frame: CRC is checked on the ciphertext by the access layer',
+    maskedLen:
+      'Secrets in this frame are masked; the length is checked by the access layer on the original frame',
+    maskedCrc: 'Secrets in this frame are masked; CRC is checked by the access layer on the original frame',
     decryptFailed:
       'The ciphertext cannot be decrypted with the registered keys; the keys are probably out of sync (for example the platform reset the key while the unit still uses the old one). The ciphertext in CP is shown in hex and the frame was not stored as data',
     tailOk: 'CR LF',
@@ -181,6 +184,7 @@ export default {
     unknownSt: 'Unknown system code',
     unknownCn: 'Unknown command code',
     pw: 'Compared with the password in the ledger',
+    pwMasked: 'Masked; shown only to users with key management permission (dau:key)',
     mnEmpty: 'Empty (2025 device waiting for activation)',
     mnLength: '{n} characters',
     pnum: '{n} packets in total',

@@ -6,6 +6,7 @@ import io.github.xiaowuiot.env.core.common.Ids;
 import io.github.xiaowuiot.env.core.common.PageResult;
 import io.github.xiaowuiot.env.core.config.ConditionalOnHubRole;
 import io.github.xiaowuiot.env.core.config.HubRole;
+import io.github.xiaowuiot.env.core.device.FrameMasks;
 import io.github.xiaowuiot.env.core.i18n.Messages;
 import io.github.xiaowuiot.env.platform.common.DataScope;
 import io.github.xiaowuiot.env.platform.common.PageQuery;
@@ -54,10 +55,10 @@ public class CommandService {
 
     /**
      * @param minutes   抓多久，默认 10 分钟，最长 24 小时
-     * @param maxFrames 最多抓几帧，默认 1000
+     * @param maxFrames 最多抓几帧，默认 1000，最多 10000
      */
     public record CaptureForm(@NotNull Long dauId, @Min(1) @Max(1440) Integer minutes,
-                              @Min(1) @Max(100_000) Integer maxFrames) {
+                              @Min(1) @Max(10_000) Integer maxFrames) {
     }
 
     public record CaptureView(long id, long dauId, String mn, Instant startedAt, Instant endsAt, int maxFrames,
@@ -138,7 +139,14 @@ public class CommandService {
         if (d.getMn() == null) {
             throw BizException.i18n(CommonError.BAD_REQUEST, "platform.dau.mnRequired");
         }
+        // 锁住这台数采仪的行：同时两个请求不会各建一个任务
+        daus.lockById(d.getId());
         Instant now = clock.instant();
+        for (RawCapture existing : captures.findByDauIdAndEndsAtAfter(d.getId(), now)) {
+            if (existing.getFrameCount() < existing.getMaxFrames()) {
+                throw new CaptureActiveException(existing.getId());
+            }
+        }
         RawCapture c = new RawCapture();
         c.setId(Ids.next());
         c.setDauId(d.getId());
@@ -168,8 +176,25 @@ public class CommandService {
         RawCapture c = captures.findById(captureId)
                 .orElseThrow(() -> BizException.notFound(Messages.get("platform.entity.capture")));
         loadDau(c.getDauId());
+        // 访问密码：有 dau:key 的给原文，其他打码（库里保留原文）
+        boolean plain = support.canSeePassword();
         return frames.findTop5000ByCaptureIdOrderByIdDesc(captureId).stream().map(f -> new FrameView(f.getId(),
-                f.getReceivedAt(), f.getDirection(), f.getFrame(), f.isCrcOk(), f.isDecrypted(), f.isDecryptFailed(),
-                f.getCn())).toList();
+                f.getReceivedAt(), f.getDirection(), plain ? f.getFrame() : FrameMasks.maskPassword(f.getFrame()),
+                f.isCrcOk(), f.isDecrypted(), f.isDecryptFailed(), f.getCn())).toList();
+    }
+
+    /** 同一台数采仪已经有进行中的抓包任务（409），带上那个任务的 ID。 */
+    public static final class CaptureActiveException extends BizException {
+
+        private final long captureId;
+
+        CaptureActiveException(long captureId) {
+            super(CommonError.CONFLICT, Messages.get("platform.capture.active", String.valueOf(captureId)));
+            this.captureId = captureId;
+        }
+
+        public long captureId() {
+            return captureId;
+        }
     }
 }

@@ -81,6 +81,12 @@ class FrameTapTest {
         assertThat(decrypted.decrypted()).isTrue();
         assertThat(decrypted.decryptFailed()).isFalse();
         assertThat(decrypted.frame()).contains("a21026-Rtd=27.80");
+        // 最近帧保留原文（接口按权限打码），推送出去的访问密码一律打码
+        assertThat(decrypted.frame()).contains("PW=123456");
+        await().atMost(Duration.ofSeconds(5)).until(() -> events.stream().anyMatch(e -> e instanceof HubEvent.RawFrame));
+        assertThat(events).filteredOn(e -> e instanceof HubEvent.RawFrame)
+                .allSatisfy(e -> assertThat(((HubEvent.RawFrame) e).frame()).contains("PW=******")
+                        .doesNotContain("123456"));
 
         // 现场机还在用另一把密钥（平台重置过）：密文段给十六进制，标 decryptFailed，报一次解密失败
         EmbeddedChannel stale = channel(tap, "abcdefghijklmnop");

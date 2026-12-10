@@ -1,8 +1,13 @@
 package io.github.xiaowuiot.env;
 
 import io.github.xiaowuiot.env.access.Hj212AccessService;
+import io.github.xiaowuiot.env.access.raw.RecentFrames;
+import io.github.xiaowuiot.env.access.state.AccessBackground;
+import io.github.xiaowuiot.env.access.state.DeviceStateTracker;
+import io.github.xiaowuiot.env.access.store.AsyncWriter;
 import io.github.xiaowuiot.env.core.command.CommandGateway;
 import io.github.xiaowuiot.env.core.crypto.MasterKeyCipher;
+import io.github.xiaowuiot.env.core.device.FrameMonitor;
 import io.github.xiaowuiot.env.core.event.EventBus;
 import io.github.xiaowuiot.env.core.event.HubEvent;
 import io.github.xiaowuiot.env.simulator.SimulatedDevice;
@@ -61,6 +66,7 @@ class Hj212EndToEndTest {
     static final String KEY = "1234567890abcdef";
     static final String ADMIN_PASSWORD = "E2e-Admin-12345";
     static final String UNKNOWN_MN = "7777777" + "0000000000000000" + "1";
+    static final String GONE_MN = "6666666" + "0000000000000000" + "1";
     static final String LOCAL_ADDR = "127\\.0\\.0\\.1:\\d+";
 
     @TempDir
@@ -83,6 +89,12 @@ class Hj212EndToEndTest {
     JdbcTemplate jdbc;
     @Autowired
     JsonMapper json;
+    @Autowired
+    AccessBackground background;
+    @Autowired
+    RecentFrames recentFrames;
+    @Autowired
+    AsyncWriter accessWriter;
 
     private final HttpClient http = HttpClient.newHttpClient();
     private final List<HubEvent> events = new CopyOnWriteArrayList<>();
@@ -296,6 +308,41 @@ class Hj212EndToEndTest {
                 && x.occurredAt().isAfter(afterFailure));
         await().atMost(Duration.ofSeconds(15)).until(() -> ok("GET", "/api/v1/daus/" + dau2025Id + "/state", null)
                 .get("data").get("decryptFailed").asBoolean());
+    }
+
+    /**
+     * 抓包同一台同时只能一个任务；删除数采仪：进行中的抓包结束、内存里的最近帧清掉、设备状态行删除且不会被写回
+     */
+    @Test
+    void deletingDauCleansUpCaptureFramesAndState() throws Exception {
+        token = login();
+        long dau = id(ok("POST", "/api/v1/daus", Map.of("mn", GONE_MN)));
+        DeviceStateTracker tracker = background.states();
+        tracker.markKeyExpiring(dau, null, false);
+        tracker.flush();
+        accessWriter.flush();
+        assertThat(jdbc.queryForObject("select count(*) from eh_device_state where dau_id = ?", Integer.class, dau))
+                .isEqualTo(1);
+        recentFrames.add(GONE_MN, new FrameMonitor.Frame(Instant.now(), "UP", "##0001x", true, false, false, "2011"));
+        assertThat(recentFrames.recent(GONE_MN, 10)).hasSize(1);
+
+        long capture = id(ok("POST", "/api/v1/raw-captures", Map.of("dauId", dau)));
+        HttpResponse<String> again = send("POST", "/api/v1/raw-captures", Map.of("dauId", dau, "minutes", 5));
+        assertThat(again.statusCode()).isEqualTo(409);
+        assertThat(json.readTree(again.body()).get("data").asString()).isEqualTo(String.valueOf(capture));
+        assertThat(send("POST", "/api/v1/raw-captures", Map.of("dauId", dau, "maxFrames", 10_001)).statusCode())
+                .isEqualTo(400);
+
+        ok("DELETE", "/api/v1/daus/" + dau, null);
+        assertThat(jdbc.queryForObject("select count(*) from eh_raw_capture where id = ? and ends_at > ?",
+                Integer.class, capture, java.time.LocalDateTime.now(java.time.ZoneOffset.UTC))).isZero();
+        await().atMost(Duration.ofSeconds(5)).until(() -> recentFrames.recent(GONE_MN, 10).isEmpty());
+        // 删除前内存里还有这台的状态，之后又变了：写库时不能把状态行写回去
+        tracker.markKeyExpiring(dau, null, true);
+        tracker.flush();
+        accessWriter.flush();
+        assertThat(jdbc.queryForObject("select count(*) from eh_device_state where dau_id = ?", Integer.class, dau))
+                .isZero();
     }
 
     private SimulatedDevice start(SimulatorOptions options) {

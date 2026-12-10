@@ -234,13 +234,30 @@ public final class DeviceStateTracker implements AutoCloseable {
                         + "decrypt_failed_at = coalesce(?, decrypt_failed_at), updated_at = ? "
                         + "where dau_id = ?", args);
                 if (n == 0) {
-                    jdbc.update("insert into eh_device_state (online, last_seen, connected_at, remote_addr, "
-                            + "connection_count, protocol_version, encrypted, last_rtd_at, last_minute_at, last_hour_at, "
-                            + "last_day_at, key_expires_at, key_expiring, decrypt_failed_at, updated_at, dau_id) "
-                            + "values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", args);
+                    // 只给还在台账里的数采仪建状态行：删除数采仪时平台删了状态行，这里不能再写回去
+                    Object[] insertArgs = java.util.Arrays.copyOf(args, args.length + 1);
+                    insertArgs[args.length] = s.dauId;
+                    int inserted = jdbc.update("insert into eh_device_state (online, last_seen, connected_at, "
+                            + "remote_addr, connection_count, protocol_version, encrypted, last_rtd_at, last_minute_at, "
+                            + "last_hour_at, last_day_at, key_expires_at, key_expiring, decrypt_failed_at, updated_at, "
+                            + "dau_id) select ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? from eh_dau where id = ?",
+                            insertArgs);
+                    if (inserted == 0) {
+                        forget(s.dauId);
+                    }
                 }
             }
         });
+    }
+
+    /** 数采仪已经删了：内存里的状态也丢掉（之后又有变化的不丢，下次写库时再判断）。 */
+    private void forget(long dauId) {
+        synchronized (states) {
+            State s = states.get(dauId);
+            if (s != null && !s.dirty) {
+                states.remove(dauId);
+            }
+        }
     }
 
     @Override

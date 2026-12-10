@@ -261,6 +261,39 @@ class LedgerIntegrationTest extends IntegrationTestSupport {
         assertThat(frames.get(1).get("decryptFailed").asBoolean()).isFalse();
         JsonNode captures = call(HttpMethod.GET, "/api/v1/raw-captures?dauId=" + dau, admin, null, 200).get("data");
         assertThat(captures.get(0).get("active").asBoolean()).isTrue();
+        // 同一台同时只能有一个进行中的任务：409，data 是现有任务的 ID
+        JsonNode dup = call(HttpMethod.POST, "/api/v1/raw-captures", admin, Map.of("dauId", dau), 409);
+        assertThat(dup.get("data").asString()).isEqualTo(String.valueOf(capture));
+        call(HttpMethod.POST, "/api/v1/raw-captures", admin, Map.of("dauId", dau, "maxFrames", 10_001), 400);
+        // 删除数采仪：进行中的抓包就地结束
+        call(HttpMethod.DELETE, "/api/v1/daus/" + dau, admin, null, 200);
+        assertThat(jdbc.queryForObject("select count(*) from eh_raw_capture where id = ? and ends_at > ?",
+                Integer.class, capture, LocalDateTime.now(java.time.ZoneOffset.UTC))).isZero();
+    }
+
+    /** 抓到的报文里的访问密码：没有 dau:key 的打码，有的给原文 */
+    @Test
+    void capturedPasswordsMaskedWithoutKeyPermission() throws Exception {
+        long org = createdId(call(HttpMethod.POST, "/api/v1/orgs", admin, Map.of("name", "戊" + s, "parentId", 1),
+                200));
+        long role = createdId(call(HttpMethod.POST, "/api/v1/roles", admin, Map.of("code", "raw" + s,
+                "name", "报文" + s, "permissions", List.of("site:view", "dau:view", "raw:view")), 200));
+        call(HttpMethod.POST, "/api/v1/users", admin, Map.of("username", "r" + s, "displayName", "r",
+                "password", "Passw0rd1", "orgId", org, "roleIds", List.of(role)), 200);
+        String viewer = login("r" + s, "Passw0rd1");
+        long site = site(admin, org, "戊站" + s);
+        long dau = createdId(call(HttpMethod.POST, "/api/v1/daus", admin, Map.of("siteId", site, "mn", mn("P")),
+                200));
+        long capture = createdId(call(HttpMethod.POST, "/api/v1/raw-captures", admin, Map.of("dauId", dau), 200));
+        jdbc.update("insert into eh_raw_frame (id, capture_id, direction, frame, cn, crc_ok, decrypted, decrypt_failed, "
+                        + "received_at) values (?, ?, 'UP', ?, '2011', true, false, false, ?)", Ids.next(), capture,
+                "##0050QN=20240601085857223;ST=31;CN=2011;PW=123456;MN=" + mn("P") + ";CP=&&&&ABCD",
+                LocalDateTime.now());
+        String masked = call(HttpMethod.GET, "/api/v1/raw-captures/" + capture + "/frames", viewer, null, 200)
+                .toString();
+        assertThat(masked).contains("PW=******").doesNotContain("123456");
+        assertThat(call(HttpMethod.GET, "/api/v1/raw-captures/" + capture + "/frames", admin, null, 200).toString())
+                .contains("PW=123456");
     }
 
     @Test

@@ -2,6 +2,7 @@
 import { computed, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
+import { ApiError } from '@/api/http'
 import { captureApi, dauApi } from '@/api/ledger'
 import { useInterval } from '@/composables/useInterval'
 import { usePermission } from '@/composables/usePermission'
@@ -46,8 +47,13 @@ async function startCapture() {
     ElMessage.success(t('ledger.frame.captureStarted'))
     await loadCaptures()
     source.value = String(id)
-  } catch {
-    // 请求层已提示
+  } catch (e) {
+    // 请求层已提示；已有进行中的任务（409）时切过去看那个任务
+    if (e instanceof ApiError && e.status === 409) {
+      await loadCaptures()
+      const running = captures.value.find((c) => c.active)
+      if (running) source.value = String(running.id)
+    }
   } finally {
     capturing.value = false
   }

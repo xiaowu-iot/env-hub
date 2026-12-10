@@ -1,6 +1,7 @@
 package io.github.xiaowuiot.env.access.raw;
 
 import io.github.xiaowuiot.env.access.registry.DeviceStore;
+import io.github.xiaowuiot.env.core.device.FrameMasks;
 import io.github.xiaowuiot.env.core.device.FrameMonitor;
 import io.github.xiaowuiot.env.core.event.EventBus;
 import io.github.xiaowuiot.env.core.event.EventType;
@@ -119,8 +120,9 @@ public final class FrameTap {
             c.record(mn, f);
         }
         if (bus.hasSubscribers(EventType.RAW_FRAME)) {
-            bus.publish(new HubEvent.RawFrame(store.resolve(mn), ch.id().asShortText(), direction, frame, crcOk,
-                    decrypted, now));
+            // 推送出去的（WebSocket、数据推送）访问密码一律打码；最近帧、抓包保留原文，接口按权限给
+            bus.publish(new HubEvent.RawFrame(store.resolve(mn), ch.id().asShortText(), direction,
+                    FrameMasks.maskPassword(frame), crcOk, decrypted, now));
         }
     }
 

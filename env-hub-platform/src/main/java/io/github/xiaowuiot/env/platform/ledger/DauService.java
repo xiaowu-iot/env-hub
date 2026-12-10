@@ -9,10 +9,12 @@ import io.github.xiaowuiot.env.core.config.ConditionalOnHubRole;
 import io.github.xiaowuiot.env.core.config.HubRole;
 import io.github.xiaowuiot.env.core.crypto.MasterKeyCipher;
 import io.github.xiaowuiot.env.core.device.DeviceSession;
+import io.github.xiaowuiot.env.core.device.FrameMasks;
 import io.github.xiaowuiot.env.core.device.FrameMonitor;
 import io.github.xiaowuiot.env.core.device.SessionRegistry;
 import io.github.xiaowuiot.env.core.i18n.Messages;
 import io.github.xiaowuiot.env.core.security.AccessGuard;
+import io.github.xiaowuiot.env.platform.command.RawCaptureRepository;
 import io.github.xiaowuiot.env.platform.common.DataScope;
 import io.github.xiaowuiot.env.platform.common.PageQuery;
 import io.github.xiaowuiot.env.platform.common.PlatformError;
@@ -76,13 +78,15 @@ public class DauService {
     private final ObjectProvider<FrameMonitor> frames;
     private final Duration keyValidity;
     private final Duration keyRemind;
+    private final RawCaptureRepository captures;
 
     public DauService(DauRepository daus, DauKeyRepository keys, SiteRepository sites, DeviceStateRepository states,
                       InstrumentRepository instruments, LedgerSupport support, MasterKeyCipher cipher,
                       AccessGuard guard, Clock clock, ObjectProvider<CommandGateway> gateway,
                       ObjectProvider<SessionRegistry> sessions, ObjectProvider<FrameMonitor> frames,
                       @Value("${eh.hj212.key.valid-days:90}") int validDays,
-                      @Value("${eh.hj212.key.remind-days:7}") int remindDays) {
+                      @Value("${eh.hj212.key.remind-days:7}") int remindDays, RawCaptureRepository captures) {
+        this.captures = captures;
         this.daus = daus;
         this.keys = keys;
         this.sites = sites;
@@ -346,6 +350,10 @@ public class DauService {
         }
         keys.deleteByDauId(id);
         states.findById(id).ifPresent(states::delete);
+        // 进行中的抓包就地结束（接入层收到失效通知后重读任务，不再写）；抓到的报文按保留期清理。
+        // 命令记录保留（审计），数采仪删掉后只有不受限的用户能看；内存里的最近帧由接入层在失效时清掉
+        Instant now = clock.instant();
+        captures.findByDauIdAndEndsAtAfter(id, now).forEach(c -> c.setEndsAt(now));
         daus.delete(d);
         support.invalidateAfterCommit(d.getMn());
         disconnectAfterCommit(d.getMn(), "platform.dau.deleted");
@@ -521,6 +529,8 @@ public class DauService {
         if (monitor == null || d.getMn() == null) {
             return List.of();
         }
-        return monitor.recent(d.getMn(), Math.max(1, Math.min(limit, 1000)));
+        List<FrameMonitor.Frame> list = monitor.recent(d.getMn(), Math.max(1, Math.min(limit, 1000)));
+        // 访问密码：有 dau:key 的给原文，其他打码
+        return support.canSeePassword() ? list : list.stream().map(FrameMasks::maskPassword).toList();
     }
 }

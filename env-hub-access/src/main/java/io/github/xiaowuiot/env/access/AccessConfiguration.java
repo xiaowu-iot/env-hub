@@ -119,8 +119,17 @@ public class AccessConfiguration {
     }
 
     @Bean
-    RecentFrames recentFrames(AccessProperties props) {
-        return new RecentFrames(props.getRecentFrames());
+    RecentFrames recentFrames(AccessProperties props, DeviceStore store) {
+        RecentFrames recent = new RecentFrames(props.getRecentFrames());
+        if (store instanceof JdbcDeviceStore s) {
+            // 档案删了（或 MN 改了）：这个 MN 在内存里的最近帧一起清掉
+            s.onInvalidate(mn -> {
+                if (s.find(mn).isEmpty()) {
+                    recent.forget(mn);
+                }
+            });
+        }
+        return recent;
     }
 
     /** 有数据库时才跑的后台活：设备状态、抓包、密钥到期提醒。 */

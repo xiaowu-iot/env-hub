@@ -172,6 +172,8 @@ export default {
     encryptedLen: '加密报文：链路上的长度按密文算，这里显示的是解密后的明文',
     crc: '计算值 {crc}（对 QN 到 CP 结束的数据段）',
     encryptedCrc: '加密报文：CRC 按链路上的密文校验，以接入层校验结果为准',
+    maskedLen: '报文里的密码、密钥已打码：长度按原报文由接入层核对',
+    maskedCrc: '报文里的密码、密钥已打码：CRC 按原报文由接入层校验，以接入层结果为准',
     decryptFailed:
       '密文用登记的密钥解不开，可能是密钥不同步（比如平台重置了密钥、现场机还在用旧的）：CP 里的密文以十六进制显示，这一帧没有当数据入库',
     tailOk: '回车换行',
@@ -180,6 +182,7 @@ export default {
     unknownSt: '未知系统编码',
     unknownCn: '未知命令编码',
     pw: '和台账登记的访问密码比对',
+    pwMasked: '已打码：有密钥管理权限（dau:key）的用户才能看到原文',
     mnEmpty: '空（2025 待激活设备）',
     mnLength: '{n} 位',
     pnum: '共 {n} 包',

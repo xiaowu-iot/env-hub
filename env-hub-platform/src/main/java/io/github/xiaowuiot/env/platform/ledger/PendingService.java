@@ -8,6 +8,7 @@ import io.github.xiaowuiot.env.core.common.CommonError;
 import io.github.xiaowuiot.env.core.config.ConditionalOnHubRole;
 import io.github.xiaowuiot.env.core.config.HubRole;
 import io.github.xiaowuiot.env.core.crypto.MasterKeyCipher;
+import io.github.xiaowuiot.env.core.device.FrameMasks;
 import io.github.xiaowuiot.env.core.i18n.Messages;
 import io.github.xiaowuiot.env.platform.security.SecurityContexts;
 import jakarta.validation.constraints.NotNull;
@@ -179,9 +180,12 @@ public class PendingService {
             // 未登记设备没有组织，只有不受限的用户能看
             return List.of();
         }
+        // 最近一帧里的访问密码：有 dau:key 的给原文（登记时可以照抄），其他打码
+        boolean plain = support.canSeePassword();
         return pending.findTop1000ByKindAndStatusOrderByLastSeenDesc(PendingDevice.UNKNOWN, "NEW").stream()
                 .map(p -> new PendingView(p.getId(), p.getMn(), Addresses.normalize(p.getRemoteAddr()), p.getPolicy(),
-                        p.getFirstSeen(), p.getLastSeen(), p.getFrameCount(), p.getLastFrame(), p.getStatus()))
+                        p.getFirstSeen(), p.getLastSeen(), p.getFrameCount(),
+                        plain ? p.getLastFrame() : FrameMasks.maskPassword(p.getLastFrame()), p.getStatus()))
                 .toList();
     }
 
