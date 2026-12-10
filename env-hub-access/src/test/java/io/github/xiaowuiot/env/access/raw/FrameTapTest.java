@@ -111,4 +111,14 @@ class FrameTapTest {
         assertThat(text).startsWith(new String(frame, 0, DATA.indexOf("CP=&&") + 6 + 5, StandardCharsets.US_ASCII));
         assertThat(text).doesNotContain("\r").doesNotContain("\n");
     }
+
+    /** 新密钥、新访问密码都打码，其余原样 */
+    @Test
+    void secretsMasked() {
+        assertThat(FrameTap.mask("CN=1014;CP=&&SKCreateTime=20240601085857223;NewSK=abcdefghijklmnop&&"))
+                .isEqualTo("CN=1014;CP=&&SKCreateTime=20240601085857223;NewSK=****************&&");
+        assertThat(FrameTap.mask("CN=1072;PW=123456;CP=&&NewPW=654321&&"))
+                .isEqualTo("CN=1072;PW=123456;CP=&&NewPW=****************&&");
+        assertThat(FrameTap.mask(DATA)).isEqualTo(DATA);
+    }
 }

@@ -50,7 +50,7 @@ public final class FrameTap {
     private static final AttributeKey<Boolean> DECODED = AttributeKey.valueOf("eh.decoded");
     private static final Pattern MN = Pattern.compile("MN=([^;&]*)");
     private static final Pattern CN = Pattern.compile("CN=(\\d{4})");
-    private static final Pattern NEW_SK = Pattern.compile("NewSK=[^;&]*");
+    private static final Pattern NEW_SECRET = Pattern.compile("(NewSK|NewPW)=[^;&]*");
     /** 协议库流水线里的处理器名（Hj212Codecs.addTo、Hj212Server） */
     private static final String FRAME_DECODER = "hj212FrameDecoder";
     private static final String HANDLER = "handler";
@@ -195,9 +195,10 @@ public final class FrameTap {
         return -1;
     }
 
-    /** 报文原文里的新密钥打码。 */
+    /** 报文原文里的新密钥 NewSK、新访问密码 NewPW（1072）打码，和命令记录一致。 */
     static String mask(String frame) {
-        return frame.contains("NewSK=") ? NEW_SK.matcher(frame).replaceAll("NewSK=****************") : frame;
+        return frame.contains("NewSK=") || frame.contains("NewPW=")
+                ? NEW_SECRET.matcher(frame).replaceAll("$1=****************") : frame;
     }
 
     private static String text(Hj212Packet p) {

@@ -9,6 +9,7 @@ import javax.crypto.spec.SecretKeySpec;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
+import java.nio.channels.SeekableByteChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
@@ -18,6 +19,7 @@ import java.nio.file.attribute.AclEntry;
 import java.nio.file.attribute.AclEntryPermission;
 import java.nio.file.attribute.AclEntryType;
 import java.nio.file.attribute.AclFileAttributeView;
+import java.nio.file.attribute.FileAttribute;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.nio.file.attribute.UserPrincipal;
 import java.security.GeneralSecurityException;
@@ -127,8 +129,7 @@ public final class MasterKeyCipher {
                 byte[] key = new byte[MASTER_BYTES];
                 new SecureRandom().nextBytes(key);
                 try {
-                    Files.writeString(file, Base64.getEncoder().encodeToString(key), StandardCharsets.US_ASCII,
-                            StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
+                    writeNew(file, Base64.getEncoder().encodeToString(key));
                     restrictToOwner(file);
                     log.info("已生成数采仪密钥的主密钥文件：{}（和数据库分开备份；分开部署时各节点用同一个文件）",
                             file.toAbsolutePath());
@@ -145,6 +146,23 @@ public final class MasterKeyCipher {
             throw new IllegalStateException("主密钥文件内容不正确：" + file);
         } catch (IOException e) {
             throw new UncheckedIOException("读写主密钥文件失败：" + file, e);
+        }
+    }
+
+    /**
+     * 新建文件并写入。POSIX 文件系统上建文件时就带 rw-------：先按默认权限（umask 022 时是 644）建、写完再收紧的话，
+     * 中间有一段别的本机用户能读到主密钥。
+     */
+    static void writeNew(Path file, String content) throws IOException {
+        FileAttribute<?>[] attrs = file.getFileSystem().supportedFileAttributeViews().contains("posix")
+                ? new FileAttribute<?>[]{PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------"))}
+                : new FileAttribute<?>[0];
+        try (SeekableByteChannel ch = Files.newByteChannel(file,
+                EnumSet.of(StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE), attrs)) {
+            ByteBuffer buf = ByteBuffer.wrap(content.getBytes(StandardCharsets.US_ASCII));
+            while (buf.hasRemaining()) {
+                ch.write(buf);
+            }
         }
     }
 
