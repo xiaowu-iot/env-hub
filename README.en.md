@@ -78,12 +78,15 @@ The repository ships a command-line data acquisition unit simulator, env-hub-sim
    # Sign in for a token (the password is in data/initial-admin-password.txt)
    TOKEN=$(curl -s -H 'Content-Type: application/json' -d '{"username":"admin","password":"INITIAL_PASSWORD"}' \
      http://localhost:8087/api/v1/auth/login | sed 's/.*"accessToken":"\([^"]*\)".*/\1/')
-   # Pending activations; note the hardwareSn
-   curl -s -H "Authorization: Bearer $TOKEN" http://localhost:8087/api/v1/access/activations
-   # Assign the MN and register the initial key
+   # Create a site first and note the returned site ID
    curl -s -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
-     -d '{"mn":"010000A8900016F000169DC0","key":"1234567890abcdef"}' \
-     http://localhost:8087/api/v1/access/activations/HARDWARE_SN/approve
+     -d '{"orgId":1,"name":"Stack 2","siteType":"WASTEGAS"}' http://localhost:8087/api/v1/sites
+   # Pending activations; note the record id
+   curl -s -H "Authorization: Bearer $TOKEN" http://localhost:8087/api/v1/activations
+   # Assign the MN and register the initial key; returns a command ID, see GET /api/v1/commands/{commandId}
+   curl -s -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+     -d '{"siteId":"SITE_ID","mn":"010000A8900016F000169DC0","initialKey":"1234567890abcdef"}' \
+     http://localhost:8087/api/v1/activations/RECORD_ID/approve
    ```
 
 4. List connections and send a command (1011, read the unit's clock):
