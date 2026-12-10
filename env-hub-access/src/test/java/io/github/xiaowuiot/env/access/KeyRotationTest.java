@@ -6,6 +6,9 @@ import io.github.xiaowuiot.env.access.command.CommandStore;
 import io.github.xiaowuiot.env.access.command.Hj212CommandGateway;
 import io.github.xiaowuiot.env.access.crypto.LocalKeyVault;
 import io.github.xiaowuiot.env.access.registry.DeviceRegistry;
+import io.github.xiaowuiot.env.core.command.CommandGateway;
+import io.github.xiaowuiot.env.core.common.BizException;
+import io.github.xiaowuiot.env.core.common.CommonError;
 import io.github.xiaowuiot.env.core.config.ProtocolZone;
 import io.github.xiaowuiot.env.core.event.LocalEventBus;
 import io.github.xiaowuiot.protocol.hj212.Hj212Crypto;
@@ -47,6 +50,7 @@ class KeyRotationTest {
     private Hj212AccessService access;
     private final List<CommandStore.NewCommand> records = new CopyOnWriteArrayList<>();
     private LocalEventBus bus;
+    private Hj212CommandGateway gateway;
 
     @AfterEach
     void tearDown() {
@@ -73,7 +77,7 @@ class KeyRotationTest {
         access = new Hj212AccessService(props, bus, registry, vault, activation,
                 Optional.empty(), new ProtocolZone(ZoneId.of("Asia/Shanghai")), clock, null);
         // 现场机请求换钥由命令网关接上（生成新密钥、写命令记录）
-        new Hj212CommandGateway(access, registry, vault, activation, bus, clock, new CommandStore() {
+        gateway = new Hj212CommandGateway(access, registry, vault, activation, bus, clock, new CommandStore() {
             @Override
             public void sent(NewCommand command) {
                 records.add(command);
@@ -117,6 +121,17 @@ class KeyRotationTest {
                 assertThat(r.payload().get("NewSK")).isEqualTo("****************");
             });
         }
+    }
+
+    /** 普通命令接口不能下发 1014：带着自选的 NewSK 换钥，调用方就知道了密钥 */
+    @Test
+    void genericCommandCannotRotate() {
+        start();
+        assertThatThrownBy(() -> gateway.submit(MN, "1014", java.util.Map.of("SKCreateTime", "20240601085857223",
+                "NewSK", "abcdefghijklmnop"), null, CommandGateway.Origin.SYSTEM))
+                .isInstanceOfSatisfying(BizException.class,
+                        e -> assertThat(e.getError()).isEqualTo(CommonError.BAD_REQUEST));
+        assertThat(records).isEmpty();
     }
 
     private static void send(Socket s, byte[] frame) throws IOException {

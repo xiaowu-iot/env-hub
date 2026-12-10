@@ -73,11 +73,11 @@ public class AccessController {
                 sessions.count(), registry.pending().size(), activation.pending().size()));
     }
 
-    @Operation(summary = "在线连接", description = "同一 MN 可能有多条连接")
+    @Operation(summary = "在线连接", description = "同一 MN 可能有多条连接；只列当前用户数据范围内的数采仪")
     @PreAuthorize("hasAnyAuthority('dau:view', 'monitor:view')")
     @GetMapping("/sessions")
     public ApiResponse<Collection<DeviceSession>> sessions() {
-        return ApiResponse.ok(sessions.all());
+        return ApiResponse.ok(sessions.all().stream().filter(s -> guard.canAccessDevice(s.mn())).toList());
     }
 
     @Operation(summary = "下发命令", description = "等 9011 → 回包 → 9012，返回结果和回包数据（命令记录同时落库）；"
@@ -87,8 +87,10 @@ public class AccessController {
     public ApiResponse<CommandGateway.CommandResult> send(@Valid @RequestBody CommandForm form) {
         Duration timeout = form.timeoutSeconds() == null ? null
                 : Duration.ofSeconds(Math.min(600, Math.max(1, form.timeoutSeconds())));
+        String mn = form.mn().trim();
+        guard.checkDevice(mn);
         String operator = guard.currentUser().map(AccessGuard.CurrentUser::username).orElse("admin-token");
-        CommandGateway.Submitted s = commands.submit(form.mn().trim(), form.cn(),
+        CommandGateway.Submitted s = commands.submit(mn, form.cn(),
                 form.params() == null ? Map.of() : form.params(), timeout,
                 new CommandGateway.Origin(CommandGateway.Source.API, operator));
         return ApiResponse.ok(await(s.result()));

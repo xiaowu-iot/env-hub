@@ -75,6 +75,11 @@ public class Hj212CommandGateway implements CommandGateway {
 
     @Override
     public Submitted submit(String mn, String cn, Map<String, String> params, Duration timeout, Origin origin) {
+        if (Hj212Commands.SECRET_KEY.equals(cn)) {
+            // 换钥只走 rotateKey（要 dau:key 权限，新密钥由平台生成）：普通命令带着调用方自选的 NewSK 下发 1014，
+            // 9012 成功后协议库会把它换成当前密钥，调用方就知道了数采仪的密钥
+            throw BizException.i18n(CommonError.BAD_REQUEST, "access.key.useRotate");
+        }
         if (access.sessions().get(mn) == null) {
             throw new BizException(CommonError.DEVICE_OFFLINE);
         }

@@ -232,6 +232,26 @@ class Hj212EndToEndTest {
         JsonNode records = ok("GET", "/api/v1/commands?dauId=" + dau2017, null).get("data").get("items");
         assertThat(records.toString()).contains("\"cn\":\"1011\"").contains("\"qnRtn\":1").contains("\"exeRtn\":1");
 
+        // 运维接口：1014 不能当普通命令下发；别的组织的用户看不到这几台的连接、也不能给它们下发命令
+        assertThat(send("POST", "/api/v1/access/commands", Map.of("mn", NEW_MN_2025, "cn", "1014",
+                "params", Map.of("NewSK", "abcdefghijklmnop"))).statusCode()).isEqualTo(400);
+        assertThat(ok("GET", "/api/v1/access/sessions", null).toString()).contains(MN_2017);
+        long otherOrg = id(ok("POST", "/api/v1/orgs", Map.of("name", "别的组织", "parentId", 1)));
+        long opsRole = id(ok("POST", "/api/v1/roles", Map.of("code", "ops-e2e", "name", "运维",
+                "permissions", List.of("dau:view", "monitor:view", "command:send"))));
+        ok("POST", "/api/v1/users", Map.of("username", "ops-e2e", "displayName", "ops", "password", "Passw0rd1",
+                "orgId", otherOrg, "roleIds", List.of(opsRole)));
+        String adminToken = token;
+        token = null;
+        HttpResponse<String> other = send("POST", "/api/v1/auth/login",
+                Map.of("username", "ops-e2e", "password", "Passw0rd1"));
+        token = json.readTree(other.body()).get("data").get("tokens").get("accessToken").asString();
+        assertThat(ok("GET", "/api/v1/access/sessions", null).toString()).doesNotContain(MN_2017)
+                .doesNotContain(NEW_MN_2025);
+        assertThat(send("POST", "/api/v1/access/commands", Map.of("mn", MN_2017, "cn", "1011")).statusCode())
+                .isEqualTo(403);
+        token = adminToken;
+
         // 最近帧：上下行都有，加密报文给明文并标注
         JsonNode frames = ok("GET", "/api/v1/daus/" + dau2017 + "/frames?limit=200", null).get("data");
         assertThat(frames.toString()).contains("\"direction\":\"UP\"").contains("\"direction\":\"DOWN\"")
