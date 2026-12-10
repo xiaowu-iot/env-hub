@@ -60,4 +60,40 @@ class JdbcDeviceStoreTest {
             assertThat(loads).hasValue(2);
         }
     }
+
+    /** 未登记设备：超过列宽的 MN 不记；同一批里一台写库失败不影响其他的 */
+    @Test
+    void unknownDevicesWrittenOneByOne() {
+        String bad = "BAD0000000000000000000001";
+        String good = "GOOD000000000000000000001";
+        List<String> inserted = new java.util.concurrent.CopyOnWriteArrayList<>();
+        JdbcTemplate jdbc = new JdbcTemplate() {
+            @Override
+            public <T> List<T> queryForList(String sql, Class<T> elementType) {
+                return List.of();
+            }
+
+            @Override
+            public int update(String sql, Object... args) {
+                if (java.util.Arrays.asList(args).contains(bad.substring(0, 24))) {
+                    throw new IllegalStateException("写库失败");
+                }
+                if (sql.startsWith("insert")) {
+                    inserted.add((String) args[1]);
+                }
+                return 0;
+            }
+        };
+        try (AsyncWriter writer = new AsyncWriter("test-db");
+             JdbcDeviceStore store = new JdbcDeviceStore(jdbc, new MasterKeyCipher(dir.resolve("master.key")),
+                     Clock.systemUTC(), writer)) {
+            assertThat(store.seenUnknown("X".repeat(JdbcDeviceStore.MAX_MN_CHARS + 1), "1.2.3.4:5", "PENDING", null))
+                    .isFalse();
+            store.seenUnknown(bad.substring(0, 24), "1.2.3.4:5", "PENDING", null);
+            store.seenUnknown(good.substring(0, 24), "1.2.3.4:6", "PENDING", null);
+            store.flushSeen();
+            writer.flush();
+            assertThat(inserted).containsExactly(good.substring(0, 24));
+        }
+    }
 }

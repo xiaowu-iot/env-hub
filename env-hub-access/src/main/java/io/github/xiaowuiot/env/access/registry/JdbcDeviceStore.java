@@ -40,6 +40,8 @@ public final class JdbcDeviceStore implements DeviceStore, AutoCloseable {
     static final int FLUSH_SECONDS = 5;
     private static final int MAX_CACHED = 100_000;
     private static final int MAX_FRAME_CHARS = 4096;
+    /** eh_pending_device.mn 的列宽 */
+    static final int MAX_MN_CHARS = 24;
 
     private static final String SELECT = "select d.id, d.mn, d.password_enc, d.encrypt_mode, d.site_id, s.name site_name, "
             + "s.org_id, d.detected_version, d.auto_created, d.status, d.hw_sn, d.created_at "
@@ -259,7 +261,8 @@ public final class JdbcDeviceStore implements DeviceStore, AutoCloseable {
 
     @Override
     public boolean seenUnknown(String mn, String remoteAddress, String policy, String lastFrame) {
-        if (!acceptsUnknown(mn)) {
+        if (mn == null || mn.length() > MAX_MN_CHARS || !acceptsUnknown(mn)) {
+            // 超过库里 MN 列宽的写不进去（标准里 MN 最长 24 位），不记
             return false;
         }
         boolean first = knownPending.add(mn);
@@ -287,18 +290,27 @@ public final class JdbcDeviceStore implements DeviceStore, AutoCloseable {
             seen.clear();
         }
         writer.submit("记录未登记设备", () -> batch.forEach((mn, s) -> {
-            int n = jdbc.update("update eh_pending_device set remote_addr = coalesce(?, remote_addr), policy = ?, "
-                            + "last_seen = ?, frame_count = frame_count + ?, last_frame = coalesce(?, last_frame), "
-                            + "updated_at = ?, version = version + 1 where kind = 'UNKNOWN' and mn = ?",
-                    Db.cut(s.remote, 64), s.policy, Db.toDb(s.last), s.count, s.frame, Db.toDb(s.last), mn);
-            if (n == 0) {
-                jdbc.update("insert into eh_pending_device (id, kind, mn, remote_addr, policy, first_seen, last_seen, "
-                                + "frame_count, last_frame, status, created_at, updated_at, version) "
-                                + "values (?, 'UNKNOWN', ?, ?, ?, ?, ?, ?, ?, 'NEW', ?, ?, 0)",
-                        Ids.next(), mn, Db.cut(s.remote, 64), s.policy, Db.toDb(s.last), Db.toDb(s.last), s.count,
-                        s.frame, Db.toDb(s.last), Db.toDb(s.last));
+            try {
+                writeSeen(mn, s);
+            } catch (RuntimeException e) {
+                // 一台写失败不影响同一批的其他设备
+                log.warn("记录未登记设备 {} 失败：{}", mn, e.toString());
             }
         }));
+    }
+
+    private void writeSeen(String mn, Seen s) {
+        int n = jdbc.update("update eh_pending_device set remote_addr = coalesce(?, remote_addr), policy = ?, "
+                        + "last_seen = ?, frame_count = frame_count + ?, last_frame = coalesce(?, last_frame), "
+                        + "updated_at = ?, version = version + 1 where kind = 'UNKNOWN' and mn = ?",
+                Db.cut(s.remote, 64), s.policy, Db.toDb(s.last), s.count, s.frame, Db.toDb(s.last), mn);
+        if (n == 0) {
+            jdbc.update("insert into eh_pending_device (id, kind, mn, remote_addr, policy, first_seen, last_seen, "
+                            + "frame_count, last_frame, status, created_at, updated_at, version) "
+                            + "values (?, 'UNKNOWN', ?, ?, ?, ?, ?, ?, ?, 'NEW', ?, ?, 0)",
+                    Ids.next(), mn, Db.cut(s.remote, 64), s.policy, Db.toDb(s.last), Db.toDb(s.last), s.count,
+                    s.frame, Db.toDb(s.last), Db.toDb(s.last));
+        }
     }
 
     @Override
