@@ -1,0 +1,80 @@
+package io.github.xiaowuiot.env.integration;
+
+import lombok.Data;
+import org.springframework.boot.context.properties.ConfigurationProperties;
+
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * 平台互联配置 {@code eh.integration.*}。默认值写在这里，{@code application.yml} 只在需要改时出现。
+ */
+@Data
+@ConfigurationProperties(prefix = "eh.integration")
+public class IntegrationProperties {
+
+    private Push push = new Push();
+    private OpenApi openApi = new OpenApi();
+    private Outbound outbound = new Outbound();
+
+    /**
+     * 对外连接（推送目标、HJ 212 转发的上级平台）允许去哪些地址，防止被配置成去连内网（SSRF）。
+     * 检查的是域名解析后的地址。上游就在内网时按需放行，优先用 {@code allow-cidrs} 只放具体网段。
+     */
+    @Data
+    public static class Outbound {
+        /** 允许连本机回环地址（127.0.0.0/8、::1）。 */
+        private boolean allowLoopback = false;
+        /** 允许连链路本地地址（169.254.0.0/16、fe80::/10，云厂商元数据接口就在这里）。 */
+        private boolean allowLinkLocal = false;
+        /**
+         * 允许连内网地址（10/8、172.16/12、192.168/16、100.64/10、fc00::/7）。
+         * 默认允许：平台多是私有化部署，推送 / 转发的目标通常就在单位内网，且只有管理员能配置目标。
+         * 部署在公有云、和其他内部系统同网段时建议关掉，再用 allow-cidrs 精确放行。
+         */
+        private boolean allowPrivate = true;
+        /** 额外放行的地址段（如 {@code 10.1.2.0/24}），优先于上面三项。 */
+        private List<String> allowCidrs = new ArrayList<>();
+        /** 一律禁止的地址段，优先级最高。 */
+        private List<String> denyCidrs = new ArrayList<>();
+    }
+
+    @Data
+    public static class Push {
+        /** 推送中心总开关。 */
+        private boolean enabled = true;
+        /** 推送中心在事件总线上的分区数（并发处理数）。 */
+        private int busPartitions = 4;
+        /** 事件总线上每个分区的队列容量。 */
+        private int busCapacity = 16_384;
+        /** 每个目标的内存队列容量，满了之后新消息直接落 outbox。 */
+        private int queueCapacity = 10_000;
+        /** 内存里就地重试的次数，用完还失败就落 outbox 按退避继续重试。 */
+        private int inlineRetries = 2;
+        /** 总投递次数上限（目标没单独配置时），超过进死信。 */
+        private int maxAttempts = 10;
+        /** 退避起点。 */
+        private Duration backoffInitial = Duration.ofSeconds(1);
+        /** 退避上限。 */
+        private Duration backoffMax = Duration.ofMinutes(10);
+        /** 连续失败多少次熔断。 */
+        private int breakerFailureThreshold = 5;
+        /** 熔断后第一次暂停多久再探测，之后每次翻倍。 */
+        private Duration breakerOpenDuration = Duration.ofSeconds(30);
+        /** 熔断暂停的上限。 */
+        private Duration breakerMaxOpenDuration = Duration.ofMinutes(5);
+        /** Webhook 批量模式一次最多几条。 */
+        private int webhookMaxBatch = 100;
+        /** 每个目标保留最近多少条失败明细。 */
+        private int recentFailures = 50;
+        /** 分钟统计保留天数。 */
+        private int statsRetentionDays = 7;
+    }
+
+    @Data
+    public static class OpenApi {
+        /** 令牌默认限流（每分钟请求数），令牌上可以单独设置 */
+        private int defaultRateLimit = 600;
+    }
+}

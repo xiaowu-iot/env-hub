@@ -30,6 +30,8 @@
     <modules>
         <module>env-hub-core</module>
         <module>env-hub-platform</module>
+        <module>env-hub-integration</module>
+        <module>env-hub-ai</module>
     </modules>
 
     <properties>

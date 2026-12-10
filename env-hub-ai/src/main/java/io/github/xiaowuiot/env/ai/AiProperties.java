@@ -1,0 +1,43 @@
+package io.github.xiaowuiot.env.ai;
+
+import io.github.xiaowuiot.env.platform.common.OutboundAddressPolicy;
+import lombok.Data;
+import org.springframework.boot.context.properties.ConfigurationProperties;
+
+import java.time.Duration;
+
+/**
+ * AI 与 Agent 配置 {@code eh.ai.*}。默认整体关闭；模型（地址、key、模型名）不在这里配，由管理员在后台填，加密存库。
+ */
+@Data
+@ConfigurationProperties(prefix = "eh.ai")
+public class AiProperties {
+
+    /** 总开关。关闭时所有 AI 接口返回「未启用」，后台任务不运行，平台其他功能不受影响。 */
+    private boolean enabled = false;
+
+    private Model model = new Model();
+
+    /** 调用日志、工具日志保留天数。 */
+    private int logRetentionDays = 30;
+
+    /**
+     * 模型接口地址的出站检查（防 SSRF）：默认不允许指向本机和内网。本机或内网部署的模型（如 Ollama）
+     * 在这里放行，例如 {@code allowed-hosts: [localhost, 127.0.0.1]}。
+     */
+    private OutboundAddressPolicy.Settings outbound = new OutboundAddressPolicy.Settings();
+
+    @Data
+    public static class Model {
+        /** 同时进行的模型调用上限：模型接口按并发计费 / 限流，超出的排队。 */
+        private int maxConcurrency = 4;
+        /** 排队最多等多久，超过返回「模型繁忙」。 */
+        private Duration acquireTimeout = Duration.ofSeconds(30);
+        /** 一次调用最多尝试几次（只对超时、429、5xx 这类可重试错误重试）。 */
+        private int maxAttempts = 3;
+        /** 第一次重试前等待，之后翻倍。 */
+        private Duration retryBackoff = Duration.ofSeconds(1);
+        /** 建立连接的超时；整个调用的超时在模型档案里配。 */
+        private Duration connectTimeout = Duration.ofSeconds(10);
+    }
+}
