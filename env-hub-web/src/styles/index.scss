@@ -1,0 +1,257 @@
+// 全局样式：布局变量、Element Plus 微调、通用工具类。颜色尽量用 Element Plus 变量，明暗主题自动跟随。
+
+:root {
+  --eh-header-height: 52px;
+  --eh-tabs-height: 38px;
+  --eh-sidebar-width: 216px;
+  --eh-sidebar-collapsed: 64px;
+  --eh-page-padding: 12px;
+  --eh-sidebar-bg: #0f1a2b;
+  --eh-sidebar-text: rgba(255, 255, 255, 0.72);
+  --eh-sidebar-active: #1f6feb;
+  --eh-panel-bg: var(--el-bg-color);
+  --eh-page-bg: #f2f4f7;
+  --eh-border: var(--el-border-color-lighter);
+  --eh-mono: 'JetBrains Mono', 'Cascadia Code', Consolas, 'Courier New', monospace;
+  --el-color-primary: #1f6feb;
+
+  // 设备状态色：地图图标、树节点、标签统一用这几个
+  --eh-status-online: #16a34a;
+  --eh-status-normal: #2563eb;
+  --eh-status-offline: #9ca3af;
+  --eh-status-alarm: #dc2626;
+  --eh-status-never: #cbd5e1;
+}
+
+html.dark {
+  --eh-sidebar-bg: #111418;
+  --eh-page-bg: #0b0d10;
+  --eh-panel-bg: #16191d;
+  --el-bg-color: #16191d;
+  --el-bg-color-overlay: #1c2025;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  font-family:
+    -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei',
+    sans-serif;
+  font-size: 14px;
+  color: var(--el-text-color-primary);
+  background: var(--eh-page-bg);
+  -webkit-font-smoothing: antialiased;
+}
+
+a {
+  color: var(--el-color-primary);
+  text-decoration: none;
+}
+
+// ---------------- 页面骨架 ----------------
+
+.eh-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--eh-page-padding);
+  height: 100%;
+  padding: var(--eh-page-padding);
+  overflow: auto;
+}
+
+.eh-card {
+  background: var(--eh-panel-bg);
+  border: 1px solid var(--eh-border);
+  border-radius: 6px;
+  padding: 14px 16px;
+}
+
+.eh-card__title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 0 12px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+// 查询条件区
+.eh-query {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+
+  .el-form-item {
+    margin: 0;
+  }
+
+  .el-input,
+  .el-select {
+    width: 180px;
+  }
+}
+
+// 表格工具栏
+.eh-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+
+  &__left,
+  &__right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+}
+
+.eh-table-card {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 320px;
+
+  .el-table {
+    flex: 1;
+  }
+}
+
+.eh-pagination {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 10px;
+}
+
+// ---------------- 工具类 ----------------
+
+.mono {
+  font-family: var(--eh-mono);
+  font-size: 12.5px;
+}
+
+.muted {
+  color: var(--el-text-color-secondary);
+}
+
+.ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.flex-1 {
+  flex: 1;
+  min-width: 0;
+}
+
+.status-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 50%;
+  vertical-align: middle;
+
+  &.online {
+    background: var(--eh-status-online);
+  }
+  &.normal {
+    background: var(--eh-status-normal);
+  }
+  &.offline {
+    background: var(--eh-status-offline);
+  }
+  &.alarm {
+    background: var(--eh-status-alarm);
+  }
+  &.never {
+    background: var(--eh-status-never);
+  }
+}
+
+pre.code-block {
+  margin: 0;
+  padding: 10px 12px;
+  overflow: auto;
+  font-family: var(--eh-mono);
+  font-size: 12.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-all;
+  background: var(--el-fill-color-light);
+  border-radius: 4px;
+}
+
+// ---------------- Element Plus 微调 ----------------
+
+.el-table {
+  --el-table-header-bg-color: var(--el-fill-color-light);
+
+  th.el-table__cell {
+    font-weight: 600;
+  }
+}
+
+.el-dialog__body {
+  padding-top: 8px;
+}
+
+.el-drawer__header {
+  margin-bottom: 0;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--eh-border);
+}
+
+// Leaflet 暗色：瓦片降低亮度，控件跟随主题
+html.dark .leaflet-tile-pane {
+  filter: brightness(0.72) invert(0.92) hue-rotate(180deg) saturate(0.6);
+}
+
+html.dark .leaflet-bar a,
+html.dark .leaflet-control-attribution {
+  color: var(--el-text-color-primary);
+  background: var(--el-bg-color-overlay);
+  border-color: var(--el-border-color);
+}
+
+.leaflet-container {
+  font: inherit;
+  background: var(--el-fill-color-lighter);
+}
+
+// 两列表单（弹窗里字段多时用）
+.eh-grid-form {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 12px;
+
+  .full {
+    grid-column: 1 / -1;
+  }
+}
+
+.text-danger {
+  color: var(--el-color-danger);
+}
+
+.ml-6 {
+  margin-left: 6px;
+}
+
+// 表格操作列里的路由链接，和 link 按钮对齐
+.eh-op-link {
+  margin-right: 12px;
+  font-size: 14px;
+}
