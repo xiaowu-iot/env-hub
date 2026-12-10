@@ -21,13 +21,23 @@ eh:
     # 收到 CRC 错的请求命令时是否回 QnRtn=9
     crc-error-reply: false
     key:
-      # 加密保存数采仪密钥用的主密钥文件，不存在时首次启动生成；备份数据时一起备份
-      master-key-file: data/keys/master.key
+      # 加密保存数采仪密钥用的主密钥文件，不存在时首次启动生成；备份数据时一起备份。不填时在 {data-dir}/keys/master.key
+      # master-key-file: data/keys/master.key
       # 2025 版密钥有效期（天）和到期提醒提前量（天）
       valid-days: 90
       remind-days: 7
       # 换钥后上一把密钥保留多少小时，用来解晚到的数据
       previous-key-grace-hours: 24
+      # 现场机请求换钥（1014）时自动生成新密钥下发
+      auto-rotate: true
+    # 台账页面做好之前，在这里预先登记数采仪（也可以调接口 POST /api/v1/access/devices，只在内存里）
+    # devices:
+    #   - mn: "888888800000000000000001"
+    #     password: "123456"
+    #     site-name: 1 号排口
+    #   - mn: "010000A8900016F000169DC0"
+    #     password: "123456"
+    #     key: "1234567890abcdef"      # 2025 版加密的初始密钥，填了就按必须加密处理
 
   media:
     # 附录 H 多媒体文件、VOCs 谱图上传（HTTP）端口

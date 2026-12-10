@@ -1,0 +1,144 @@
+package io.github.xiaowuiot.env.access.session;
+
+import io.github.xiaowuiot.protocol.codec.session.Session;
+import io.github.xiaowuiot.protocol.codec.session.SessionManager;
+import io.netty.channel.Channel;
+import lombok.extern.slf4j.Slf4j;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+
+/**
+ * 允许同一个 MN 同时有多条连接的会话表。
+ * <p>
+ * 协议库默认的会话表一个设备号只留一条连接，新连接上来就关掉旧的；但数采仪多链路上报、重连时新旧连接交叠
+ * 在现场很常见，关掉旧连接会让数采仪反复重连。这里每个 MN 保留全部连接，下发命令用最近活跃的那条。
+ * <p>
+ * 上下线通过 {@link Listener} 通知（每条连接各通知一次），不走协议库的 SessionListener 上下线回调。
+ */
+@Slf4j
+public class MultiSessionManager extends SessionManager {
+
+    /** 连接级的上下线。回调在 Netty IO 线程里，不要做耗时操作。 */
+    public interface Listener {
+        void onOnline(Session session);
+
+        void onOffline(Session session);
+    }
+
+    private final Map<String, List<Session>> byMn = new ConcurrentHashMap<>();
+    private final List<Listener> listeners = new CopyOnWriteArrayList<>();
+
+    public void addSessionListener(Listener listener) {
+        listeners.add(listener);
+    }
+
+    @Override
+    public Session register(String deviceId, String protocol, Channel channel) {
+        Session current = channel.attr(Session.KEY).get();
+        if (current != null) {
+            if (current.getDeviceId().equals(deviceId) && contains(current)) {
+                return current;
+            }
+            unregister(channel);
+        }
+        Session session = new Session(deviceId, protocol, channel);
+        channel.attr(Session.KEY).set(session);
+        byMn.computeIfAbsent(deviceId, k -> new CopyOnWriteArrayList<>()).add(session);
+        log.info("数采仪上线 {}（这个 MN 现有 {} 条连接）", session, byMn.get(deviceId).size());
+        for (Listener l : listeners) {
+            try {
+                l.onOnline(session);
+            } catch (RuntimeException e) {
+                log.warn("上线事件处理失败 {}", session, e);
+            }
+        }
+        return session;
+    }
+
+    @Override
+    public void unregister(Channel channel) {
+        Session session = channel.attr(Session.KEY).getAndSet(null);
+        if (session == null) {
+            return;
+        }
+        boolean[] removed = {false};
+        byMn.computeIfPresent(session.getDeviceId(), (k, list) -> {
+            removed[0] = list.remove(session);
+            return list.isEmpty() ? null : list;
+        });
+        if (!removed[0]) {
+            return;
+        }
+        log.info("数采仪离线 {}", session);
+        for (Listener l : listeners) {
+            try {
+                l.onOffline(session);
+            } catch (RuntimeException e) {
+                log.warn("离线事件处理失败 {}", session, e);
+            }
+        }
+    }
+
+    /** 最近活跃的一条连接，下发命令用。 */
+    @Override
+    public Session get(String deviceId) {
+        List<Session> list = byMn.get(deviceId);
+        if (list == null) {
+            return null;
+        }
+        Session best = null;
+        for (Session s : list) {
+            if (s.isActive() && (best == null || s.getLastActiveTime() >= best.getLastActiveTime())) {
+                best = s;
+            }
+        }
+        return best;
+    }
+
+    /** 这个 MN 的全部连接。 */
+    public List<Session> sessionsOf(String deviceId) {
+        List<Session> list = byMn.get(deviceId);
+        return list == null ? List.of() : List.copyOf(list);
+    }
+
+    @Override
+    public Collection<Session> all() {
+        List<Session> out = new ArrayList<>();
+        byMn.values().forEach(out::addAll);
+        return Collections.unmodifiableList(out);
+    }
+
+    @Override
+    public int size() {
+        int n = 0;
+        for (List<Session> list : byMn.values()) {
+            n += list.size();
+        }
+        return n;
+    }
+
+    @Override
+    public void closeAll() {
+        closeAll(null);
+    }
+
+    @Override
+    public void closeAll(String protocol) {
+        for (Session s : all()) {
+            if (protocol == null || protocol.equals(s.getProtocol())) {
+                s.close();
+            }
+        }
+    }
+
+    private boolean contains(Session s) {
+        List<Session> list = byMn.get(s.getDeviceId());
+        return list != null && list.contains(s);
+    }
+}

@@ -19,7 +19,26 @@
             <groupId>io.github.xiaowuiot</groupId>
             <artifactId>env-hub-core</artifactId>
         </dependency>
-        <!-- 协议库 protocol-hj212（版本见父 pom 的 iot-protocols.version）在接入实现时加入 -->
+        <dependency>
+            <groupId>io.github.xiaowuiot</groupId>
+            <artifactId>protocol-hj212</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-webmvc</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-validation</artifactId>
+        </dependency>
+        <!-- 只用 @PreAuthorize 注解；认证过滤链和方法级权限的开关由平台模块负责 -->
+        <dependency>
+            <groupId>org.springframework.security</groupId>
+            <artifactId>spring-security-core</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springdoc</groupId>
+            <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
+        </dependency>
     </dependencies>
-
 </project>
