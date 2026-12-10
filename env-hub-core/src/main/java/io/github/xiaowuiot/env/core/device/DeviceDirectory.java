@@ -14,6 +14,13 @@ public interface DeviceDirectory {
     /** 按数采仪档案 ID 查。 */
     Optional<DeviceRef> findByDau(long dauId);
 
+    /**
+     * 档案（或密钥）在别处改过了：丢掉这个 MN 的缓存，下次按库里的重新加载。台账接口改完、事务提交后调用；
+     * 没有缓存的实现忽略。分开部署的节点之间靠缓存的过期时间同步。
+     */
+    default void invalidate(String mn) {
+    }
+
     /** 没有平台模块时的兜底实现：所有数采仪都当作未登记。 */
     DeviceDirectory NONE = new DeviceDirectory() {
         @Override

@@ -2,6 +2,7 @@ package io.github.xiaowuiot.env.core.config;
 
 import io.github.xiaowuiot.env.core.common.IdGenerator;
 import io.github.xiaowuiot.env.core.common.Ids;
+import io.github.xiaowuiot.env.core.crypto.MasterKeyCipher;
 import io.github.xiaowuiot.env.core.device.DeviceDirectory;
 import io.github.xiaowuiot.env.core.event.EventBus;
 import io.github.xiaowuiot.env.core.event.LocalEventBus;
@@ -17,8 +18,10 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.MessageSource;
 import org.springframework.context.annotation.Bean;
+import org.springframework.core.env.Environment;
 
 import java.io.IOException;
+import java.nio.file.Path;
 import java.time.Clock;
 import java.time.ZoneId;
 import java.util.Optional;
@@ -117,5 +120,18 @@ public class CoreAutoConfiguration {
     @ConditionalOnMissingBean(DeviceDirectory.class)
     DeviceDirectory noDeviceDirectory() {
         return DeviceDirectory.NONE;
+    }
+
+    /**
+     * 数采仪密钥、访问密码的加密器。主密钥文件取 {@code eh.hj212.key.master-key-file}，不配时在
+     * {@code {eh.data-dir}/keys/master.key}；接入和平台角色共用。
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    MasterKeyCipher masterKeyCipher(HubProperties props, Environment env) {
+        String configured = env.getProperty("eh.hj212.key.master-key-file");
+        Path file = configured != null && !configured.isBlank() ? Path.of(configured.trim())
+                : props.getDataDir().resolve("keys").resolve("master.key");
+        return new MasterKeyCipher(file);
     }
 }

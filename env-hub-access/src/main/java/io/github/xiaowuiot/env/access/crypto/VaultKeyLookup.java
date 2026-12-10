@@ -1,7 +1,7 @@
 package io.github.xiaowuiot.env.access.crypto;
 
 import io.github.xiaowuiot.env.access.AccessProperties.EncryptMode;
-import io.github.xiaowuiot.env.access.registry.DeviceRegistry;
+import io.github.xiaowuiot.env.access.registry.DeviceStore;
 import io.github.xiaowuiot.env.core.device.KeyVault;
 import io.github.xiaowuiot.protocol.hj212.codec.Hj212Codecs;
 import lombok.extern.slf4j.Slf4j;
@@ -16,9 +16,9 @@ import java.util.List;
 public final class VaultKeyLookup implements Hj212Codecs.KeyLookup {
 
     private final KeyVault vault;
-    private final DeviceRegistry registry;
+    private final DeviceStore registry;
 
-    public VaultKeyLookup(KeyVault vault, DeviceRegistry registry) {
+    public VaultKeyLookup(KeyVault vault, DeviceStore registry) {
         this.vault = vault;
         this.registry = registry;
     }

@@ -31,6 +31,11 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-validation</artifactId>
         </dependency>
+        <!-- 台账、状态、命令记录：只用 JdbcTemplate 读写，不依赖平台模块（只开接入角色的节点也连同一个库） -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-jdbc</artifactId>
+        </dependency>
         <!-- 只用 @PreAuthorize 注解；认证过滤链和方法级权限的开关由平台模块负责 -->
         <dependency>
             <groupId>org.springframework.security</groupId>

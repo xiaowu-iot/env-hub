@@ -1,19 +1,31 @@
 package io.github.xiaowuiot.env.access.command;
 
 import io.github.xiaowuiot.env.access.Hj212AccessService;
-import io.github.xiaowuiot.env.access.registry.DeviceRegistry;
+import io.github.xiaowuiot.env.access.activation.ActivationService;
+import io.github.xiaowuiot.env.access.codec.Versions;
+import io.github.xiaowuiot.env.access.registry.DeviceStore;
 import io.github.xiaowuiot.env.core.command.CommandGateway;
 import io.github.xiaowuiot.env.core.common.BizException;
 import io.github.xiaowuiot.env.core.common.CommonError;
 import io.github.xiaowuiot.env.core.common.Ids;
+import io.github.xiaowuiot.env.core.device.DeviceRef;
+import io.github.xiaowuiot.env.core.device.KeyVault;
 import io.github.xiaowuiot.env.core.event.EventBus;
 import io.github.xiaowuiot.env.core.event.HubEvent;
+import io.github.xiaowuiot.protocol.codec.session.Session;
+import io.github.xiaowuiot.protocol.hj212.Hj212Commands;
+import io.github.xiaowuiot.protocol.hj212.Hj212Crypto;
 import io.github.xiaowuiot.protocol.hj212.Hj212Packet;
 import io.github.xiaowuiot.protocol.hj212.server.Hj212CommandSender;
 import io.github.xiaowuiot.protocol.hj212.server.Hj212Request;
+import lombok.extern.slf4j.Slf4j;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -21,53 +33,183 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.TimeoutException;
+import java.util.function.Supplier;
 
 /**
  * 命令网关（core {@link CommandGateway} 的单机实现）：交给协议库的 {@link Hj212CommandSender}，由它按设备版本组包、
- * 等 9011、超时重发、收回包、等 9012。命令状态变化发 COMMAND_UPDATE 事件；命令记录落库在命令中心做。
+ * 等 9011、超时重发、收回包、等 9012。每条命令写命令记录（{@link CommandStore}），状态变化发 COMMAND_UPDATE 事件。
+ * <p>
+ * 换钥（1014）的新密钥只在这里生成、直接交给协议库：命令记录、事件、日志里的参数都打码。
  */
+@Slf4j
 public class Hj212CommandGateway implements CommandGateway {
 
+    private static final DateTimeFormatter SK_TIME = DateTimeFormatter.ofPattern("yyyyMMddHHmmssSSS");
+    private static final ZoneId GMT8 = ZoneId.of("Asia/Shanghai");
+    private static final String MASKED = "****************";
+
     private final Hj212AccessService access;
-    private final DeviceRegistry registry;
+    private final DeviceStore registry;
+    private final KeyVault vault;
+    private final ActivationService activation;
     private final EventBus bus;
     private final Clock clock;
+    private final CommandStore records;
+    private final Duration defaultTimeout;
+    private final boolean autoRotate;
 
-    public Hj212CommandGateway(Hj212AccessService access, DeviceRegistry registry, EventBus bus, Clock clock) {
+    public Hj212CommandGateway(Hj212AccessService access, DeviceStore registry, KeyVault vault,
+                               ActivationService activation, EventBus bus, Clock clock, CommandStore records,
+                               Duration defaultTimeout, boolean autoRotate) {
         this.access = access;
         this.registry = registry;
+        this.vault = vault;
+        this.activation = activation;
         this.bus = bus;
         this.clock = clock;
+        this.records = records;
+        this.defaultTimeout = defaultTimeout == null ? DEFAULT_TIMEOUT : defaultTimeout;
+        this.autoRotate = autoRotate;
+        access.onKeyRequest(this::onKeyRequest);
     }
 
     @Override
-    public CompletableFuture<CommandResult> send(String mn, String cn, Map<String, String> params, Duration timeout) {
+    public Submitted submit(String mn, String cn, Map<String, String> params, Duration timeout, Origin origin) {
         if (access.sessions().get(mn) == null) {
-            return CompletableFuture.failedFuture(new BizException(CommonError.DEVICE_OFFLINE));
+            throw new BizException(CommonError.DEVICE_OFFLINE);
         }
-        long id = Ids.next();
-        Hj212Request req = Hj212Request.of(mn, cn)
-                .execTimeoutSeconds((int) Math.max(1, timeout.toSeconds()));
+        Duration t = timeout != null ? timeout : defaultTimeout;
+        Hj212Request req = Hj212Request.of(mn, cn).execTimeoutSeconds((int) Math.max(1, t.toSeconds()));
         if (params != null) {
             req.params(params);
         }
-        CompletableFuture<Hj212CommandSender.Result> sent = access.commandSender().send(req);
+        return dispatch(mn, cn, mask(params), () -> access.commandSender().send(req), origin);
+    }
+
+    @Override
+    public Submitted rotateKey(String mn, Origin origin) {
+        Session session = access.sessions().get(mn);
+        if (session == null) {
+            throw new BizException(CommonError.DEVICE_OFFLINE);
+        }
+        Integer version = session.getAttribute(Hj212CommandSender.ATTR_VERSION);
+        if (version == null || version < Hj212Packet.VERSION_2025) {
+            throw BizException.i18n(CommonError.COMMAND_UNSUPPORTED, "access.key.only2025");
+        }
+        if (vault.keys(mn).isEmpty()) {
+            throw BizException.i18n(CommonError.BAD_REQUEST, "access.key.notRegistered", mn);
+        }
+        return rotate(mn, session, origin);
+    }
+
+    /**
+     * 新密钥发回请求进来的（或者最近活跃的）那条连接：同一 MN 可能有多条连接，持有旧密钥的真设备在哪条上就发哪条
+     */
+    private Submitted rotate(String mn, Session session, Origin origin) {
+        String newKey = Hj212Crypto.newKey();
+        String created = LocalDateTime.now(GMT8).format(SK_TIME);
+        Map<String, String> masked = new LinkedHashMap<>();
+        masked.put("SKCreateTime", created);
+        masked.put("NewSK", MASKED);
+        return dispatch(mn, Hj212Commands.SECRET_KEY, masked, () -> access.commandSender().send(
+                Hj212Request.of(mn, Hj212Commands.SECRET_KEY).param("SKCreateTime", created).param("NewSK", newKey)
+                        .execTimeoutSeconds((int) Math.max(1, defaultTimeout.toSeconds()))
+                        .channel(session.getChannel())), origin);
+    }
+
+    /**
+     * 现场机请求换钥（1014，附录 C.7）：生成新密钥，用旧密钥加密下发（C.8），执行成功后协议库回调换上。
+     */
+    private void onKeyRequest(Session from, Hj212Packet request) {
+        String mn = request.getMn();
+        if (!autoRotate || vault.keys(mn).isEmpty()) {
+            return;
+        }
+        if (!request.isEncrypted()) {
+            // C.7：现场机的换钥请求要用旧密钥加密。明文的 1014 证明不了持有旧密钥，知道 MN 和密码就能发，
+            // 再冒充回 9011 / 9012 就能让平台换掉密钥、真设备的数据从此解不开
+            log.warn("数采仪 {} 的换钥请求（1014）是明文，不下发新密钥", mn);
+            return;
+        }
+        try {
+            rotate(mn, from, Origin.SYSTEM).result().whenComplete((r, e) -> {
+                if (e != null || !r.success()) {
+                    log.warn("数采仪 {} 换钥失败：{}", mn, e != null ? e.toString() : r.status());
+                }
+            });
+        } catch (RuntimeException e) {
+            log.warn("数采仪 {} 换钥失败：{}", mn, e.toString());
+        }
+    }
+
+    @Override
+    public List<ActivationCandidate> pendingActivations() {
+        return activation.pending();
+    }
+
+    @Override
+    public Submitted activate(ActivationOrder order, Origin origin) {
+        String mn = order.mn() == null ? null : order.mn().trim();
+        Map<String, String> payload = new LinkedHashMap<>();
+        payload.put("i23005-Info", order.hardwareSn());
+        return dispatch(mn, Hj212Commands.SET_MN, payload, () -> activation.approve(order), origin);
+    }
+
+    /**
+     * 先发（同步校验在这里抛出），再写记录，最后挂上结果处理：结果回调排在插入之后，写库顺序不会乱
+     */
+    private Submitted dispatch(String mn, String cn, Map<String, String> payload,
+                               Supplier<CompletableFuture<Hj212CommandSender.Result>> sender, Origin origin) {
+        Origin o = origin == null ? Origin.SYSTEM : origin;
+        long id = Ids.next();
+        Instant sentAt = clock.instant();
+        CompletableFuture<Hj212CommandSender.Result> sent = sender.get();
+        DeviceRef ref = registry.resolve(mn);
+        Session s = access.sessions().get(mn);
+        String version = s == null ? null : Versions.name((Integer) s.getAttribute(Hj212CommandSender.ATTR_VERSION));
+        records.sent(new CommandStore.NewCommand(id, ref.dauId(), mn, cn, version, payload, o.source().name(),
+                o.operator(), sentAt));
         publish(mn, id, cn, null, "SENT");
-        return sent.handle((r, e) -> {
-            CommandResult result = e == null ? toResult(id, r) : failure(id, e);
-            publish(mn, id, cn, result.qn(), result.status());
-            return result;
+        CompletableFuture<CommandResult> result = sent.handle((r, e) -> {
+            Instant now = clock.instant();
+            if (e == null) {
+                CommandResult cr = toResult(id, r);
+                Integer qnRtn = r.notified || r.sendTimes == 0 ? null : r.qnRtn;
+                records.finished(new CommandStore.Finished(id, r.qn, cr.status(), qnRtn, r.exeRtn, r.sendTimes,
+                        cr.data().size(), null, r.qnRtn == Hj212Commands.QN_READY ? now : null, now));
+                publish(mn, id, cn, cr.qn(), cr.status());
+                return cr;
+            }
+            Throwable cause = e instanceof CompletionException && e.getCause() != null ? e.getCause() : e;
+            if (cause instanceof TimeoutException) {
+                records.finished(new CommandStore.Finished(id, null, "TIMEOUT", null, null, 0, 0,
+                        cause.getMessage(), null, now));
+                publish(mn, id, cn, null, "TIMEOUT");
+                return new CommandResult(id, null, "TIMEOUT", null, null, List.of());
+            }
+            records.finished(new CommandStore.Finished(id, null, "ERROR", null, null, 0, 0,
+                    String.valueOf(cause.getMessage()), null, now));
+            publish(mn, id, cn, null, "ERROR");
+            if (cause instanceof IllegalStateException) {
+                // 协议库：设备不在线、没有密钥不能下发 1014……
+                throw new CompletionException(new BizException(CommonError.DEVICE_OFFLINE, cause.getMessage()));
+            }
+            throw cause instanceof RuntimeException re ? new CompletionException(re) : new CompletionException(cause);
         });
+        return new Submitted(id, result);
     }
 
     private static CommandResult toResult(long id, Hj212CommandSender.Result r) {
         String status;
-        if (r.qnRtn != 1 && !r.notified) {
+        if (r.notified) {
+            status = "SUCCESS";
+        } else if (r.qnRtn != Hj212Commands.QN_READY) {
             status = "REJECTED";
         } else if (r.exeRtn == null) {
             status = "ACCEPTED";
         } else {
-            status = r.exeRtn == 1 ? "SUCCESS" : "FAILED";
+            status = r.exeRtn == Hj212Commands.EXE_SUCCESS ? "SUCCESS"
+                    : r.exeRtn == Hj212Commands.EXE_NO_DATA ? "NO_DATA" : "FAILED";
         }
         List<Map<String, String>> data = new ArrayList<>();
         synchronized (r.data) {
@@ -78,22 +220,24 @@ public class Hj212CommandGateway implements CommandGateway {
         return new CommandResult(id, r.qn, status, r.qnRtn, r.exeRtn, data);
     }
 
-    private static CommandResult failure(long id, Throwable e) {
-        Throwable cause = e instanceof CompletionException && e.getCause() != null ? e.getCause() : e;
-        if (cause instanceof TimeoutException) {
-            return new CommandResult(id, null, "TIMEOUT", null, null, List.of());
-        }
-        if (cause instanceof IllegalStateException) {
-            // 协议库：设备不在线、没有密钥不能下发 1014……
-            throw new CompletionException(new BizException(CommonError.DEVICE_OFFLINE, cause.getMessage()));
-        }
-        throw cause instanceof RuntimeException re ? new CompletionException(re) : new CompletionException(cause);
-    }
-
     /** 参数原样，因子字段写成 {@code w01018-Rtd}。 */
     static Map<String, String> flatten(Hj212Packet p) {
         Map<String, String> out = new LinkedHashMap<>(p.getParams());
         p.getFactors().forEach((code, fields) -> fields.forEach((k, v) -> out.put(code + "-" + k, v)));
+        return out;
+    }
+
+    /** 记录里的参数：新密钥、新密码打码。 */
+    static Map<String, String> mask(Map<String, String> params) {
+        if (params == null || params.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, String> out = new LinkedHashMap<>(params);
+        for (String secret : new String[]{"NewSK", "NewPW"}) {
+            if (out.containsKey(secret)) {
+                out.put(secret, MASKED);
+            }
+        }
         return out;
     }
 

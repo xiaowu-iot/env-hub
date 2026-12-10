@@ -5,6 +5,7 @@ import io.github.xiaowuiot.env.access.AccessProperties.EncryptMode;
 import io.github.xiaowuiot.env.access.Hj212AccessService;
 import io.github.xiaowuiot.env.access.crypto.LocalKeyVault;
 import io.github.xiaowuiot.env.access.registry.DeviceRegistry;
+import io.github.xiaowuiot.env.core.command.CommandGateway.ActivationOrder;
 import io.github.xiaowuiot.env.core.common.BizException;
 import io.github.xiaowuiot.env.core.common.CommonError;
 import io.github.xiaowuiot.env.core.config.ProtocolZone;
@@ -91,7 +92,7 @@ class ActivationServiceTest {
             send(b, HW);
             await().atMost(Duration.ofSeconds(5)).until(() -> activation.pending().size() == 2);
             assertThat(activation.pending()).allSatisfy(p -> assertThat(p.remoteAddress()).contains("127.0.0.1"));
-            assertThatThrownBy(() -> activation.approve(SN, new ActivationService.Approval(NEW_MN, null, null, KEY, null)))
+            assertThatThrownBy(() -> activation.approve(order(NEW_MN, null, KEY, false)))
                     .isInstanceOfSatisfying(BizException.class,
                             e -> assertThat(e.getError()).isEqualTo(CommonError.CONFLICT));
             assertThat(registry.find(NEW_MN)).isEmpty();
@@ -99,8 +100,7 @@ class ActivationServiceTest {
             // 冒充的那条断开后就可以赋码
             b.close();
             await().atMost(Duration.ofSeconds(5)).until(() -> activation.pending().size() == 1);
-            CompletableFuture<Hj212CommandSender.Result> f = activation.approve(SN,
-                    new ActivationService.Approval(NEW_MN, null, null, KEY, null));
+            CompletableFuture<Hj212CommandSender.Result> f = activation.approve(order(NEW_MN, null, KEY, false));
             assertThat(readFrame(a)).contains("CN=9013");
             assertThat(readFrame(a)).contains("CN=1002");
             assertThat(f).isNotDone();
@@ -117,15 +117,13 @@ class ActivationServiceTest {
             assertThat(readFrame(a)).contains("CN=9013");
             await().atMost(Duration.ofSeconds(5)).until(() -> activation.pending().size() == 1);
 
-            assertThatThrownBy(() -> activation.approve(SN,
-                    new ActivationService.Approval(EXISTING_MN, null, null, KEY, null)))
+            assertThatThrownBy(() -> activation.approve(order(EXISTING_MN, null, KEY, false)))
                     .isInstanceOfSatisfying(BizException.class,
                             e -> assertThat(e.getError()).isEqualTo(CommonError.CONFLICT));
             assertThat(registry.find(EXISTING_MN)).hasValueSatisfying(p -> assertThat(p.password()).isEqualTo("old"));
 
             // 显式重新激活：现场机拒绝 → 原登记恢复、密钥不登记
-            CompletableFuture<Hj212CommandSender.Result> f = activation.approve(SN,
-                    new ActivationService.Approval(EXISTING_MN, null, EncryptMode.REQUIRED, KEY, null, true));
+            CompletableFuture<Hj212CommandSender.Result> f = activation.approve(order(EXISTING_MN, EncryptMode.REQUIRED, KEY, true));
             String set = readFrame(a);
             assertThat(set).contains("CN=1002").contains("MN=" + EXISTING_MN);
             send(a, "QN=" + qn(set) + ";ST=91;CN=9011;PW=123456;MN=" + EXISTING_MN + ";Flag=8;CP=&&QnRtn=2&&");
@@ -142,8 +140,7 @@ class ActivationServiceTest {
             send(b, HW);
             assertThat(readFrame(b)).contains("CN=9013");
             await().atMost(Duration.ofSeconds(5)).until(() -> activation.pending().size() == 1);
-            CompletableFuture<Hj212CommandSender.Result> g = activation.approve(SN,
-                    new ActivationService.Approval(NEW_MN, null, null, KEY, null));
+            CompletableFuture<Hj212CommandSender.Result> g = activation.approve(order(NEW_MN, null, KEY, false));
             String set = readFrame(b);
             send(b, "QN=" + qn(set) + ";ST=91;CN=9011;PW=123456;MN=" + NEW_MN + ";Flag=8;CP=&&QnRtn=2&&");
             assertThat(g.get(5, TimeUnit.SECONDS).isSuccess()).isFalse();
@@ -158,8 +155,7 @@ class ActivationServiceTest {
             send(a, HW);
             assertThat(readFrame(a)).contains("CN=9013");
             await().atMost(Duration.ofSeconds(5)).until(() -> activation.pending().size() == 1);
-            CompletableFuture<Hj212CommandSender.Result> f = activation.approve(SN,
-                    new ActivationService.Approval(NEW_MN, null, null, KEY, null));
+            CompletableFuture<Hj212CommandSender.Result> f = activation.approve(order(NEW_MN, null, KEY, false));
             String set = readFrame(a);
             assertThat(vault.keys(NEW_MN)).isEmpty();
             send(a, "QN=" + qn(set) + ";ST=91;CN=9011;PW=123456;MN=" + NEW_MN + ";Flag=8;CP=&&QnRtn=1&&");
@@ -168,6 +164,10 @@ class ActivationServiceTest {
             assertThat(registry.find(NEW_MN)).hasValueSatisfying(p -> assertThat(p.encrypt()).isEqualTo(EncryptMode.REQUIRED));
             assertThat(vault.keys(NEW_MN)).hasSize(1);
         }
+    }
+
+    private static ActivationOrder order(String mn, EncryptMode encrypt, String key, boolean reactivate) {
+        return new ActivationOrder(SN, null, mn, null, encrypt == null ? null : encrypt.name(), key, null, reactivate);
     }
 
     private Socket connect() throws IOException {

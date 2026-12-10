@@ -2,6 +2,8 @@ package io.github.xiaowuiot.env.access;
 
 import io.github.xiaowuiot.env.access.AccessProperties.EncryptMode;
 import io.github.xiaowuiot.env.access.activation.ActivationService;
+import io.github.xiaowuiot.env.access.command.CommandStore;
+import io.github.xiaowuiot.env.access.command.Hj212CommandGateway;
 import io.github.xiaowuiot.env.access.crypto.LocalKeyVault;
 import io.github.xiaowuiot.env.access.registry.DeviceRegistry;
 import io.github.xiaowuiot.env.core.config.ProtocolZone;
@@ -22,7 +24,9 @@ import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.ZoneId;
+import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -41,6 +45,7 @@ class KeyRotationTest {
     Path dir;
 
     private Hj212AccessService access;
+    private final List<CommandStore.NewCommand> records = new CopyOnWriteArrayList<>();
     private LocalEventBus bus;
 
     @AfterEach
@@ -64,8 +69,20 @@ class KeyRotationTest {
         AccessProperties props = new AccessProperties();
         props.setPort(0);
         props.setBindAddress("127.0.0.1");
-        access = new Hj212AccessService(props, bus, registry, vault, new ActivationService(bus, registry, vault, clock),
+        ActivationService activation = new ActivationService(bus, registry, vault, clock);
+        access = new Hj212AccessService(props, bus, registry, vault, activation,
                 Optional.empty(), new ProtocolZone(ZoneId.of("Asia/Shanghai")), clock, null);
+        // 现场机请求换钥由命令网关接上（生成新密钥、写命令记录）
+        new Hj212CommandGateway(access, registry, vault, activation, bus, clock, new CommandStore() {
+            @Override
+            public void sent(NewCommand command) {
+                records.add(command);
+            }
+
+            @Override
+            public void finished(Finished result) {
+            }
+        }, Duration.ofSeconds(30), true);
         access.start();
         return access.port();
     }
@@ -92,6 +109,13 @@ class KeyRotationTest {
             // 平台下发的 1014 用旧密钥加密：包头是明文，CP 是密文
             String set = readFrame(s);
             assertThat(set).contains("CN=1014").doesNotContain("NewSK");
+            // 命令记录里的新密钥打码
+            org.awaitility.Awaitility.await().atMost(Duration.ofSeconds(5)).until(() -> !records.isEmpty());
+            assertThat(records).singleElement().satisfies(r -> {
+                assertThat(r.cn()).isEqualTo("1014");
+                assertThat(r.source()).isEqualTo("AUTO");
+                assertThat(r.payload().get("NewSK")).isEqualTo("****************");
+            });
         }
     }
 
