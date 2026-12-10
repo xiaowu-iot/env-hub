@@ -208,6 +208,12 @@ public final class Hj212AccessService implements SmartLifecycle {
         if (!props.getKey().isAutoRotate() || vault.keys(mn).isEmpty()) {
             return;
         }
+        if (!request.isEncrypted()) {
+            // C.7：现场机的换钥请求要用旧密钥加密。明文的 1014 证明不了持有旧密钥，知道 MN 和密码就能发，
+            // 再冒充回 9011 / 9012 就能让平台换掉密钥、真设备的数据从此解不开
+            log.warn("数采仪 {} 的换钥请求（1014）是明文，不下发新密钥", mn);
+            return;
+        }
         String newKey = Hj212Crypto.newKey();
         String created = LocalDateTime.now(GMT8).format(SK_TIME);
         server.getCommandSender().send(Hj212Request.of(mn, "1014").param("SKCreateTime", created).param("NewSK", newKey))

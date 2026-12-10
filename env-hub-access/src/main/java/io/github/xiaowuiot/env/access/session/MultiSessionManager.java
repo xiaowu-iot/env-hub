@@ -49,8 +49,16 @@ public class MultiSessionManager extends SessionManager {
         }
         Session session = new Session(deviceId, protocol, channel);
         channel.attr(Session.KEY).set(session);
-        byMn.computeIfAbsent(deviceId, k -> new CopyOnWriteArrayList<>()).add(session);
-        log.info("数采仪上线 {}（这个 MN 现有 {} 条连接）", session, byMn.get(deviceId).size());
+        // 加入列表要和 unregister 里"删空就移除列表"在同一个原子操作里：否则另一条连接同时下线时，
+        // 可能把列表从表里移除之后才加进去，新会话就丢了（查不到、下线也不发事件）
+        int[] count = {0};
+        byMn.compute(deviceId, (k, list) -> {
+            List<Session> l = list != null ? list : new CopyOnWriteArrayList<>();
+            l.add(session);
+            count[0] = l.size();
+            return l;
+        });
+        log.info("数采仪上线 {}（这个 MN 现有 {} 条连接）", session, count[0]);
         for (Listener l : listeners) {
             try {
                 l.onOnline(session);

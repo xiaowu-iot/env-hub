@@ -6,6 +6,10 @@ import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -44,6 +48,38 @@ class MultiSessionManagerTest {
         m.unregister(b);
         assertThat(m.get("MN1")).isNull();
         assertThat(events).containsExactly("on MN1", "on MN1", "off MN1", "off MN1");
+    }
+
+    /**
+     * 同一 MN 一条连接上线、另一条同时下线（在不同 IO 线程）：新上线的不能丢出会话表
+     */
+    @Test
+    void concurrentOnlineAndOfflineOfSameMn() throws Exception {
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            for (int i = 0; i < 3000; i++) {
+                MultiSessionManager m = new MultiSessionManager();
+                EmbeddedChannel leaving = new EmbeddedChannel();
+                EmbeddedChannel coming = new EmbeddedChannel();
+                m.register("MN1", "hj212", leaving);
+                CyclicBarrier start = new CyclicBarrier(2);
+                Future<Session> on = pool.submit(() -> {
+                    start.await();
+                    return m.register("MN1", "hj212", coming);
+                });
+                Future<?> off = pool.submit(() -> {
+                    start.await();
+                    m.unregister(leaving);
+                    return null;
+                });
+                Session s = on.get();
+                off.get();
+                assertThat(m.sessionsOf("MN1")).as("第 %d 次", i).containsExactly(s);
+                assertThat(m.get("MN1")).isSameAs(s);
+            }
+        } finally {
+            pool.shutdownNow();
+        }
     }
 
     @Test

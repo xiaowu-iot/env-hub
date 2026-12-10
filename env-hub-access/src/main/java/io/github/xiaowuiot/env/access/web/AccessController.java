@@ -67,9 +67,12 @@ public class AccessController {
      * @param key 2025 版初始密钥（16 个字符），只写不读
      */
     public record DeviceForm(@NotBlank @Size(max = 24) String mn, @Size(max = 32) String password,
-                             EncryptMode encrypt, @Pattern(regexp = "^$|^.{16}$") String key,
+                             EncryptMode encrypt, @Pattern(regexp = KEY_PATTERN) String key,
                              @Size(max = 64) String siteName) {
     }
+
+    /** 密钥和 NewSK 一样是 C16：16 个字符，0~9、a~z、A~Z；按 ASCII 取字节作 SM4 密钥，别的字符会变成问号。 */
+    static final String KEY_PATTERN = "^$|^[0-9A-Za-z]{16}$";
 
     /**
      * @param keyFingerprint 密钥指纹（前后各 4 位），没有登记为空
@@ -80,7 +83,7 @@ public class AccessController {
     }
 
     public record ApproveForm(@NotBlank @Size(max = 24) String mn, @Size(max = 32) String password,
-                              EncryptMode encrypt, @Pattern(regexp = "^$|^.{16}$") String key,
+                              EncryptMode encrypt, @Pattern(regexp = KEY_PATTERN) String key,
                               @Size(max = 64) String siteName) {
     }
 
