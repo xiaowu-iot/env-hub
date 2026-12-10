@@ -39,6 +39,16 @@ class AdminTokenFilterTest {
         assertThat(run("s3cret", "/api/v1/access/devices", "s3cret").getStatus()).isEqualTo(200);
     }
 
+    /** 编码过的路径（MVC 解码后照样匹配到接口）、大小写变化、带分号参数：同样要令牌 */
+    @Test
+    void encodedPathsStillChecked() throws Exception {
+        assertThat(run("s3cret", "/api/v1/%61ccess/overview", null).getStatus()).isEqualTo(401);
+        assertThat(run("s3cret", "/api/v1/acc%65ss/commands", null).getStatus()).isEqualTo(401);
+        assertThat(run("s3cret", "/api/v1/ACCESS/sessions", null).getStatus()).isEqualTo(401);
+        assertThat(run("s3cret", "/api/v1/access;x=1/sessions", null).getStatus()).isEqualTo(401);
+        assertThat(run("s3cret", "/api/v1/%61ccess/overview", "s3cret").getStatus()).isEqualTo(200);
+    }
+
     @Test
     void otherPathsUntouched() throws Exception {
         assertThat(run(null, "/api/v1/open/data", null).getStatus()).isEqualTo(200);

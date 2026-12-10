@@ -24,10 +24,12 @@ import org.springframework.security.provisioning.InMemoryUserDetailsManager;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.intercept.AuthorizationFilter;
 import org.springframework.web.filter.OncePerRequestFilter;
+import org.springframework.web.util.UrlPathHelper;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.util.Locale;
 
 /**
  * 没启用平台角色的节点（只跑接入、互联）：不做用户登录，由前置网关负责；开放接口自己校验令牌。
@@ -79,6 +81,7 @@ public class NonPlatformSecurityAutoConfiguration {
     static final class AdminTokenFilter extends OncePerRequestFilter {
 
         private static final String PREFIX = "/api/v1/access";
+        private static final UrlPathHelper PATHS = new UrlPathHelper();
 
         private final byte[] token;
 
@@ -107,10 +110,12 @@ public class NonPlatformSecurityAutoConfiguration {
             chain.doFilter(request, response);
         }
 
+        /**
+         * 按解码后的路径判断（和 Spring MVC 匹配接口时一致）：原始 URI 里的 {@code %61ccess} 这类编码字符，
+         * MVC 解码后照样匹配到接口，只看原始 URI 就会被绕过。大小写也不区分，宁可多拦。
+         */
         private static String pathOf(HttpServletRequest request) {
-            String uri = request.getRequestURI();
-            String context = request.getContextPath();
-            return context != null && !context.isEmpty() && uri.startsWith(context) ? uri.substring(context.length()) : uri;
+            return PATHS.getPathWithinApplication(request).toLowerCase(Locale.ROOT);
         }
 
         private static void write(HttpServletResponse resp, int status, String message) throws IOException {
