@@ -43,7 +43,6 @@
         <!--
             HJ 212 协议库只用正式发布的固定版本，不用 SNAPSHOT：快照会随协议库的开发变化，
             别的项目改协议库就可能让本项目编不过或行为改变。要升级时改这里的版本号，跑完测试再提交。
-            （接入模块接上协议库之前，这个属性还没有被引用。）
         -->
         <iot-protocols.version>0.2.0</iot-protocols.version>
         <lombok.version>1.18.48</lombok.version>
@@ -79,6 +78,23 @@
             <dependency>
                 <groupId>io.github.xiaowuiot</groupId>
                 <artifactId>env-hub-ai</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+
+            <!-- HJ 212 协议库（固定正式版本，见 iot-protocols.version） -->
+            <dependency>
+                <groupId>io.github.xiaowuiot</groupId>
+                <artifactId>protocol-core</artifactId>
+                <version>${iot-protocols.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.github.xiaowuiot</groupId>
+                <artifactId>protocol-hj212</artifactId>
+                <version>${iot-protocols.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.github.xiaowuiot</groupId>
+                <artifactId>env-hub-simulator</artifactId>
                 <version>${project.version}</version>
             </dependency>
 
