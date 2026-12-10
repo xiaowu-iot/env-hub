@@ -153,7 +153,7 @@ public final class MasterKeyCipher {
      * 新建文件并写入。POSIX 文件系统上建文件时就带 rw-------：先按默认权限（umask 022 时是 644）建、写完再收紧的话，
      * 中间有一段别的本机用户能读到主密钥。
      */
-    static void writeNew(Path file, String content) throws IOException {
+    public static void writeNew(Path file, String content) throws IOException {
         FileAttribute<?>[] attrs = file.getFileSystem().supportedFileAttributeViews().contains("posix")
                 ? new FileAttribute<?>[]{PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------"))}
                 : new FileAttribute<?>[0];
@@ -167,7 +167,7 @@ public final class MasterKeyCipher {
     }
 
     /** 文件只给当前用户读写：Linux 用 rw-------，Windows 把 ACL 换成只有文件属主一条。尽力而为，失败只打警告。 */
-    static void restrictToOwner(Path file) {
+    public static void restrictToOwner(Path file) {
         try {
             Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rw-------"));
             return;

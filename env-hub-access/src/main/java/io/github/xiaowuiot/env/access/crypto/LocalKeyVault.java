@@ -1,5 +1,6 @@
 package io.github.xiaowuiot.env.access.crypto;
 
+import io.github.xiaowuiot.env.core.crypto.MasterKeyCipher;
 import io.github.xiaowuiot.env.core.device.KeyVault;
 import lombok.extern.slf4j.Slf4j;
 
@@ -12,8 +13,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.security.GeneralSecurityException;
 import java.security.SecureRandom;
 import java.time.Clock;
@@ -100,7 +99,7 @@ public final class LocalKeyVault implements KeyVault {
      * SHA-256(密钥) 的前 8 位十六进制（大写）。不露密钥里的任何字符：露出一半字符的话，剩下的位数可以穷举。
      */
     static String fingerprint(String key) {
-        return io.github.xiaowuiot.env.core.crypto.MasterKeyCipher.fingerprint(key);
+        return MasterKeyCipher.fingerprint(key);
     }
 
     private byte[] encrypt(String key) {
@@ -136,13 +135,9 @@ public final class LocalKeyVault implements KeyVault {
                 byte[] key = new byte[MASTER_BYTES];
                 new SecureRandom().nextBytes(key);
                 try {
-                    Files.writeString(file, Base64.getEncoder().encodeToString(key), StandardCharsets.US_ASCII,
-                            StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
-                    try {
-                        Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rw-------"));
-                    } catch (UnsupportedOperationException ignored) {
-                        // Windows 没有 POSIX 权限
-                    }
+                    // 和 MasterKeyCipher 同一个文件、同一种做法：POSIX 上建文件时就带 rw-------，Windows 收紧 ACL
+                    MasterKeyCipher.writeNew(file, Base64.getEncoder().encodeToString(key));
+                    MasterKeyCipher.restrictToOwner(file);
                     log.info("已生成数采仪密钥的主密钥：{}（备份数据时一起备份）", file);
                 } catch (FileAlreadyExistsException e) {
                     // 多个进程同时首次启动：用先写成功的那个
