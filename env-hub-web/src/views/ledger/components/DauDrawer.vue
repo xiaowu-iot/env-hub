@@ -5,7 +5,7 @@ import { dauApi } from '@/api/ledger'
 import { usePermission } from '@/composables/usePermission'
 import type { Id } from '@/types/common'
 import type { Dau, DauDrawerTab, DauState } from '@/types/ledger'
-import { formatRelative, formatTime } from '@/utils/format'
+import { formatAddr, formatRelative, formatTime } from '@/utils/format'
 import VersionTag from '@/components/ledger/VersionTag.vue'
 import DauKeyPanel from './DauKeyPanel.vue'
 import DauFramePanel from './DauFramePanel.vue'
@@ -98,8 +98,12 @@ function onKeyChanged() {
             <el-descriptions-item :label="t('ledger.dau.commType')">
               {{ dau.commType || '—' }}
             </el-descriptions-item>
-            <el-descriptions-item :label="t('ledger.dau.timeout')">
-              {{ dau.timeoutSec ?? '—' }} s / {{ dau.retries ?? '—' }}
+            <el-descriptions-item :label="t('ledger.dau.timeoutRetries')">
+              {{
+                dau.timeoutSec == null && dau.retries == null
+                  ? '—'
+                  : `${dau.timeoutSec ?? '—'} / ${dau.retries ?? '—'}`
+              }}
             </el-descriptions-item>
             <el-descriptions-item :label="t('ledger.dau.rtdInterval')">
               {{ dau.rtdInterval ?? '—' }}
@@ -119,6 +123,18 @@ function onKeyChanged() {
             <el-descriptions-item :label="t('ledger.key.fingerprint')">
               <span class="mono">{{ dau.keyFingerprint || '—' }}</span>
             </el-descriptions-item>
+            <el-descriptions-item :label="t('ledger.dau.activatedAt')">
+              {{ formatTime(dau.activatedAt) }}
+            </el-descriptions-item>
+            <el-descriptions-item :label="t('common.label.createdAt')">
+              {{ formatTime(dau.createdAt) }}
+              <el-tag v-if="dau.autoCreated" size="small" type="info" class="ml-6">
+                {{ t('ledger.dau.autoCreated') }}
+              </el-tag>
+            </el-descriptions-item>
+            <el-descriptions-item v-if="dau.remark" :label="t('common.label.remark')" :span="2">
+              {{ dau.remark }}
+            </el-descriptions-item>
           </el-descriptions>
 
           <div class="section-title">{{ t('ledger.dau.stateTitle') }}</div>
@@ -135,7 +151,10 @@ function onKeyChanged() {
               <span class="muted">{{ formatRelative(state?.lastSeen ?? dau.lastSeen) }}</span>
             </el-descriptions-item>
             <el-descriptions-item :label="t('ledger.dau.remoteAddr')">
-              <span class="mono">{{ state?.remoteAddr ?? dau.remoteAddr ?? '—' }}</span>
+              <span class="mono">{{ formatAddr(state?.remoteAddr ?? dau.remoteAddr) }}</span>
+            </el-descriptions-item>
+            <el-descriptions-item :label="t('ledger.dau.connectedAt')">
+              {{ formatTime(state?.connectedAt) }}
             </el-descriptions-item>
             <el-descriptions-item :label="t('ledger.dau.bootTime')">
               {{ formatTime(state?.bootTime) }}
@@ -152,6 +171,18 @@ function onKeyChanged() {
                     : t('common.state.no')
               }}
             </el-descriptions-item>
+            <el-descriptions-item :label="t('ledger.dau.lastRtd')">
+              {{ formatTime(state?.lastRtdAt) }}
+            </el-descriptions-item>
+            <el-descriptions-item :label="t('ledger.dau.lastMinute')">
+              {{ formatTime(state?.lastMinuteAt) }}
+            </el-descriptions-item>
+            <el-descriptions-item :label="t('ledger.dau.lastHour')">
+              {{ formatTime(state?.lastHourAt) }}
+            </el-descriptions-item>
+            <el-descriptions-item :label="t('ledger.dau.lastDay')">
+              {{ formatTime(state?.lastDayAt) }}
+            </el-descriptions-item>
           </el-descriptions>
         </el-tab-pane>
         <el-tab-pane :label="t('ledger.dau.tabKey')" name="key">
@@ -160,12 +191,7 @@ function onKeyChanged() {
         <el-tab-pane v-if="can('raw:view')" :label="t('ledger.dau.tabFrames')" name="frames" lazy>
           <DauFramePanel :dau-id="dau.id" :active="visible && active === 'frames'" />
         </el-tab-pane>
-        <el-tab-pane
-          v-if="can(['command:view', 'command:send'])"
-          :label="t('ledger.dau.tabCommands')"
-          name="commands"
-          lazy
-        >
+        <el-tab-pane v-if="can('command:view')" :label="t('ledger.dau.tabCommands')" name="commands" lazy>
           <DauCommandPanel :dau-id="dau.id" />
         </el-tab-pane>
       </el-tabs>

@@ -4,7 +4,14 @@ import type { Id } from '@/types/common'
 import type { CommandRecord, CommandStatus } from '@/types/ledger'
 
 /** 命令到了这些状态就不再变 */
-export const FINAL_STATUSES: CommandStatus[] = ['SUCCESS', 'FAILED', 'NO_DATA', 'TIMEOUT', 'REJECTED']
+export const FINAL_STATUSES: CommandStatus[] = [
+  'SUCCESS',
+  'FAILED',
+  'NO_DATA',
+  'TIMEOUT',
+  'REJECTED',
+  'ERROR',
+]
 
 export function isFinal(status: CommandStatus | undefined): boolean {
   return status != null && FINAL_STATUSES.includes(status)

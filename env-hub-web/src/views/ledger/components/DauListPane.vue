@@ -173,7 +173,7 @@ defineExpose({ reload: () => table.load() })
             <span
               :class="{
                 'text-danger': row.keyDaysLeft < 0,
-                'text-warning': row.keyDaysLeft >= 0 && row.keyDaysLeft <= REMIND_DAYS,
+                'text-warning': row.keyDaysLeft >= 0 && (row.keyExpiring ?? row.keyDaysLeft <= REMIND_DAYS),
               }"
             >
               {{

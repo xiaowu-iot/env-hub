@@ -46,7 +46,8 @@ const daysLeft = computed(() => {
 const keyState = computed(() => {
   if (daysLeft.value == null) return 'inUse'
   if (daysLeft.value < 0) return 'expired'
-  return daysLeft.value <= REMIND_DAYS ? 'expiring' : 'inUse'
+  const expiring = props.dau.keyExpiring ?? daysLeft.value <= REMIND_DAYS
+  return expiring ? 'expiring' : 'inUse'
 })
 const usedPercent = computed(() =>
   daysLeft.value == null
@@ -63,6 +64,7 @@ async function load() {
   } finally {
     loading.value = false
   }
+  if (!can('command:view')) return
   try {
     const page = await commandApi.page({ dauId: props.dau.id, page: 1, size: 50 })
     history.value = page.items.filter((c) => c.cn === '1014')
@@ -104,6 +106,7 @@ async function reset() {
     const id = await dauApi.resetKey(props.dau.id)
     if (id) watcher.start(id, onCommandDone)
     else {
+      watcher.clear()
       ElMessage.success(t('common.message.operationSucceeded'))
       void load()
       emit('changed')

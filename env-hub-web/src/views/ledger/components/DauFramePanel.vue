@@ -1,18 +1,22 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { dauApi } from '@/api/ledger'
+import { ElMessage } from 'element-plus'
+import { captureApi, dauApi } from '@/api/ledger'
 import { useInterval } from '@/composables/useInterval'
+import { usePermission } from '@/composables/usePermission'
 import type { Id } from '@/types/common'
-import type { FrameDirection, RecentFrame } from '@/types/ledger'
+import type { FrameDirection, RawCapture, RecentFrame } from '@/types/ledger'
 import { formatTime } from '@/utils/format'
 import FrameView from '@/components/hj212/FrameView.vue'
 
 /**
  * 最近报文：接入层内存里每台数采仪最近 N 帧（上下行），点开逐段解析。M1 没有 WebSocket，3 秒轮询一次。
+ * 也可以切到临时抓包：报文存库 24 小时，抓包进行中同样轮询。
  */
 const props = defineProps<{ dauId: Id; active?: boolean }>()
 const { t, te } = useI18n()
+const { can } = usePermission()
 
 const LIMIT = 200
 const frames = shallowRef<RecentFrame[]>([])
@@ -22,12 +26,43 @@ const cn = ref('')
 const direction = ref<FrameDirection | ''>('')
 /** 清空：只是界面上不显示这个时间之前的 */
 const clearedAt = ref(0)
+/** 报文来源：'' 是内存里的最近报文，否则是抓包 ID */
+const LIVE = 'live'
+const source = ref<Id>(LIVE)
+const fromCapture = computed(() => source.value !== LIVE)
+const captures = shallowRef<RawCapture[]>([])
+const capturing = ref(false)
+const currentCapture = computed(() => captures.value.find((c) => c.id === source.value))
+
+async function loadCaptures() {
+  if (!can('raw:view')) return
+  captures.value = await captureApi.list(props.dauId).catch(() => [])
+}
+
+async function startCapture() {
+  capturing.value = true
+  try {
+    const id = await captureApi.start(props.dauId)
+    ElMessage.success(t('ledger.frame.captureStarted'))
+    await loadCaptures()
+    source.value = String(id)
+  } catch {
+    // 请求层已提示
+  } finally {
+    capturing.value = false
+  }
+}
+
+/** 抓包按时间正序返回，和最近报文一样改成新的在上 */
+const newestFirst = (list: RecentFrame[]) => [...list].sort((a, b) => Date.parse(b.time) - Date.parse(a.time))
 
 async function load() {
   if (!props.dauId) return
   loading.value = frames.value.length === 0
   try {
-    frames.value = await dauApi.frames(props.dauId, LIMIT)
+    frames.value = fromCapture.value
+      ? newestFirst(await captureApi.frames(source.value))
+      : await dauApi.frames(props.dauId, LIMIT)
   } catch {
     // 接入层没开或设备没报文时为空
   } finally {
@@ -36,15 +71,27 @@ async function load() {
 }
 
 useInterval(() => {
-  if (live.value && props.active !== false) void load()
+  if (!live.value || props.active === false) return
+  // 抓包结束后内容不再变，不用一直刷
+  if (fromCapture.value && currentCapture.value && !currentCapture.value.active) return
+  void load()
+  if (fromCapture.value) void loadCaptures()
 }, 3000)
+
+watch(source, () => {
+  frames.value = []
+  clearedAt.value = 0
+  void load()
+})
 
 watch(
   () => props.dauId,
   () => {
     frames.value = []
     clearedAt.value = 0
+    source.value = LIVE
     void load()
+    void loadCaptures()
   },
   { immediate: true },
 )
@@ -75,7 +122,7 @@ const rowKey = (f: RecentFrame) => `${f.time}|${f.direction}|${f.frame.length}|$
         size="small"
         clearable
         :placeholder="t('ledger.frame.allCn')"
-        style="width: 150px"
+        style="width: 130px"
       >
         <el-option v-for="c in cnOptions" :key="c" :label="`${c} ${cnName(c)}`" :value="c" />
       </el-select>
@@ -84,12 +131,50 @@ const rowKey = (f: RecentFrame) => `${f.time}|${f.direction}|${f.frame.length}|$
         size="small"
         clearable
         :placeholder="t('ledger.frame.allDirection')"
-        style="width: 110px"
+        style="width: 100px"
       >
         <el-option value="UP" :label="t('ledger.frame.up')" />
         <el-option value="DOWN" :label="t('ledger.frame.down')" />
       </el-select>
-      <span class="muted frame-note">{{ t('ledger.frame.note', { n: LIMIT }) }}</span>
+      <el-select
+        v-model="source"
+        size="small"
+        style="width: 210px"
+        @visible-change="(v: boolean) => v && loadCaptures()"
+      >
+        <el-option :value="LIVE" :label="t('ledger.frame.sourceLive')" />
+        <el-option
+          v-for="c in captures"
+          :key="c.id"
+          :value="c.id"
+          :label="
+            t('ledger.frame.sourceCapture', { time: formatTime(c.startedAt, 'MM-DD HH:mm'), n: c.frameCount })
+          "
+        />
+      </el-select>
+      <el-button
+        v-if="can('raw:capture')"
+        size="small"
+        type="primary"
+        plain
+        :loading="capturing"
+        @click="startCapture"
+      >
+        <el-icon><VideoPlay /></el-icon>
+        {{ t('ledger.frame.capture') }}
+      </el-button>
+    </div>
+    <div class="muted frame-note">
+      <template v-if="!fromCapture">{{ t('ledger.frame.note', { n: LIMIT }) }}</template>
+      <template v-else-if="currentCapture">
+        {{
+          t(currentCapture.active ? 'ledger.frame.captureActive' : 'ledger.frame.captureDone', {
+            end: formatTime(currentCapture.endsAt, 'HH:mm:ss'),
+            n: currentCapture.frameCount,
+            max: currentCapture.maxFrames,
+          })
+        }}
+      </template>
     </div>
     <el-table v-loading="loading" :data="shown" :row-key="rowKey" size="small">
       <el-table-column type="expand" width="28">
@@ -103,7 +188,7 @@ const rowKey = (f: RecentFrame) => `${f.time}|${f.direction}|${f.frame.length}|$
               :title="t('ledger.frame.decrypted')"
               class="frame-alert"
             />
-            <FrameView :frame="row.frame" :decrypted="row.decrypted" :crc-ok="row.crcOk" detail />
+            <FrameView :frame="row.frame" :decrypted="row.decrypted" :crc-ok="row.crcOk" detail stripped />
           </div>
         </template>
       </el-table-column>
@@ -154,6 +239,7 @@ const rowKey = (f: RecentFrame) => `${f.time}|${f.direction}|${f.frame.length}|$
 }
 
 .frame-note {
+  margin: -4px 0 8px;
   font-size: 12px;
 }
 

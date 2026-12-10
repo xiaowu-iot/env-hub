@@ -17,6 +17,7 @@ import type {
   InstrumentQuery,
   PendingDevice,
   PendingRegister,
+  RawCapture,
   RecentFrame,
   Site,
   SiteFactor,
@@ -103,4 +104,11 @@ export const factorApi = {
 export const commandApi = {
   page: (query: { dauId?: Id } & PageParams) => http.get<Page<CommandRecord>>('/commands', query),
   get: (id: Id) => http.get<CommandRecord>(`/commands/${id}`, undefined, { silent: true }),
+}
+
+/** 临时抓包：报文存库，24 小时后清理 */
+export const captureApi = {
+  start: (dauId: Id, minutes = 10) => http.post<Id>('/raw-captures', { dauId, minutes }),
+  list: (dauId: Id) => http.get<RawCapture[]>('/raw-captures', { dauId }, { silent: true }),
+  frames: (id: Id) => http.get<RecentFrame[]>(`/raw-captures/${id}/frames`, undefined, { silent: true }),
 }

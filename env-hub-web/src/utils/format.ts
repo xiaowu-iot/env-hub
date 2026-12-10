@@ -97,3 +97,8 @@ export function toIso(value: Date | string | number | null | undefined): string 
   if (value == null || value === '') return undefined
   return dayjs(value).toISOString()
 }
+
+/** 远端地址：Java 的 InetSocketAddress 转字符串会带前导斜杠（/1.2.3.4:5678），显示时去掉 */
+export function formatAddr(value: string | null | undefined): string {
+  return value ? value.replace(/^[^/]*\//, '') || value : '—'
+}

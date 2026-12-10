@@ -174,6 +174,7 @@ export default {
     crc: 'Computed {crc} (over the data from QN to the end of CP)',
     encryptedCrc: 'Encrypted frame: CRC is checked on the ciphertext by the access layer',
     tailOk: 'CR LF',
+    tailStripped: 'Removed by the access layer when splitting frames',
     tailBad: 'Tail should be \\r\\n',
     unknownSt: 'Unknown system code',
     unknownCn: 'Unknown command code',

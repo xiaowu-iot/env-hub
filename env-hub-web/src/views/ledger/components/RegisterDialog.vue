@@ -15,7 +15,8 @@ const emit = defineEmits<{ done: [] }>()
 const { t } = useI18n()
 
 const VERSIONS: ProtocolVersion[] = ['AUTO', '2025', '2017', '2005']
-const ENCRYPTS: EncryptMode[] = ['REQUIRED', 'OPTIONAL', 'NONE']
+/** 未登记登记不接受「必须加密」：还没有初始密钥，登记后在台账里改 */
+const ENCRYPTS: EncryptMode[] = ['OPTIONAL', 'NONE']
 
 const dialog = useFormDialog<PendingRegister>({
   siteId: '',

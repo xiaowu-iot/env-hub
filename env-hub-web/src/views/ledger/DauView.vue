@@ -9,7 +9,7 @@ import { confirmAction } from '@/composables/useConfirm'
 import { usePermission } from '@/composables/usePermission'
 import type { Id } from '@/types/common'
 import type { Activation, Dau, DauDrawerTab, PendingDevice } from '@/types/ledger'
-import { formatTime } from '@/utils/format'
+import { formatAddr, formatTime } from '@/utils/format'
 import { parseFrame } from '@/utils/hj212'
 import FrameView from '@/components/hj212/FrameView.vue'
 import VersionTag from '@/components/ledger/VersionTag.vue'
@@ -191,14 +191,14 @@ const stName = (st?: string) => (st && te(`hj212.st.${st}`) ? t(`hj212.st.${st}`
           </el-table-column>
           <el-table-column :label="t('ledger.dau.remoteAddr')" min-width="170">
             <template #default="{ row }">
-              <span class="mono">{{ row.remoteAddr || '—' }}</span>
+              <span class="mono">{{ formatAddr(row.remoteAddr) }}</span>
               <el-tooltip v-if="row.conflict" :content="t('ledger.activation.conflictShort')" placement="top">
                 <el-tag size="small" type="danger" class="ml-6">{{ t('ledger.activation.conflict') }}</el-tag>
               </el-tooltip>
             </template>
           </el-table-column>
           <el-table-column :label="t('ledger.dau.version')" width="70">
-            <template #default><VersionTag version="2025" /></template>
+            <template #default="{ row }"><VersionTag :version="row.protocolVersion || '2025'" /></template>
           </el-table-column>
           <el-table-column :label="t('ledger.activation.firstSeen')" width="160">
             <template #default="{ row }">
@@ -276,7 +276,7 @@ const stName = (st?: string) => (st && te(`hj212.st.${st}`) ? t(`hj212.st.${st}`
           </el-table-column>
           <el-table-column :label="t('ledger.dau.remoteAddr')" min-width="160">
             <template #default="{ row }">
-              <span class="mono">{{ row.remoteAddr || '—' }}</span>
+              <span class="mono">{{ formatAddr(row.remoteAddr) }}</span>
             </template>
           </el-table-column>
           <el-table-column :label="t('ledger.activation.firstSeen')" width="120">
@@ -341,7 +341,7 @@ const stName = (st?: string) => (st && te(`hj212.st.${st}`) ? t(`hj212.st.${st}`
     />
     <RegisterDialog v-model="registerVisible" :device="registering" @done="onRegistered" />
     <el-dialog v-model="frameVisible" :title="t('ledger.pending.lastFrame')" width="860px">
-      <FrameView :frame="frameText" detail />
+      <FrameView :frame="frameText" detail stripped />
     </el-dialog>
   </div>
 </template>

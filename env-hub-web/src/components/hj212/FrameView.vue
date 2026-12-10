@@ -19,6 +19,8 @@ const props = defineProps<{
   crcOk?: boolean
   /** 显示逐段解释表 */
   detail?: boolean
+  /** 报文来自接入层：拆包时已去掉包尾，没有包尾不算错 */
+  stripped?: boolean
 }>()
 
 const { t, te } = useI18n()
@@ -255,9 +257,18 @@ const inline = computed<Segment[]>(() => {
         <tr>
           <td>{{ segName('tail') }}</td>
           <td class="mono">{{ tailText || '—' }}</td>
-          <td>{{ p.tail === 'crlf' ? t('hj212.detail.tailOk') : t('hj212.detail.tailBad') }}</td>
+          <td>
+            {{
+              p.tail === 'crlf'
+                ? t('hj212.detail.tailOk')
+                : stripped && p.tail === 'none'
+                  ? t('hj212.detail.tailStripped')
+                  : t('hj212.detail.tailBad')
+            }}
+          </td>
           <td class="ok">
             <el-icon v-if="p.tail === 'crlf'" color="var(--el-color-success)"><CircleCheck /></el-icon>
+            <span v-else-if="stripped && p.tail === 'none'" class="muted">—</span>
             <el-icon v-else color="var(--el-color-warning)"><Warning /></el-icon>
           </td>
         </tr>

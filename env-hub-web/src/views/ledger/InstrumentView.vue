@@ -8,7 +8,7 @@ import { useFormDialog } from '@/composables/useFormDialog'
 import { confirmAction } from '@/composables/useConfirm'
 import { useFactorStore } from '@/stores/factor'
 import type { Instrument, InstrumentForm, InstrumentQuery } from '@/types/ledger'
-import { formatNumber, formatTime } from '@/utils/format'
+import { formatNumber, formatTime, toIso } from '@/utils/format'
 import { checkInstrumentSn } from '@/utils/hj212'
 import TablePager from '@/components/common/TablePager.vue'
 import DauSelect from '@/components/ledger/DauSelect.vue'
@@ -71,7 +71,8 @@ function edit(row: Instrument) {
 
 async function save() {
   const ok = await dialog.submit((f, id) => {
-    const body = { ...f, sn: f.sn.trim().toUpperCase() }
+    // 日期选择给的是本地零点，转成 UTC 的 ISO 时间给后端 Instant
+    const body = { ...f, sn: f.sn.trim().toUpperCase(), installedAt: toIso(f.installedAt) ?? null }
     return id ? instrumentApi.update(id, body) : instrumentApi.create(body)
   })
   if (ok) void table.load()

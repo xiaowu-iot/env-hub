@@ -5,8 +5,8 @@ import type { FormInstance, FormRules } from 'element-plus'
 import { activationApi, dauApi } from '@/api/ledger'
 import { ApiError } from '@/api/http'
 import { useCommandWatch } from '@/composables/useCommandWatch'
-import type { Activation, ActivationApprove, Dau, EncryptMode } from '@/types/ledger'
-import { formatTime } from '@/utils/format'
+import type { Activation, ActivationApprove, ActivationConnection, Dau, EncryptMode } from '@/types/ledger'
+import { formatAddr, formatTime } from '@/utils/format'
 import { KEY_PATTERN, randomMn } from '@/utils/hj212'
 import SiteSelect from '@/components/ledger/SiteSelect.vue'
 import CommandStatusTag from '@/components/ledger/CommandStatusTag.vue'
@@ -67,7 +67,12 @@ const conflicts = computed(() => {
   if (!a) return []
   const same = (x: Activation) =>
     (a.hwSn && x.hwSn === a.hwSn) || (a.cpuid && x.cpuid === a.cpuid) || (a.mac && x.mac === a.mac)
-  const list = props.all.filter(same)
+  // 后端给了各连接明细就用明细，否则用列表里同硬件的几条记录
+  const list: ActivationConnection[] = a.connections?.length
+    ? a.connections
+    : props.all
+        .filter(same)
+        .map((x) => ({ remoteAddr: x.remoteAddr, connectionId: x.connectionId, lastSeen: x.lastSeen }))
   return a.conflict || list.length > 1 ? (list.length ? list : [a]) : []
 })
 
@@ -161,7 +166,7 @@ async function submit() {
             <span class="mono">{{ activation.mac || '—' }}</span>
           </el-descriptions-item>
           <el-descriptions-item :label="t('ledger.dau.remoteAddr')">
-            <span class="mono">{{ activation.remoteAddr || '—' }}</span>
+            <span class="mono">{{ formatAddr(activation.remoteAddr) }}</span>
           </el-descriptions-item>
           <el-descriptions-item :label="t('ledger.activation.firstSeen')">
             {{ formatTime(activation.firstSeen) }}
@@ -172,8 +177,8 @@ async function submit() {
           <template #title>{{ t('ledger.activation.conflictTitle') }}</template>
           <div>{{ t('ledger.activation.conflictText') }}</div>
           <ul class="conflict-list">
-            <li v-for="c in conflicts" :key="c.id">
-              <span class="mono">{{ c.remoteAddr || '—' }}</span>
+            <li v-for="(c, i) in conflicts" :key="i">
+              <span class="mono">{{ formatAddr(c.remoteAddr) }}</span>
               <span v-if="c.connectionId" class="muted mono ml-6">#{{ c.connectionId }}</span>
               <span class="muted ml-6">{{ formatTime(c.lastSeen) }}</span>
             </li>

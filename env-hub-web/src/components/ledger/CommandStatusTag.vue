@@ -15,6 +15,7 @@ const TYPES: Record<CommandStatus, 'primary' | 'success' | 'warning' | 'danger' 
   REJECTED: 'danger',
   FAILED: 'danger',
   TIMEOUT: 'danger',
+  ERROR: 'danger',
 }
 
 const label = computed(() =>

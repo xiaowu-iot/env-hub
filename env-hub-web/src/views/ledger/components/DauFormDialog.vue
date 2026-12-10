@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { FormRules } from 'element-plus'
 import { dauApi } from '@/api/ledger'
 import { useFormDialog } from '@/composables/useFormDialog'
+import { usePermission } from '@/composables/usePermission'
 import type { Dau, DauForm, EncryptMode, ProtocolVersion } from '@/types/ledger'
 import { COMM_TYPES, KEY_PATTERN, MIN_INTERVALS, MN_PATTERN, randomKey } from '@/utils/hj212'
 import SiteSelect from '@/components/ledger/SiteSelect.vue'
@@ -32,13 +33,20 @@ const dialog = useFormDialog<DauForm>({
   mac: '',
   password: '',
   initialKey: '',
+  remark: '',
 })
+const { can } = usePermission()
+/** 编辑时显示「已登记密码，留空不修改」 */
+const hasPassword = ref(false)
 
 /** 2017、2005 没有数据段加密 */
 const plainOnly = computed(
   () => dialog.form.protocolVersion === '2017' || dialog.form.protocolVersion === '2005',
 )
-const needKey = computed(() => !dialog.editing && !plainOnly.value && dialog.form.encryptMode !== 'NONE')
+/** 新建时带初始密钥要 dau:key 权限，没有就不显示，之后由有权限的人登记 */
+const needKey = computed(
+  () => !dialog.editing && !plainOnly.value && dialog.form.encryptMode !== 'NONE' && can('dau:key'),
+)
 
 const rules = computed<FormRules>(() => ({
   siteId: [{ required: true, message: t('ledger.dau.siteRequired') }],
@@ -69,6 +77,7 @@ function onCommChange(value: string) {
 }
 
 function open(dau?: Dau) {
+  hasPassword.value = dau?.hasPassword ?? false
   if (!dau) {
     dialog.open()
     return
@@ -89,6 +98,7 @@ function open(dau?: Dau) {
     mac: dau.mac ?? '',
     password: '',
     initialKey: '',
+    remark: dau.remark ?? '',
   })
 }
 
@@ -151,7 +161,9 @@ defineExpose({ open })
           show-password
           autocomplete="new-password"
           maxlength="32"
-          :placeholder="dialog.editing ? t('ledger.dau.keepUnchanged') : ''"
+          :placeholder="
+            dialog.editing ? (hasPassword ? t('ledger.dau.keepUnchanged') : t('ledger.dau.noPassword')) : ''
+          "
         />
       </el-form-item>
       <el-form-item v-if="needKey" :label="t('ledger.key.initial')" prop="initialKey">
@@ -230,6 +242,9 @@ defineExpose({ open })
       </el-form-item>
       <el-form-item label="MAC">
         <el-input v-model="dialog.form.mac" maxlength="32" class="mono" />
+      </el-form-item>
+      <el-form-item :label="t('common.label.remark')" class="full">
+        <el-input v-model="dialog.form.remark" type="textarea" maxlength="255" />
       </el-form-item>
     </el-form>
     <template #footer>

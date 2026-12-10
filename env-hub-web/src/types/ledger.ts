@@ -103,6 +103,14 @@ export interface Dau {
   keyFingerprint: string | null
   keyExpiresAt: Instant | null
   keyDaysLeft: number | null
+  /** 进入到期提醒期（后端按 eh.hj212.key.remind-days 判断） */
+  keyExpiring?: boolean
+  /** 登记了访问密码（密码本身不返回） */
+  hasPassword?: boolean
+  autoCreated?: boolean
+  activatedAt?: Instant | null
+  remark?: string | null
+  createdAt?: Instant | null
 }
 
 export interface DauForm {
@@ -123,6 +131,7 @@ export interface DauForm {
   password: string | null
   /** 只写：只在新建时提交（编辑时为 null），之后走登记初始密钥接口 */
   initialKey: string | null
+  remark: string
 }
 
 export type DauKeyKind = 'INITIAL' | 'CURRENT' | 'PREVIOUS'
@@ -145,8 +154,15 @@ export interface DauState {
   encrypted?: boolean | null
   keyExpiresAt?: Instant | null
   keyDaysLeft?: number | null
+  keyExpiring?: boolean
   bootTime?: Instant | null
   connections?: number | null
+  connectedAt?: Instant | null
+  lastRtdAt?: Instant | null
+  lastMinuteAt?: Instant | null
+  lastHourAt?: Instant | null
+  lastDayAt?: Instant | null
+  clockOffsetMs?: number | null
 }
 
 export type FrameDirection = 'UP' | 'DOWN'
@@ -175,6 +191,17 @@ export interface Activation {
   frameCount: number
   /** 同一硬件序号出现在多条连接上 */
   conflict: boolean
+  protocolVersion?: string | null
+  online?: boolean
+  status?: string | null
+  /** 冲突时各连接的明细（后端给了就显示） */
+  connections?: ActivationConnection[]
+}
+
+export interface ActivationConnection {
+  remoteAddr: string | null
+  connectionId: string | null
+  lastSeen: Instant | null
 }
 
 export interface ActivationApprove {
@@ -200,6 +227,8 @@ export interface PendingDevice {
   frameCount: number
   lastFrame: string | null
   status: PendingStatus
+  /** 接入时生效的未登记策略（AUTO_CREATE / PENDING / REJECT） */
+  policy?: string | null
 }
 
 export interface PendingRegister {
@@ -277,7 +306,7 @@ export interface FactorForm {
 }
 
 export type CommandStatus =
-  'SENT' | 'ACCEPTED' | 'REJECTED' | 'RECEIVING' | 'SUCCESS' | 'FAILED' | 'NO_DATA' | 'TIMEOUT'
+  'SENT' | 'ACCEPTED' | 'REJECTED' | 'RECEIVING' | 'SUCCESS' | 'FAILED' | 'NO_DATA' | 'TIMEOUT' | 'ERROR'
 
 export type CommandSource = 'WEB' | 'API' | 'AI' | 'AUTO'
 
@@ -289,15 +318,31 @@ export interface CommandRecord {
   cnName: string | null
   qn: string | null
   status: CommandStatus
-  qnRtn: string | null
-  exeRtn: string | null
+  qnRtn: string | number | null
+  exeRtn: string | number | null
   attempts: number
   dataCount: number
   source: CommandSource
   operator: string | null
   sentAt: Instant | null
+  acceptedAt?: Instant | null
   finishedAt: Instant | null
   error: string | null
+  /** 下发参数（密码、密钥已打码） */
+  payload?: string | null
+}
+
+/** 临时抓包 */
+export interface RawCapture {
+  id: Id
+  dauId: Id
+  mn: string | null
+  startedAt: Instant
+  endsAt: Instant
+  maxFrames: number
+  frameCount: number
+  createdBy: string | null
+  active: boolean
 }
 
 /** 返回命令编号的操作（换钥、激活） */

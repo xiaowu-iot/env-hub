@@ -173,6 +173,7 @@ export default {
     crc: '计算值 {crc}（对 QN 到 CP 结束的数据段）',
     encryptedCrc: '加密报文：CRC 按链路上的密文校验，以接入层校验结果为准',
     tailOk: '回车换行',
+    tailStripped: '接入层拆包时已去掉包尾',
     tailBad: '包尾应为 \\r\\n',
     unknownSt: '未知系统编码',
     unknownCn: '未知命令编码',
