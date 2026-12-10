@@ -228,6 +228,30 @@ class LedgerIntegrationTest extends IntegrationTestSupport {
         assertThat(call(HttpMethod.GET, "/api/v1/activations", admin, null, 200).get("data").isArray()).isTrue();
     }
 
+    /**
+     * 临时抓包：建任务；抓到的报文（接入节点写）新的在前，带 decryptFailed
+     */
+    @Test
+    void rawCaptureFramesNewestFirst() throws Exception {
+        long dau = createdId(call(HttpMethod.POST, "/api/v1/daus", admin, Map.of("mn", mn("R")), 200));
+        long capture = createdId(call(HttpMethod.POST, "/api/v1/raw-captures", admin, Map.of("dauId", dau,
+                "minutes", 5, "maxFrames", 10), 200));
+        LocalDateTime t = LocalDateTime.now();
+        jdbc.update("insert into eh_raw_frame (id, capture_id, direction, frame, cn, crc_ok, decrypted, decrypt_failed, "
+                + "received_at) values (?, ?, 'UP', 'first', '2011', true, true, false, ?)", Ids.next(), capture, t);
+        jdbc.update("insert into eh_raw_frame (id, capture_id, direction, frame, cn, crc_ok, decrypted, decrypt_failed, "
+                + "received_at) values (?, ?, 'UP', 'second', '2011', false, false, true, ?)", Ids.next(), capture,
+                t.plusSeconds(1));
+        JsonNode frames = call(HttpMethod.GET, "/api/v1/raw-captures/" + capture + "/frames", admin, null, 200)
+                .get("data");
+        assertThat(frames).hasSize(2);
+        assertThat(frames.get(0).get("frame").asString()).isEqualTo("second");
+        assertThat(frames.get(0).get("decryptFailed").asBoolean()).isTrue();
+        assertThat(frames.get(1).get("decryptFailed").asBoolean()).isFalse();
+        JsonNode captures = call(HttpMethod.GET, "/api/v1/raw-captures?dauId=" + dau, admin, null, 200).get("data");
+        assertThat(captures.get(0).get("active").asBoolean()).isTrue();
+    }
+
     @Test
     void dataScopeByOrganization() throws Exception {
         long orgA = createdId(call(HttpMethod.POST, "/api/v1/orgs", admin, Map.of("name", "甲" + s, "parentId", 1),

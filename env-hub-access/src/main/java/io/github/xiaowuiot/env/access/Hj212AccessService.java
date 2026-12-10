@@ -9,6 +9,7 @@ import io.github.xiaowuiot.env.access.registry.DeviceProfile;
 import io.github.xiaowuiot.env.access.raw.FrameTap;
 import io.github.xiaowuiot.env.access.registry.DeviceStore;
 import io.github.xiaowuiot.env.access.session.MultiSessionManager;
+import io.github.xiaowuiot.env.core.common.Addresses;
 import io.github.xiaowuiot.env.core.config.RuntimeSettings;
 import io.github.xiaowuiot.env.core.device.DeviceRef;
 import io.github.xiaowuiot.env.core.device.DeviceSession;
@@ -171,7 +172,7 @@ public final class Hj212AccessService implements SmartLifecycle {
         Integer version = s.getAttribute(Hj212CommandSender.ATTR_VERSION);
         Object key = s.getAttribute(Hj212CommandSender.ATTR_KEY);
         return new DeviceSession(connectionId(s.getChannel()), s.getDeviceId(), Versions.name(version), key != null,
-                "0", String.valueOf(s.getChannel().remoteAddress()), Instant.ofEpochMilli(s.getCreateTime()),
+                "0", Addresses.format(s.getChannel().remoteAddress()), Instant.ofEpochMilli(s.getCreateTime()),
                 Instant.ofEpochMilli(s.getLastActiveTime()));
     }
 
@@ -194,17 +195,17 @@ public final class Hj212AccessService implements SmartLifecycle {
     private void onRejected(Channel channel, String mn) {
         Optional<DeviceProfile> profile = mn == null ? Optional.empty() : registry.find(mn);
         if (profile.isPresent() && profile.get().disabled()) {
-            log.info("数采仪 {} 已停用，断开 {}", mn, channel.remoteAddress());
+            log.info("数采仪 {} 已停用，断开 {}", mn, Addresses.format(channel.remoteAddress()));
             channel.attr(CLOSE_REASON).setIfAbsent("已停用");
             channel.close();
             return;
         }
         if (mn == null || profile.isPresent()) {
-            log.warn("数采仪 {} 密码错误，来自 {}", mn, channel.remoteAddress());
+            log.warn("数采仪 {} 密码错误，来自 {}", mn, Addresses.format(channel.remoteAddress()));
             return;
         }
         UnknownDevicePolicy policy = unknownDevicePolicy();
-        String remote = String.valueOf(channel.remoteAddress());
+        String remote = Addresses.format(channel.remoteAddress());
         if (!registry.acceptsUnknown(mn)) {
             // 待审核列表满了：多半是有人换着 MN 刷，不再记录、不再发事件
             UNKNOWN_FULL_LOG.warn("待审核列表已满（" + DeviceStore.MAX_PENDING + "），未登记的数采仪不再记录",

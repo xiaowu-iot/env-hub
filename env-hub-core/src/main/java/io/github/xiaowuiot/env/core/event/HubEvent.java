@@ -45,7 +45,9 @@ public sealed interface HubEvent {
         /** 换钥成功（收到 9012） */
         ROTATED,
         /** 即将到期 */
-        EXPIRING
+        EXPIRING,
+        /** 收到的密文用登记的密钥都解不开（密钥不同步，比如平台重置了密钥、现场机还在用旧的） */
+        DECRYPT_FAILED
     }
 
     /** 原始报文的方向。 */

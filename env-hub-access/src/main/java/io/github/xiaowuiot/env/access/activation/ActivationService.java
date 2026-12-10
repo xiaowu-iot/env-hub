@@ -7,6 +7,7 @@ import io.github.xiaowuiot.env.access.registry.DeviceProfile;
 import io.github.xiaowuiot.env.access.registry.DeviceStore;
 import io.github.xiaowuiot.env.core.command.CommandGateway.ActivationCandidate;
 import io.github.xiaowuiot.env.core.command.CommandGateway.ActivationOrder;
+import io.github.xiaowuiot.env.core.common.Addresses;
 import io.github.xiaowuiot.env.core.common.BizException;
 import io.github.xiaowuiot.env.core.common.CommonError;
 import io.github.xiaowuiot.env.core.device.DeviceRef;
@@ -60,7 +61,7 @@ public class ActivationService implements Hj212ActivationHandler {
 
     @Override
     public void onHardwareInfo(Hj212Activation a) {
-        log.info("收到联网激活请求：硬件序号 {}，来自 {}", a.hardwareSn(), a.remoteAddress());
+        log.info("收到联网激活请求：硬件序号 {}，来自 {}", a.hardwareSn(), Addresses.normalize(a.remoteAddress()));
         Map<String, String> hardware = new LinkedHashMap<>();
         put(hardware, "i23005", a.hardwareSn());
         put(hardware, "i23006", a.cpuId());
@@ -68,8 +69,8 @@ public class ActivationService implements Hj212ActivationHandler {
         for (int i = 0; i < macs.size(); i++) {
             put(hardware, "i2300" + (7 + i), macs.get(i));
         }
-        bus.publish(new HubEvent.ActivationRequested(DeviceRef.unregistered(""), a.remoteAddress(), hardware,
-                clock.instant()));
+        bus.publish(new HubEvent.ActivationRequested(DeviceRef.unregistered(""), Addresses.normalize(a.remoteAddress()),
+                hardware, clock.instant()));
         registry.activationRequested(candidate(a));
     }
 
@@ -90,7 +91,7 @@ public class ActivationService implements Hj212ActivationHandler {
 
     static ActivationCandidate candidate(Hj212Activation a) {
         return new ActivationCandidate(a.connectionId(), a.hardwareSn(), a.cpuId(), a.macs(), Versions.name(a.version()),
-                a.remoteAddress(), Instant.ofEpochMilli(a.receivedAt()));
+                Addresses.normalize(a.remoteAddress()), Instant.ofEpochMilli(a.receivedAt()));
     }
 
     /**
@@ -112,7 +113,8 @@ public class ActivationService implements Hj212ActivationHandler {
             throw BizException.i18n(CommonError.NOT_FOUND, "access.activation.notPending", hardwareSn);
         }
         if (matches.stream().map(Hj212Activation::connectionId).distinct().count() > 1) {
-            String remotes = matches.stream().map(Hj212Activation::remoteAddress).collect(Collectors.joining(", "));
+            String remotes = matches.stream().map(x -> Addresses.normalize(x.remoteAddress()))
+                    .collect(Collectors.joining(", "));
             throw BizException.i18n(CommonError.CONFLICT, "access.activation.ambiguous", hardwareSn, matches.size(),
                     remotes);
         }

@@ -34,5 +34,6 @@ public class DeviceState {
     private boolean keyExpiring;
     private Instant bootAt;
     private Long clockOffsetMs;
+    private Instant decryptFailedAt;
     private Instant updatedAt;
 }

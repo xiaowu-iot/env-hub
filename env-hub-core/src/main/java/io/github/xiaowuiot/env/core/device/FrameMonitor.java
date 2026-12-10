@@ -22,9 +22,11 @@ public interface FrameMonitor {
      * @param direction UP 数采仪 → 平台 / DOWN 平台 → 数采仪
      * @param frame     完整一帧（含包头包尾）；加密报文是解密后的明文
      * @param crcOk     CRC 是否正确（CRC 错被丢弃的帧也记）
-     * @param decrypted 原帧是 SM4 密文、这里是解密后的明文
-     * @param cn        命令编码，解析不出来为空
+     * @param decrypted     原帧是 SM4 密文、这里是解密后的明文
+     * @param decryptFailed 这一帧是密文、用登记的密钥都解不开（密钥不同步）：frame 里的密文段用十六进制表示
+     * @param cn            命令编码，解析不出来为空
      */
-    record Frame(Instant time, String direction, String frame, boolean crcOk, boolean decrypted, String cn) {
+    record Frame(Instant time, String direction, String frame, boolean crcOk, boolean decrypted, boolean decryptFailed,
+                 String cn) {
     }
 }

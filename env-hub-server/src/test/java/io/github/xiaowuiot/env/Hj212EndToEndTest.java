@@ -61,6 +61,7 @@ class Hj212EndToEndTest {
     static final String KEY = "1234567890abcdef";
     static final String ADMIN_PASSWORD = "E2e-Admin-12345";
     static final String UNKNOWN_MN = "7777777" + "0000000000000000" + "1";
+    static final String LOCAL_ADDR = "127\\.0\\.0\\.1:\\d+";
 
     @TempDir
     static Path dataDir;
@@ -148,7 +149,10 @@ class Hj212EndToEndTest {
             }
             return false;
         });
-        assertThat(activation.get().get("remoteAddr").asString()).contains("127.0.0.1");
+        // 远端地址统一写成 host:port，没有 InetSocketAddress.toString 的前导斜杠
+        assertThat(activation.get().get("remoteAddr").asString()).matches(LOCAL_ADDR);
+        assertThat(activation.get().get("connections")).hasSize(1);
+        assertThat(activation.get().at("/connections/0/remoteAddr").asString()).matches(LOCAL_ADDR);
         assertThat(activation.get().get("conflict").asBoolean()).isFalse();
         String approve = "/api/v1/activations/" + activation.get().get("id").asString() + "/approve";
         // MN 不是 24 位 0~9、A~F：400；已登记的 MN（2017 那台）不带 reactivate：409，不下发 1002
@@ -172,11 +176,18 @@ class Hj212EndToEndTest {
         long dau2025Id = Long.parseLong(dau2025.get("id").asString());
         await().atMost(Duration.ofSeconds(10)).until(() -> "ACTIVE".equals(
                 ok("GET", "/api/v1/daus/" + dau2025Id, null).get("data").get("status").asString()));
-        assertThat(ok("GET", "/api/v1/daus/" + dau2025Id, null).get("data").get("hwSn").asString())
-                .isEqualTo(d2025.hardwareSn());
+        JsonNode activated = ok("GET", "/api/v1/daus/" + dau2025Id, null).get("data");
+        assertThat(activated.get("hwSn").asString()).isEqualTo(d2025.hardwareSn());
+        // 联网激活只有 2025 版；通信方式、超时、重发按表 1 的 4G 默认值
+        assertThat(activated.get("protocolVersion").asString()).isEqualTo("2025");
+        assertThat(activated.get("commType").asString()).isEqualTo("4G");
+        assertThat(activated.get("timeoutSec").asInt()).isEqualTo(10);
+        assertThat(activated.get("retries").asInt()).isEqualTo(3);
         JsonNode state2025 = ok("GET", "/api/v1/daus/" + dau2025Id + "/state", null).get("data");
         assertThat(state2025.get("online").asBoolean()).isTrue();
         assertThat(state2025.get("encrypted").asBoolean()).isTrue();
+        assertThat(state2025.get("remoteAddr").asString()).matches(LOCAL_ADDR);
+        assertThat(state2025.get("decryptFailed").asBoolean()).isFalse();
         assertThat(state2025.get("keyDaysLeft").asLong()).isEqualTo(90);
         String fp = MasterKeyCipher.fingerprint(KEY);
         JsonNode keys = ok("GET", "/api/v1/daus/" + dau2025Id + "/keys", null);
@@ -241,6 +252,30 @@ class Hj212EndToEndTest {
                 .contains(UNKNOWN_MN));
         assertThat(ok("GET", "/api/v1/pending-devices", null).toString()).contains("lastFrame").contains("CN=2011");
         assertThat(events).noneMatch(e -> e instanceof HubEvent.RtdReported x && x.device().mn().equals(UNKNOWN_MN));
+
+        // 密钥不同步：平台重置为初始密钥，现场机还在用换过的那把 → 密文解不开，不当数据交出；
+        // 最近帧里按密文给出（十六进制）并标 decryptFailed，发一次 DECRYPT_FAILED，设备状态里标出
+        ok("POST", "/api/v1/daus/" + dau2025Id + "/keys/reset", null);
+        HubEvent failed = awaitEvent(e -> e instanceof HubEvent.KeyEvent k
+                && k.action() == HubEvent.KeyAction.DECRYPT_FAILED && k.device().mn().equals(NEW_MN_2025));
+        await().atMost(Duration.ofSeconds(10)).until(() -> ok("GET", "/api/v1/daus/" + dau2025Id + "/frames?limit=5",
+                null).toString().contains("\"decryptFailed\":true"));
+        JsonNode stale = null;
+        for (JsonNode f : ok("GET", "/api/v1/daus/" + dau2025Id + "/frames?limit=20", null).get("data")) {
+            if (f.get("decryptFailed").asBoolean()) {
+                stale = f;
+                break;
+            }
+        }
+        assertThat(stale).isNotNull();
+        assertThat(stale.get("decrypted").asBoolean()).isFalse();
+        assertThat(stale.get("frame").asString()).matches("(?s)##\\d{4}QN=.*;CP=&&[0-9A-F]+&&[0-9A-F]{4}");
+        Instant afterFailure = failed.occurredAt().plusSeconds(2);
+        await().atMost(Duration.ofSeconds(5)).until(() -> Instant.now().isAfter(afterFailure));
+        assertThat(events).noneMatch(e -> e instanceof HubEvent.RtdReported x && x.device().mn().equals(NEW_MN_2025)
+                && x.occurredAt().isAfter(afterFailure));
+        await().atMost(Duration.ofSeconds(15)).until(() -> ok("GET", "/api/v1/daus/" + dau2025Id + "/state", null)
+                .get("data").get("decryptFailed").asBoolean());
     }
 
     private SimulatedDevice start(SimulatorOptions options) {

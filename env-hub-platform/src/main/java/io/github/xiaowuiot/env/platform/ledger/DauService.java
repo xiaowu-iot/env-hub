@@ -1,6 +1,7 @@
 package io.github.xiaowuiot.env.platform.ledger;
 
 import io.github.xiaowuiot.env.core.command.CommandGateway;
+import io.github.xiaowuiot.env.core.common.Addresses;
 import io.github.xiaowuiot.env.core.common.BizException;
 import io.github.xiaowuiot.env.core.common.CommonError;
 import io.github.xiaowuiot.env.core.common.PageResult;
@@ -58,6 +59,8 @@ import java.util.stream.Collectors;
 public class DauService {
 
     static final List<String> KEY_ORDER = List.of("INITIAL", "CURRENT", "PREVIOUS");
+    /** 设备状态里"最近解密失败"算多久之内 */
+    static final int DECRYPT_FAILED_MINUTES = 10;
 
     private final DauRepository daus;
     private final DauKeyRepository keys;
@@ -135,10 +138,15 @@ public class DauService {
     public record KeyView(String kind, String fingerprint, String skCreateTime, Instant expiresAt, Instant retiredAt) {
     }
 
+    /**
+     * @param decryptFailedAt 最近一次收到解不开的密文（密钥不同步）的时间
+     * @param decryptFailed   最近 {@value #DECRYPT_FAILED_MINUTES} 分钟里有解不开的密文
+     */
     public record StateView(boolean online, int connections, Instant lastSeen, Instant connectedAt, String remoteAddr,
                             String protocolVersion, boolean encrypted, Instant lastRtdAt, Instant lastMinuteAt,
                             Instant lastHourAt, Instant lastDayAt, Instant keyExpiresAt, Long keyDaysLeft,
-                            boolean keyExpiring, Instant bootTime, Long clockOffsetMs) {
+                            boolean keyExpiring, Instant bootTime, Long clockOffsetMs, Instant decryptFailedAt,
+                            boolean decryptFailed) {
     }
 
     /** @param commandId 命令记录 ID；不下发命令的操作（重置密钥）为空 */
@@ -222,7 +230,8 @@ public class DauService {
                     d.getProtocolVersion(), d.getDetectedVersion(), d.getSt(), d.getEncryptMode(), d.getCommType(),
                     d.getTimeoutSec(), d.getRetries(), d.getRtdInterval(), d.getMinInterval(), d.getHwSn(),
                     d.getCpuid(), d.getMac(), d.getStatus(), st != null && st.isOnline(),
-                    st == null ? null : st.getLastSeen(), st == null ? null : st.getRemoteAddr(),
+                    st == null ? null : st.getLastSeen(),
+                    st == null ? null : Addresses.normalize(st.getRemoteAddr()),
                     k == null ? null : k.getFingerprint(), k == null ? null : k.getExpiresAt(),
                     k == null ? null : daysLeft(now, k.getExpiresAt()), k != null && expiring(now, k.getExpiresAt()),
                     d.getPasswordEnc() != null,
@@ -496,11 +505,13 @@ public class DauService {
         boolean expiring = expiring(now, keyExpires);
         if (s == null) {
             return new StateView(online, connections, lastSeen, null, null, d.getDetectedVersion(), encrypted, null,
-                    null, null, null, keyExpires, daysLeft, expiring, null, null);
+                    null, null, null, keyExpires, daysLeft, expiring, null, null, null, false);
         }
-        return new StateView(online, connections, lastSeen, s.getConnectedAt(), s.getRemoteAddr(),
-                s.getProtocolVersion(), encrypted, s.getLastRtdAt(), s.getLastMinuteAt(), s.getLastHourAt(),
-                s.getLastDayAt(), keyExpires, daysLeft, expiring, s.getBootAt(), s.getClockOffsetMs());
+        Instant failedAt = s.getDecryptFailedAt();
+        return new StateView(online, connections, lastSeen, s.getConnectedAt(),
+                Addresses.normalize(s.getRemoteAddr()), s.getProtocolVersion(), encrypted, s.getLastRtdAt(), s.getLastMinuteAt(), s.getLastHourAt(),
+                s.getLastDayAt(), keyExpires, daysLeft, expiring, s.getBootAt(), s.getClockOffsetMs(), failedAt,
+                failedAt != null && failedAt.isAfter(now.minus(Duration.ofMinutes(DECRYPT_FAILED_MINUTES))));
     }
 
     @Transactional(readOnly = true)

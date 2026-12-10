@@ -31,7 +31,7 @@ public enum EventType {
     DEVICE_PENDING("device.pending", "core.event.devicePending"),
     /** 2025 联网激活请求 1001 */
     ACTIVATION_REQUEST("activation.request", "core.event.activationRequest"),
-    /** 密钥：1014 请求、换钥成功、即将到期 */
+    /** 密钥：1014 请求、换钥成功、即将到期、解密失败（密钥不同步） */
     KEY_EVENT("key", "core.event.keyEvent"),
     /** 收发的原始报文（只在开了报文监视或抓包时发） */
     RAW_FRAME("raw", "core.event.rawFrame"),

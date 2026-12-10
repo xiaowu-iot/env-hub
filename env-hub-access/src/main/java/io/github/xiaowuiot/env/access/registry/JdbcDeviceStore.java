@@ -326,7 +326,10 @@ public final class JdbcDeviceStore implements DeviceStore, AutoCloseable {
     public void activated(String mn, CommandGateway.ActivationCandidate c) {
         writer.submit("记录激活结果", () -> {
             Instant now = clock.instant();
+            // 联网激活只有 2025 版；通信方式、超时、重发没填的按表 1 的 4G 默认值（10 秒、3 次）
             jdbc.update("update eh_dau set hw_sn = ?, cpuid = ?, mac = ?, activated_at = ?, status = 'ACTIVE', "
+                            + "protocol_version = '2025', comm_type = coalesce(comm_type, '4G'), "
+                            + "timeout_sec = coalesce(timeout_sec, 10), retries = coalesce(retries, 3), "
                             + "updated_at = ?, version = version + 1 where mn = ?",
                     Db.cut(c.hardwareSn(), 64), Db.cut(c.cpuId(), 64), Db.cut(String.join(",", c.macs()), 128),
                     Db.toDb(now), Db.toDb(now), mn);

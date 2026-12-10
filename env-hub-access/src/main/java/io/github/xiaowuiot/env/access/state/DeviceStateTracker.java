@@ -50,6 +50,7 @@ public final class DeviceStateTracker implements AutoCloseable {
         Instant lastDay;
         Instant keyExpiresAt;
         boolean keyExpiring;
+        Instant decryptFailedAt;
         boolean dirty;
 
         State(long dauId) {
@@ -154,6 +155,8 @@ public final class DeviceStateTracker implements AutoCloseable {
                 } else if (k.action() == HubEvent.KeyAction.EXPIRING) {
                     s.keyExpiresAt = k.expiresAt();
                     s.keyExpiring = true;
+                } else if (k.action() == HubEvent.KeyAction.DECRYPT_FAILED) {
+                    s.decryptFailedAt = at;
                 }
             });
             default -> update(dauId, s -> s.lastSeen = at);
@@ -200,6 +203,7 @@ public final class DeviceStateTracker implements AutoCloseable {
                     copy.lastDay = s.lastDay;
                     copy.keyExpiresAt = s.keyExpiresAt;
                     copy.keyExpiring = s.keyExpiring;
+                    copy.decryptFailedAt = s.decryptFailedAt;
                     dirty.add(copy);
                     s.dirty = false;
                 }
@@ -214,19 +218,20 @@ public final class DeviceStateTracker implements AutoCloseable {
                 Object[] args = {s.online, Db.toDb(s.lastSeen), Db.toDb(s.connectedAt), Db.cut(s.remoteAddr, 64),
                         s.connections, s.version, s.encrypted, Db.toDb(s.lastRtd), Db.toDb(s.lastMinute),
                         Db.toDb(s.lastHour), Db.toDb(s.lastDay), Db.toDb(s.keyExpiresAt), s.keyExpiring,
-                        Db.toDb(now), s.dauId};
+                        Db.toDb(s.decryptFailedAt), Db.toDb(now), s.dauId};
                 int n = jdbc.update("update eh_device_state set online = ?, last_seen = coalesce(?, last_seen), "
                         + "connected_at = coalesce(?, connected_at), remote_addr = coalesce(?, remote_addr), "
                         + "connection_count = ?, protocol_version = coalesce(?, protocol_version), encrypted = ?, "
                         + "last_rtd_at = coalesce(?, last_rtd_at), last_minute_at = coalesce(?, last_minute_at), "
                         + "last_hour_at = coalesce(?, last_hour_at), last_day_at = coalesce(?, last_day_at), "
-                        + "key_expires_at = coalesce(?, key_expires_at), key_expiring = ?, updated_at = ? "
+                        + "key_expires_at = coalesce(?, key_expires_at), key_expiring = ?, "
+                        + "decrypt_failed_at = coalesce(?, decrypt_failed_at), updated_at = ? "
                         + "where dau_id = ?", args);
                 if (n == 0) {
                     jdbc.update("insert into eh_device_state (online, last_seen, connected_at, remote_addr, "
                             + "connection_count, protocol_version, encrypted, last_rtd_at, last_minute_at, last_hour_at, "
-                            + "last_day_at, key_expires_at, key_expiring, updated_at, dau_id) "
-                            + "values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", args);
+                            + "last_day_at, key_expires_at, key_expiring, decrypt_failed_at, updated_at, dau_id) "
+                            + "values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", args);
                 }
             }
         });

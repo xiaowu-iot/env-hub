@@ -66,9 +66,9 @@ public final class RawCaptureWriter implements AutoCloseable {
             return;
         }
         writer.submit("写抓包报文", () -> {
-            jdbc.update("insert into eh_raw_frame (id, capture_id, direction, frame, cn, crc_ok, decrypted, received_at) "
-                            + "values (?, ?, ?, ?, ?, ?, ?, ?)", Ids.next(), c.id(), f.direction(), f.frame(), f.cn(),
-                    f.crcOk(), f.decrypted(), Db.toDb(f.time()));
+            jdbc.update("insert into eh_raw_frame (id, capture_id, direction, frame, cn, crc_ok, decrypted, decrypt_failed, "
+                            + "received_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?)", Ids.next(), c.id(), f.direction(), f.frame(),
+                    f.cn(), f.crcOk(), f.decrypted(), f.decryptFailed(), Db.toDb(f.time()));
             jdbc.update("update eh_raw_capture set frame_count = frame_count + 1 where id = ?", c.id());
         });
     }

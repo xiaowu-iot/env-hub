@@ -2,6 +2,7 @@ package io.github.xiaowuiot.env.platform.ledger;
 
 import io.github.xiaowuiot.env.core.command.CommandGateway;
 import io.github.xiaowuiot.env.core.command.CommandGateway.ActivationCandidate;
+import io.github.xiaowuiot.env.core.common.Addresses;
 import io.github.xiaowuiot.env.core.common.BizException;
 import io.github.xiaowuiot.env.core.common.CommonError;
 import io.github.xiaowuiot.env.core.config.ConditionalOnHubRole;
@@ -21,11 +22,13 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.stream.Collectors;
 
 /**
  * 待激活（2025 联网激活）和未登记的数采仪：列表、赋码、登记、忽略。记录由接入节点写进 {@code eh_pending_device}。
@@ -42,12 +45,20 @@ public class PendingService {
     private final ObjectProvider<CommandGateway> gateway;
 
     /**
-     * @param conflict 同一个硬件序号同时出现在几条连接上（可能被冒用）
-     * @param online   发 1001 的连接还连着（断开的不能赋码）
+     * @param conflict    同一个硬件序号同时出现在几条连接上（可能被冒用）
+     * @param online      发 1001 的连接还连着（断开的不能赋码）
+     * @param connections 现在发着这个硬件序号的连接（冲突时有多条），给管理员核对远端地址
      */
     public record ActivationView(long id, String hwSn, String cpuid, String mac, String protocolVersion,
                                  String remoteAddr, String connectionId, Instant firstSeen, Instant lastSeen,
-                                 long frameCount, boolean conflict, boolean online, String status) {
+                                 long frameCount, boolean conflict, boolean online, String status,
+                                 List<ConnectionView> connections) {
+    }
+
+    /**
+     * @param lastSeen 这条连接最近一次发 1001 的时间
+     */
+    public record ConnectionView(String remoteAddr, String connectionId, Instant lastSeen) {
     }
 
     /**
@@ -82,17 +93,23 @@ public class PendingService {
 
     @Transactional(readOnly = true)
     public List<ActivationView> activations() {
-        List<ActivationCandidate> live = live();
-        Map<String, Long> connections = live.stream().filter(c -> c.hardwareSn() != null)
-                .collect(Collectors.groupingBy(ActivationCandidate::hardwareSn,
-                        Collectors.mapping(ActivationCandidate::connectionId,
-                                Collectors.collectingAndThen(Collectors.toSet(), s -> (long) s.size()))));
+        Map<String, List<ConnectionView>> byHw = new HashMap<>();
+        for (ActivationCandidate c : live()) {
+            if (c.hardwareSn() != null) {
+                byHw.computeIfAbsent(c.hardwareSn(), k -> new ArrayList<>()).add(new ConnectionView(
+                        Addresses.normalize(c.remoteAddress()), c.connectionId(), c.receivedAt()));
+            }
+        }
         return pending.findTop1000ByKindAndStatusOrderByLastSeenDesc(PendingDevice.ACTIVATION, "NEW").stream()
                 .map(p -> {
-                    long n = connections.getOrDefault(p.getHwSn(), 0L);
+                    List<ConnectionView> conns = byHw.getOrDefault(p.getHwSn(), List.of()).stream()
+                            .sorted(Comparator.comparing(ConnectionView::lastSeen,
+                                    Comparator.nullsLast(Comparator.reverseOrder())))
+                            .toList();
+                    long n = conns.stream().map(ConnectionView::connectionId).distinct().count();
                     return new ActivationView(p.getId(), p.getHwSn(), p.getCpuid(), p.getMac(), p.getProtocolVer(),
-                            p.getRemoteAddr(), p.getConnectionId(), p.getFirstSeen(), p.getLastSeen(),
-                            p.getFrameCount(), n > 1, n > 0, p.getStatus());
+                            Addresses.normalize(p.getRemoteAddr()), p.getConnectionId(), p.getFirstSeen(),
+                            p.getLastSeen(), p.getFrameCount(), n > 1, n > 0, p.getStatus(), conns);
                 }).toList();
     }
 
@@ -161,8 +178,8 @@ public class PendingService {
             return List.of();
         }
         return pending.findTop1000ByKindAndStatusOrderByLastSeenDesc(PendingDevice.UNKNOWN, "NEW").stream()
-                .map(p -> new PendingView(p.getId(), p.getMn(), p.getRemoteAddr(), p.getPolicy(), p.getFirstSeen(),
-                        p.getLastSeen(), p.getFrameCount(), p.getLastFrame(), p.getStatus()))
+                .map(p -> new PendingView(p.getId(), p.getMn(), Addresses.normalize(p.getRemoteAddr()), p.getPolicy(),
+                        p.getFirstSeen(), p.getLastSeen(), p.getFrameCount(), p.getLastFrame(), p.getStatus()))
                 .toList();
     }
 

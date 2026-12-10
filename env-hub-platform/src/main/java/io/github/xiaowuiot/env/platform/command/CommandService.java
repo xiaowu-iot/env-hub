@@ -64,8 +64,9 @@ public class CommandService {
                               int frameCount, String createdBy, boolean active) {
     }
 
+    /** @param decryptFailed 密文用登记的密钥解不开（密钥不同步），frame 里的密文段是十六进制 */
     public record FrameView(long id, Instant time, String direction, String frame, boolean crcOk, boolean decrypted,
-                            String cn) {
+                            boolean decryptFailed, String cn) {
     }
 
     // ---------------- 命令记录 ----------------
@@ -165,7 +166,8 @@ public class CommandService {
         RawCapture c = captures.findById(captureId)
                 .orElseThrow(() -> BizException.notFound(Messages.get("platform.entity.capture")));
         loadDau(c.getDauId());
-        return frames.findTop5000ByCaptureIdOrderByIdAsc(captureId).stream().map(f -> new FrameView(f.getId(),
-                f.getReceivedAt(), f.getDirection(), f.getFrame(), f.isCrcOk(), f.isDecrypted(), f.getCn())).toList();
+        return frames.findTop5000ByCaptureIdOrderByIdDesc(captureId).stream().map(f -> new FrameView(f.getId(),
+                f.getReceivedAt(), f.getDirection(), f.getFrame(), f.isCrcOk(), f.isDecrypted(), f.isDecryptFailed(),
+                f.getCn())).toList();
     }
 }

@@ -25,5 +25,6 @@ public class RawFrame {
     private String cn;
     private boolean crcOk;
     private boolean decrypted;
+    private boolean decryptFailed;
     private Instant receivedAt;
 }

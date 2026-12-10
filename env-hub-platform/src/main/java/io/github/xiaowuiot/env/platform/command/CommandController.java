@@ -63,7 +63,7 @@ public class CommandController {
         return ApiResponse.ok(service.captures(dauId));
     }
 
-    @Operation(summary = "抓到的报文", description = "按时间顺序，最多 5000 帧")
+    @Operation(summary = "抓到的报文", description = "新的在前（和最近报文一致），最多 5000 帧")
     @PreAuthorize("hasAuthority('raw:view')")
     @GetMapping("/raw-captures/{id}/frames")
     public ApiResponse<List<CommandService.FrameView>> frames(@PathVariable long id) {

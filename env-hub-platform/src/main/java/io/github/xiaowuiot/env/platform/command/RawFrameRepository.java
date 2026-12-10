@@ -6,5 +6,5 @@ import java.util.List;
 
 public interface RawFrameRepository extends JpaRepository<RawFrame, Long> {
 
-    List<RawFrame> findTop5000ByCaptureIdOrderByIdAsc(Long captureId);
+    List<RawFrame> findTop5000ByCaptureIdOrderByIdDesc(Long captureId);
 }
