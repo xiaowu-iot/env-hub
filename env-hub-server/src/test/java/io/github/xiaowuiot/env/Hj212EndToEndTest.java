@@ -174,6 +174,10 @@ class Hj212EndToEndTest {
                 ok("GET", "/api/v1/daus/" + dau2025Id, null).get("data").get("status").asString()));
         assertThat(ok("GET", "/api/v1/daus/" + dau2025Id, null).get("data").get("hwSn").asString())
                 .isEqualTo(d2025.hardwareSn());
+        JsonNode state2025 = ok("GET", "/api/v1/daus/" + dau2025Id + "/state", null).get("data");
+        assertThat(state2025.get("online").asBoolean()).isTrue();
+        assertThat(state2025.get("encrypted").asBoolean()).isTrue();
+        assertThat(state2025.get("keyDaysLeft").asLong()).isEqualTo(90);
         String fp = MasterKeyCipher.fingerprint(KEY);
         JsonNode keys = ok("GET", "/api/v1/daus/" + dau2025Id + "/keys", null);
         assertThat(keys.toString()).contains(fp).doesNotContain(KEY);

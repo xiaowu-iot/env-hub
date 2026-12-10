@@ -476,23 +476,30 @@ public class DauService {
         Instant now = clock.instant();
         boolean online = s != null && s.isOnline();
         int connections = s == null ? 0 : s.getConnectionCount();
-        // 同一进程里有接入层时，在线状态取实时的（库里的状态每几秒才写一次）
+        boolean encrypted = s != null && s.isEncrypted();
+        Instant lastSeen = s == null ? null : s.getLastSeen();
+        // 同一进程里有接入层时，在线、加密、最后时间取实时的（库里的状态每几秒才写一次；加密要等第一条加密报文才知道）
         SessionRegistry registry = sessions.getIfAvailable();
         if (registry != null && d.getMn() != null) {
             List<DeviceSession> live = registry.find(d.getMn());
             online = !live.isEmpty();
             connections = live.size();
+            if (online) {
+                encrypted = live.stream().anyMatch(DeviceSession::encrypted);
+                lastSeen = live.stream().map(DeviceSession::lastActiveAt).filter(java.util.Objects::nonNull)
+                        .max(Comparator.naturalOrder()).orElse(lastSeen);
+            }
         }
         // 密钥到期按台账里的当前密钥算（状态表里的是接入层上次写的）
         Instant keyExpires = keys.findByDauIdAndKind(id, "CURRENT").map(DauKey::getExpiresAt).orElse(null);
         Long daysLeft = daysLeft(now, keyExpires);
         boolean expiring = expiring(now, keyExpires);
         if (s == null) {
-            return new StateView(online, connections, null, null, null, d.getDetectedVersion(), false, null, null,
-                    null, null, keyExpires, daysLeft, expiring, null, null);
+            return new StateView(online, connections, lastSeen, null, null, d.getDetectedVersion(), encrypted, null,
+                    null, null, null, keyExpires, daysLeft, expiring, null, null);
         }
-        return new StateView(online, connections, s.getLastSeen(), s.getConnectedAt(), s.getRemoteAddr(),
-                s.getProtocolVersion(), s.isEncrypted(), s.getLastRtdAt(), s.getLastMinuteAt(), s.getLastHourAt(),
+        return new StateView(online, connections, lastSeen, s.getConnectedAt(), s.getRemoteAddr(),
+                s.getProtocolVersion(), encrypted, s.getLastRtdAt(), s.getLastMinuteAt(), s.getLastHourAt(),
                 s.getLastDayAt(), keyExpires, daysLeft, expiring, s.getBootAt(), s.getClockOffsetMs());
     }
 
