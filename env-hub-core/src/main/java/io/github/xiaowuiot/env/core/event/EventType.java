@@ -27,6 +27,8 @@ public enum EventType {
     SITE_INFO("site.info", "core.event.siteInfo"),
     /** 命令记录状态变化 */
     COMMAND_UPDATE("command.update", "core.event.commandUpdate"),
+    /** 未登记的数采仪发来数据（按未登记策略进待审核列表或被拒绝） */
+    DEVICE_PENDING("device.pending", "core.event.devicePending"),
     /** 2025 联网激活请求 1001 */
     ACTIVATION_REQUEST("activation.request", "core.event.activationRequest"),
     /** 密钥：1014 请求、换钥成功、即将到期 */

@@ -158,6 +158,19 @@ public sealed interface HubEvent {
     }
 
     /**
+     * 未登记的数采仪发来数据。
+     *
+     * @param remoteAddress 远端地址
+     * @param policy        当时的未登记策略：PENDING 进待审核列表 / REJECT 拒绝
+     */
+    record UnknownDeviceSeen(DeviceRef device, String remoteAddress, String policy, Instant occurredAt)
+            implements DeviceEvent {
+        public EventType type() {
+            return EventType.DEVICE_PENDING;
+        }
+    }
+
+    /**
      * 2025 联网激活请求 1001：MN 为空的数采仪上传硬件序号。
      *
      * @param hardware 硬件信息（CPUID、MAC 等，按原文字段名）

@@ -28,6 +28,7 @@ public enum PushDataType {
     OTHER("other", "push.type.other"),
     SITE_INFO("site-info", "push.type.siteInfo"),
     COMMAND("command", "push.type.command"),
+    PENDING("device-pending", "push.type.pending"),
     ACTIVATION("activation", "push.type.activation"),
     KEY("key", "push.type.key"),
     RAW("raw", "push.type.raw"),
@@ -55,6 +56,7 @@ public enum PushDataType {
             case HubEvent.OtherDataReported e -> OTHER;
             case HubEvent.SiteInfoReported e -> SITE_INFO;
             case HubEvent.CommandUpdated e -> COMMAND;
+            case HubEvent.UnknownDeviceSeen e -> PENDING;
             case HubEvent.ActivationRequested e -> ACTIVATION;
             case HubEvent.KeyEvent e -> KEY;
             case HubEvent.RawFrame e -> RAW;
