@@ -29,9 +29,12 @@
     <!-- 前端 env-hub-web 是独立的 npm 工程，不是 Maven 模块：先 npm run build，再用 -Pweb 打进 jar -->
     <modules>
         <module>env-hub-core</module>
+        <module>env-hub-access</module>
         <module>env-hub-platform</module>
         <module>env-hub-integration</module>
         <module>env-hub-ai</module>
+        <module>env-hub-server</module>
+        <module>env-hub-simulator</module>
     </modules>
 
     <properties>

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>io.github.xiaowuiot</groupId>
+        <artifactId>env-hub</artifactId>
+        <version>0.1.0-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>env-hub-access</artifactId>
+    <name>env-hub-access</name>
+    <description>HJ 212 接入：会话、版本识别、加解密与密钥、联网激活、命令跟踪、补采、原始报文</description>
+
+    <dependencies>
+        <dependency>
+            <groupId>io.github.xiaowuiot</groupId>
+            <artifactId>env-hub-core</artifactId>
+        </dependency>
+        <!-- 协议库 protocol-hj212（版本见父 pom 的 iot-protocols.version）在接入实现时加入 -->
+    </dependencies>
+
+</project>

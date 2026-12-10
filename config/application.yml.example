@@ -1,0 +1,73 @@
+# env-hub 部署配置样例。复制成 config/application.yml（和 jar 同目录的 config 下），只改需要改的项。
+# 所有配置项的默认值都写在各模块的 *Properties 类里，下面列的是部署时最常改的。
+
+eh:
+  # 启用的角色，空表示全部（单机）。拆分部署时每个进程只开一部分：access / platform / integration
+  roles: []
+  # 集群部署时每个进程不同（0~1023），用来生成不重复的 ID
+  node-id: 0
+  data-dir: ./data
+  zone: Asia/Shanghai
+  # 平台默认语言（zh-CN / en）：通知、导出、定时报告用它
+  locale: zh-CN
+
+  hj212:
+    # 数采仪接入端口
+    port: 9212
+    # 数据段长度上限（字节）。按原文超过 1024 应分包；宽进上限另配
+    max-frame: 1024
+    # 未登记数采仪：AUTO_CREATE 自动建档 / PENDING 进待审核列表 / REJECT 拒绝。后台系统设置里改过的以页面为准
+    unknown-device: PENDING
+    # 收到 CRC 错的请求命令时是否回 QnRtn=9
+    crc-error-reply: false
+    key:
+      # 加密保存数采仪密钥用的主密钥文件，不存在时首次启动生成；备份数据时一起备份
+      master-key-file: data/keys/master.key
+      # 2025 版密钥有效期（天）和到期提醒提前量（天）
+      valid-days: 90
+      remind-days: 7
+      # 换钥后上一把密钥保留多少小时，用来解晚到的数据
+      previous-key-grace-hours: 24
+
+  media:
+    # 附录 H 多媒体文件、VOCs 谱图上传（HTTP）端口
+    port: 9213
+
+  platform:
+    security:
+      # 不填时首次启动自动生成并保存在 {data-dir}/keys/jwt.key；集群部署时各节点要用同一个
+      jwt-secret:
+      access-token-ttl: 2h
+      refresh-token-ttl: 7d
+      # 首次启动建 admin 用的密码；不填时随机生成，写在 {data-dir}/initial-admin-password.txt，改密码后自动删除
+      # bootstrap-admin-password:
+    # 通知的 Webhook 地址默认不允许指向本机和内网；内网接收端要放行：
+    # notify:
+    #   outbound:
+    #     allowed-hosts: [10.0.8.0/24]
+    # web:
+    #   # 前后端分开部署时填前端地址（默认只放行开发用的 http://localhost:5173）
+    #   cors-allowed-origins: [https://env.example.com]
+
+  integration:
+    push:
+      enabled: true
+      max-attempts: 10
+    # 推送 / HJ 212 转发的出站地址检查：本机回环、链路本地（含云主机元数据地址）默认禁止，内网默认允许
+    # outbound:
+    #   allow-private: false          # 部署在公有云时建议关掉内网，再用 allow-cidrs 精确放行
+    #   allow-cidrs: [10.1.2.0/24]
+
+  ai:
+    # AI 与 Agent 默认关闭；模型地址和 key 在后台配置，加密存库
+    enabled: false
+
+server:
+  port: 8087
+
+# 用 MySQL 8 时（默认是 data 目录下的 H2 文件库，开箱即用）：
+# spring:
+#   datasource:
+#     url: jdbc:mysql://127.0.0.1:3306/env_hub?useUnicode=true&characterEncoding=utf8&serverTimezone=UTC
+#     username: env_hub
+#     password: change-me

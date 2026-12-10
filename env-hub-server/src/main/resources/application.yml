@@ -1,0 +1,95 @@
+# env-hub 默认配置。部署时在 jar 同目录放 config/application.yml 覆盖（参考 config/application.yml.example），不要改这里。
+
+eh:
+  # 启用的角色，空表示全部：access / platform / integration
+  roles: []
+  node-id: 0
+  data-dir: ./data
+  zone: Asia/Shanghai
+  # 平台默认语言（zh-CN / en）：通知、导出、定时报告用它；页面和接口按用户在前端选的语言
+  locale: zh-CN
+  hj212:
+    # 数采仪接入端口
+    port: 9212
+  media:
+    # 附录 H 文件上传（HTTP）端口
+    port: 9213
+
+server:
+  port: 8087
+  shutdown: graceful
+  compression:
+    enabled: true
+    mime-types: application/json,text/html,text/css,application/javascript
+  servlet:
+    encoding:
+      charset: UTF-8
+      force: true
+
+spring:
+  application:
+    name: env-hub
+  web:
+    # 请求没带 Accept-Language 时的语言
+    locale: ${eh.locale}
+    locale-resolver: accept-header
+  threads:
+    virtual:
+      enabled: true
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  datasource:
+    url: jdbc:h2:file:${eh.data-dir}/db/env-hub;MODE=MySQL;DATABASE_TO_LOWER=TRUE;CASE_INSENSITIVE_IDENTIFIERS=TRUE;AUTO_SERVER=TRUE
+    username: sa
+    password: ""
+    hikari:
+      maximum-pool-size: 20
+      minimum-idle: 2
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: none
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+          batch_size: 200
+        order_inserts: true
+        order_updates: true
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: true
+    # 各模块的脚本按版本段编号（platform V100~、integration V200~、ai V300~），共用一张历史表。
+    # 模块后加的脚本版本号会小于其他模块已执行的版本，必须允许乱序执行，否则升级时校验失败启动不了。
+    out-of-order: true
+  servlet:
+    multipart:
+      max-file-size: 50MB
+      max-request-size: 50MB
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      show-details: when-authorized
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+
+logging:
+  file:
+    name: ${eh.data-dir}/../logs/env-hub.log
+  logback:
+    rollingpolicy:
+      max-file-size: 50MB
+      max-history: 14
+  level:
+    root: INFO
+    io.github.xiaowuiot: INFO
