@@ -16,6 +16,7 @@ import io.github.xiaowuiot.env.core.event.EventBus;
 import io.github.xiaowuiot.env.core.event.HubEvent;
 import io.github.xiaowuiot.protocol.codec.session.Session;
 import io.github.xiaowuiot.protocol.codec.session.SessionListener;
+import io.github.xiaowuiot.protocol.codec.util.RateLimitedLog;
 import io.github.xiaowuiot.protocol.hj212.Hj212Crypto;
 import io.github.xiaowuiot.protocol.hj212.Hj212Packet;
 import io.github.xiaowuiot.protocol.hj212.server.Hj212CommandSender;
@@ -52,6 +53,8 @@ public final class Hj212AccessService implements SmartLifecycle {
     private static final AttributeKey<String> CLOSE_REASON = AttributeKey.valueOf("iot.closeReason");
     private static final DateTimeFormatter SK_TIME = DateTimeFormatter.ofPattern("yyyyMMddHHmmssSSS");
     private static final ZoneId GMT8 = ZoneId.of("Asia/Shanghai");
+    private static final RateLimitedLog UNKNOWN_FULL_LOG = new RateLimitedLog(
+            org.slf4j.LoggerFactory.getLogger(Hj212AccessService.class), 60_000);
 
     private final AccessProperties props;
     private final EventBus bus;
@@ -183,6 +186,16 @@ public final class Hj212AccessService implements SmartLifecycle {
         }
         UnknownDevicePolicy policy = unknownDevicePolicy();
         String remote = String.valueOf(channel.remoteAddress());
+        if (!registry.acceptsUnknown(mn)) {
+            // 待审核列表满了：多半是有人换着 MN 刷，不再记录、不再发事件
+            UNKNOWN_FULL_LOG.warn("待审核列表已满（" + DeviceRegistry.MAX_PENDING + "），未登记的数采仪不再记录",
+                    remote, null);
+            if (policy == UnknownDevicePolicy.REJECT) {
+                channel.attr(CLOSE_REASON).setIfAbsent("未登记，按策略拒绝");
+                channel.close();
+            }
+            return;
+        }
         boolean first = registry.seenUnknown(mn, remote, policy.name());
         log.info("未登记的数采仪 {}（{}），按策略 {} 处理{}", mn, remote, policy, first ? "" : "（再次出现）");
         bus.publish(new HubEvent.UnknownDeviceSeen(DeviceRef.unregistered(mn), remote, policy.name(), clock.instant()));

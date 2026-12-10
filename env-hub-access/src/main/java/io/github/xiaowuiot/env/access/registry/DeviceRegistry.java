@@ -65,11 +65,24 @@ public class DeviceRegistry implements DeviceDirectory {
     }
 
     /**
-     * 未登记的数采仪又发来一条报文：记进列表。
+     * 待审核列表最多记多少个 MN。未登记的报文不校验密码，换着 MN 一直发的话列表会无限增长
+     */
+    public static final int MAX_PENDING = 10_000;
+
+    /** 这个 MN 能不能记进待审核列表：已经在列表里，或者列表还没满。 */
+    public boolean acceptsUnknown(String mn) {
+        return pending.containsKey(mn) || pending.size() < MAX_PENDING;
+    }
+
+    /**
+     * 未登记的数采仪又发来一条报文：记进列表（列表满了、又是新 MN 时不记，返回 false）。
      *
      * @return true 表示第一次见到（调用方发事件）
      */
     public boolean seenUnknown(String mn, String remoteAddress, String policy) {
+        if (!acceptsUnknown(mn)) {
+            return false;
+        }
         Instant now = clock.instant();
         boolean[] first = {false};
         pending.compute(mn, (k, old) -> {
