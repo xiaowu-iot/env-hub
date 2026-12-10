@@ -163,6 +163,10 @@ export interface DauState {
   lastHourAt?: Instant | null
   lastDayAt?: Instant | null
   clockOffsetMs?: number | null
+  /** 最近一次收到解不开的密文的时间（密钥不同步） */
+  decryptFailedAt?: Instant | null
+  /** 最近 10 分钟里有解不开的密文 */
+  decryptFailed?: boolean
 }
 
 export type FrameDirection = 'UP' | 'DOWN'
@@ -175,6 +179,8 @@ export interface RecentFrame {
   frame: string
   crcOk: boolean
   decrypted: boolean
+  /** 密文用登记的密钥解不开（密钥不同步）：frame 的 CP 里是十六进制密文 */
+  decryptFailed?: boolean
   cn: string | null
 }
 

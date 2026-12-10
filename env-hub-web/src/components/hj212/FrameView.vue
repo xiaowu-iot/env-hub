@@ -15,6 +15,8 @@ const props = defineProps<{
   frame: string
   /** 后端已解密（链路上是密文） */
   decrypted?: boolean
+  /** 后端解不开的密文（密钥不同步）：CP 里是十六进制密文，不逐字段解析 */
+  decryptFailed?: boolean
   /** 后端的 CRC 校验结果 */
   crcOk?: boolean
   /** 显示逐段解释表 */
@@ -43,7 +45,10 @@ const HEADER_CLASS: Record<string, string> = {
 const FACTOR_FIELD = /^([a-zA-Z][0-9a-zA-Z]{5}|L[0-9A-Za-z]{1,3})-([A-Za-z]+)$/
 const TIME_KEYS = new Set(['DataTime', 'BeginTime', 'EndTime', 'SystemTime', 'RestartTime', 'SKCreateTime'])
 
-const crcPassed = computed(() => (props.decrypted ? props.crcOk !== false : p.value.crcOk))
+// 解密过的、解不开的密文：本地算不了 CRC，以接入层的结果为准
+const crcPassed = computed(() =>
+  props.decrypted || props.decryptFailed ? props.crcOk !== false : p.value.crcOk,
+)
 
 function segName(key: string): string {
   return te(`hj212.seg.${key}`) ? t(`hj212.seg.${key}`) : key
@@ -148,6 +153,14 @@ const inline = computed<Segment[]>(() => {
 
 <template>
   <div class="frame-view">
+    <el-alert
+      v-if="decryptFailed"
+      type="warning"
+      :closable="false"
+      show-icon
+      :title="t('hj212.detail.decryptFailed')"
+      class="frame-warn"
+    />
     <div v-if="p.error" class="frame-line">
       <span>{{ p.raw }}</span>
       <div class="frame-error">{{ t(`hj212.detail.${p.error}`) }}</div>
@@ -156,7 +169,7 @@ const inline = computed<Segment[]>(() => {
       <span v-for="(s, i) in inline" :key="i" :class="s.cls" :title="s.title">{{ s.text }}</span>
     </div>
 
-    <table v-if="detail && !p.error" class="frame-detail">
+    <table v-if="detail && !p.error && !decryptFailed" class="frame-detail">
       <thead>
         <tr>
           <th style="width: 130px">{{ t('hj212.detail.segment') }}</th>
@@ -278,6 +291,10 @@ const inline = computed<Segment[]>(() => {
 </template>
 
 <style scoped lang="scss">
+.frame-warn {
+  margin-bottom: 8px;
+}
+
 .frame-line {
   padding: 8px 10px;
   font-family: var(--eh-mono);

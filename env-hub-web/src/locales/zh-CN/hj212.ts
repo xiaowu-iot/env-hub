@@ -172,6 +172,8 @@ export default {
     encryptedLen: '加密报文：链路上的长度按密文算，这里显示的是解密后的明文',
     crc: '计算值 {crc}（对 QN 到 CP 结束的数据段）',
     encryptedCrc: '加密报文：CRC 按链路上的密文校验，以接入层校验结果为准',
+    decryptFailed:
+      '密文用登记的密钥解不开，可能是密钥不同步（比如平台重置了密钥、现场机还在用旧的）：CP 里的密文以十六进制显示，这一帧没有当数据入库',
     tailOk: '回车换行',
     tailStripped: '接入层拆包时已去掉包尾',
     tailBad: '包尾应为 \\r\\n',

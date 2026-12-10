@@ -53,7 +53,7 @@ async function startCapture() {
   }
 }
 
-/** 抓包按时间正序返回，和最近报文一样改成新的在上 */
+/** 抓包现在也是新的在前；按时间再排一次，兼容旧的正序 */
 const newestFirst = (list: RecentFrame[]) => [...list].sort((a, b) => Date.parse(b.time) - Date.parse(a.time))
 
 async function load() {
@@ -188,7 +188,14 @@ const rowKey = (f: RecentFrame) => `${f.time}|${f.direction}|${f.frame.length}|$
               :title="t('ledger.frame.decrypted')"
               class="frame-alert"
             />
-            <FrameView :frame="row.frame" :decrypted="row.decrypted" :crc-ok="row.crcOk" detail stripped />
+            <FrameView
+              :frame="row.frame"
+              :decrypted="row.decrypted"
+              :decrypt-failed="row.decryptFailed"
+              :crc-ok="row.crcOk"
+              detail
+              stripped
+            />
           </div>
         </template>
       </el-table-column>
@@ -209,6 +216,14 @@ const rowKey = (f: RecentFrame) => `${f.time}|${f.direction}|${f.frame.length}|$
           <span class="mono">{{ row.cn ?? '—' }}</span>
           <span class="muted cn-name">{{ cnName(row.cn) }}</span>
           <el-icon v-if="row.decrypted" class="ml-6" :title="t('ledger.frame.decrypted')"><Lock /></el-icon>
+          <el-icon
+            v-if="row.decryptFailed"
+            class="ml-6"
+            color="var(--el-color-warning)"
+            :title="t('hj212.detail.decryptFailed')"
+          >
+            <Warning />
+          </el-icon>
         </template>
       </el-table-column>
       <el-table-column label="CRC" width="52" align="center">

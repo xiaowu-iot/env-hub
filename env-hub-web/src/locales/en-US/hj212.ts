@@ -173,6 +173,8 @@ export default {
       'Encrypted frame: the length on the wire counts the ciphertext; this shows the decrypted text',
     crc: 'Computed {crc} (over the data from QN to the end of CP)',
     encryptedCrc: 'Encrypted frame: CRC is checked on the ciphertext by the access layer',
+    decryptFailed:
+      'The ciphertext cannot be decrypted with the registered keys; the keys are probably out of sync (for example the platform reset the key while the unit still uses the old one). The ciphertext in CP is shown in hex and the frame was not stored as data',
     tailOk: 'CR LF',
     tailStripped: 'Removed by the access layer when splitting frames',
     tailBad: 'Tail should be \\r\\n',
