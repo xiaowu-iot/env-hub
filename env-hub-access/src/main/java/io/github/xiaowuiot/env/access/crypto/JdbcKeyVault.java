@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * 数据库里的密钥（{@code eh_dau_key}）：INITIAL 初始密钥、CURRENT 当前密钥、PREVIOUS 上一把（换钥过渡期）。
@@ -39,6 +40,8 @@ public final class JdbcKeyVault implements KeyVault {
     private final Duration validity;
     private final Duration grace;
     private final Map<String, Entry> cache = new ConcurrentHashMap<>();
+    /** 失效的代数：每次 {@link #invalidate} 加一 */
+    private final AtomicLong generation = new AtomicLong();
 
     public JdbcKeyVault(JdbcTemplate jdbc, TransactionOperations tx, MasterKeyCipher cipher, Clock clock,
                         Duration validity, Duration grace) {
@@ -51,6 +54,7 @@ public final class JdbcKeyVault implements KeyVault {
     }
 
     public void invalidate(String mn) {
+        generation.incrementAndGet();
         cache.remove(mn);
     }
 
@@ -60,12 +64,15 @@ public final class JdbcKeyVault implements KeyVault {
         if (e != null && e.expiresAt - now > 0) {
             return e;
         }
-        e = load(mn, now + Duration.ofSeconds(TTL_SECONDS).toNanos());
+        long gen = generation.get();
+        Entry fresh = load(mn, now + Duration.ofSeconds(TTL_SECONDS).toNanos());
         if (cache.size() > 100_000) {
             cache.clear();
         }
-        cache.put(mn, e);
-        return e;
+        // 读库期间有过失效（台账刚重置 / 登记了密钥）：读到的可能是旧密钥，不放进缓存，否则要等过期才用上新密钥，
+        // 这段时间里现场机按新密钥发的数据都解不开
+        cache.compute(mn, (k, old) -> generation.get() == gen ? fresh : old);
+        return fresh;
     }
 
     private Entry load(String mn, long expiresAt) {

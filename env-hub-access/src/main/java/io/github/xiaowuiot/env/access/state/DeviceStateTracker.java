@@ -208,10 +208,16 @@ public final class DeviceStateTracker implements AutoCloseable {
                     s.dirty = false;
                 }
             }
+            if (dirty.isEmpty()) {
+                return;
+            }
+            // 在锁里排进写库队列（只是入队，不等数据库）：定时任务和上下线事件同时 flush 时，入队顺序和取快照的顺序一致，
+            // 先取的旧快照不会排到新快照后面、把库里的状态改回去（比如设备已下线，库里还是在线）
+            submit(dirty);
         }
-        if (dirty.isEmpty()) {
-            return;
-        }
+    }
+
+    private void submit(List<State> dirty) {
         writer.submit("写设备状态", () -> {
             Instant now = clock.instant();
             for (State s : dirty) {

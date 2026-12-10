@@ -21,6 +21,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 
 /**
@@ -61,6 +62,8 @@ public final class JdbcDeviceStore implements DeviceStore, AutoCloseable {
     private final Clock clock;
     private final AsyncWriter writer;
     private final Map<String, Cached> cache = new ConcurrentHashMap<>();
+    /** 失效的代数：每次 {@link #invalidate} 加一 */
+    private final AtomicLong generation = new AtomicLong();
     private final Map<String, Seen> seen = new HashMap<>();
     private final Set<String> knownPending = ConcurrentHashMap.newKeySet();
     private final java.util.concurrent.ScheduledExecutorService flusher;
@@ -97,13 +100,22 @@ public final class JdbcDeviceStore implements DeviceStore, AutoCloseable {
         if (c != null && c.expiresAt - now > 0) {
             return c.profile;
         }
+        long gen = generation.get();
         Optional<DeviceProfile> p = load(mn);
         if (cache.size() >= MAX_CACHED) {
             // 换着 MN 刷的话缓存会一直涨：满了整个清掉，代价只是多查几次库
             cache.clear();
         }
-        cache.put(mn, new Cached(p, now + Duration.ofSeconds(TTL_SECONDS).toNanos()));
+        cacheIfCurrent(mn, gen, new Cached(p, now + Duration.ofSeconds(TTL_SECONDS).toNanos()));
         return p;
+    }
+
+    /**
+     * 读库期间有过失效（平台刚提交了修改）：这次读到的可能是改之前的，不放进缓存，否则旧档案（停用前的状态、
+     * 旧密码）要等缓存过期才更新。和 {@link #invalidate} 先加代数、后删缓存配合，在同一个键的锁里判断。
+     */
+    private void cacheIfCurrent(String mn, long gen, Cached fresh) {
+        cache.compute(mn, (k, old) -> generation.get() == gen ? fresh : old);
     }
 
     private Optional<DeviceProfile> load(String mn) {
@@ -144,6 +156,7 @@ public final class JdbcDeviceStore implements DeviceStore, AutoCloseable {
     @Override
     public void invalidate(String mn) {
         if (mn != null) {
+            generation.incrementAndGet();
             cache.remove(mn);
             for (Consumer<String> l : invalidationListeners) {
                 l.accept(mn);
@@ -153,12 +166,14 @@ public final class JdbcDeviceStore implements DeviceStore, AutoCloseable {
 
     @Override
     public void detected(String mn, String version) {
+        long gen = generation.get();
         Optional<DeviceProfile> p = find(mn);
         if (p.isEmpty() || version.equals(p.get().detectedVersion())) {
             return;
         }
         DeviceProfile updated = p.get().withDetectedVersion(version);
-        cache.put(mn, new Cached(Optional.of(updated), System.nanoTime() + Duration.ofSeconds(TTL_SECONDS).toNanos()));
+        cacheIfCurrent(mn, gen, new Cached(Optional.of(updated),
+                System.nanoTime() + Duration.ofSeconds(TTL_SECONDS).toNanos()));
         writer.submit("记录识别到的版本", () -> jdbc.update(
                 "update eh_dau set detected_version = ?, updated_at = ? where id = ?",
                 version, Db.toDb(clock.instant()), updated.dauId()));
