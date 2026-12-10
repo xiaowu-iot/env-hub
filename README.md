@@ -6,7 +6,7 @@
 
 平台只管**设备接进来、数据看得到、命令下得去、数据转得出去**，不带监管业务流程。
 
-> **状态：开发中。** 目前完成的是工程骨架：多模块结构、登录与权限、组织用户角色、审计日志、系统设置、通知渠道、平台监控、开放接口令牌、推送中心骨架和管理后台框架（中英双语）。HJ 212 接入、台账、监测数据、命令、报警、转发与推送、AI 正在逐步实现，未完成的页面在后台里显示为占位页。
+> **状态：开发中。** 已完成：HJ 212 接入（2005 / 2017 / 2025 混接、SM4 加密、联网激活、命令下发与跟踪、同一 MN 多连接）、命令行数采仪模拟器、登录与权限、组织用户角色、审计日志、系统设置、通知渠道、平台监控、开放接口令牌、推送中心骨架和管理后台框架（中英双语）。台账、数据入库与查询、报警、转发与推送、AI 正在逐步实现，数采仪登记目前在内存里（配置或接口登记），未完成的页面在后台里显示为占位页。
 
 ## 模块
 
@@ -38,7 +38,7 @@ mvn -B clean verify -Pweb
 
 产物是 `env-hub-server/target/env-hub.jar`。不打前端时去掉 `-Pweb`。
 
-HJ 212 协议依赖 [iot-protocols](https://github.com/xiaowu-iot/iot-protocols) 的 protocol-hj212，固定使用正式发布的版本（见根 pom 的 `iot-protocols.version`）。接入模块接上协议库后，如果这个版本还没有发布到 Maven 中央仓库，需要先按对应的 tag 在本地安装协议库。
+HJ 212 协议依赖 [iot-protocols](https://github.com/xiaowu-iot/iot-protocols) 的 protocol-hj212，固定使用正式发布的版本（见根 pom 的 `iot-protocols.version`，目前 0.2.0）。如果这个版本还没有发布到 Maven 中央仓库，先按 tag `v0.2.0` 在本地安装协议库。
 
 ## 运行
 
@@ -51,6 +51,48 @@ java -jar env-hub-server/target/env-hub.jar
 - 数采仪接入端口 9212，附录 H 文件上传端口 9213。
 - 默认使用数据目录下的 H2 数据库，也支持 MySQL 8。部署时复制 `config/application.yml.example` 为 jar 同目录下的 `config/application.yml`，只改需要改的项。
 - 接口文档：<http://localhost:8087/swagger-ui.html>
+
+## 快速体验
+
+仓库自带命令行数采仪模拟器 env-hub-simulator，构建后在 `env-hub-simulator/target/env-hub-simulator.jar`，不需要别的工具。
+
+1. 起平台，未登记的数采仪自动建档（正式部署建议用默认的待审核）：
+
+   ```bash
+   java -jar env-hub-server/target/env-hub.jar --eh.hj212.unknown-device=AUTO_CREATE
+   ```
+
+2. 另开一个终端起模拟器：3 台 2017 版废水数采仪，10 秒一条实时数据、1 分钟一条分钟数据：
+
+   ```bash
+   java -jar env-hub-simulator/target/env-hub-simulator.jar --port=9212 --count=3 --version=2017 --rtd-interval=10
+   ```
+
+   模拟器每 30 秒打印一次在线数、发出的报文和收到的 9014 / 9013 应答。其他参数见 `--help`：版本 `--version=2005|2017|2025`、介质 `--medium=water|gas`、加密 `--encrypt --key=...`、联网激活 `--activate`、场景 `--scenario=NORMAL|OVER_LIMIT|FAULT|OFFLINE`（断线场景重连后补传，2025 版带 RF=1）。
+
+3. 2025 版加密 + 联网激活：模拟器以空 MN 上传 1001，平台进待激活列表；管理员赋码后下发 1002，数采仪按新 MN 上线并加密上传：
+
+   ```bash
+   java -jar env-hub-simulator/target/env-hub-simulator.jar --version=2025 --medium=gas --encrypt --key=1234567890abcdef --activate --rtd-interval=10
+
+   # 登录拿令牌（密码在 data/initial-admin-password.txt）
+   TOKEN=$(curl -s -H 'Content-Type: application/json' -d '{"username":"admin","password":"初始密码"}' \
+     http://localhost:8087/api/v1/auth/login | sed 's/.*"accessToken":"\([^"]*\)".*/\1/')
+   # 待激活列表，记下 hardwareSn
+   curl -s -H "Authorization: Bearer $TOKEN" http://localhost:8087/api/v1/access/activations
+   # 赋码并登记初始密钥
+   curl -s -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+     -d '{"mn":"010000A8900016F000169DC0","key":"1234567890abcdef"}' \
+     http://localhost:8087/api/v1/access/activations/硬件序号/approve
+   ```
+
+4. 看在线连接、下发命令（以 1011 提取现场机时间为例）：
+
+   ```bash
+   curl -s -H "Authorization: Bearer $TOKEN" http://localhost:8087/api/v1/access/sessions
+   curl -s -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+     -d '{"mn":"888888800000000000000001","cn":"1011"}' http://localhost:8087/api/v1/access/commands
+   ```
 
 ## 许可证
 
