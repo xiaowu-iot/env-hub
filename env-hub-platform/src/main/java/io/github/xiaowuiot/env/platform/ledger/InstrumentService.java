@@ -12,6 +12,7 @@ import io.github.xiaowuiot.env.platform.common.Specs;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
 import jakarta.persistence.criteria.Subquery;
+import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
@@ -57,7 +58,9 @@ public class InstrumentService {
 
     public record InstrumentForm(@NotNull Long dauId, @NotBlank @Size(max = 24) String sn,
                                  @Size(max = 16) String factorCode, @Size(max = 64) String vendor,
-                                 @Size(max = 64) String model, BigDecimal rangeUpper, BigDecimal rangeLower,
+                                 @Size(max = 64) String model,
+                                 @Digits(integer = 12, fraction = 6) BigDecimal rangeUpper,
+                                 @Digits(integer = 12, fraction = 6) BigDecimal rangeLower,
                                  Instant installedAt) {
     }
 

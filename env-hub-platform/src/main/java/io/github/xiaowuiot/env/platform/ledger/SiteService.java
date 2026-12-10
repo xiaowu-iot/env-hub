@@ -17,6 +17,7 @@ import io.github.xiaowuiot.env.platform.org.OrganizationRepository;
 import jakarta.validation.Validator;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
@@ -46,6 +47,8 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class SiteService {
 
+    /** 一个站点最多配置多少个因子（附录 B 一版约 600 个，整体替换一次的请求体不能无限大） */
+    static final int MAX_SITE_FACTORS = 1000;
     public static final Set<String> SITE_TYPES = Set.of("WASTEWATER", "WASTEGAS", "AIR", "WATER", "NOISE", "DUST",
             "OTHER");
 
@@ -82,7 +85,9 @@ public class SiteService {
     }
 
     public record SiteFactorForm(@NotBlank @Size(max = 16) String factorCode, @Size(max = 32) String unit,
-                                 @Min(0) @Max(6) Integer decimals, BigDecimal upperLimit, BigDecimal lowerLimit,
+                                 @Min(0) @Max(6) Integer decimals,
+                                 @Digits(integer = 12, fraction = 6) BigDecimal upperLimit,
+                                 @Digits(integer = 12, fraction = 6) BigDecimal lowerLimit,
                                  @Pattern(regexp = "^$|^(RAW|ZS)$") String limitType,
                                  @Min(1) @Max(1000) Integer consecutiveN, Boolean emission, Boolean enabled) {
     }
@@ -207,8 +212,15 @@ public class SiteService {
     @Transactional
     public void saveFactors(long siteId, List<SiteFactorForm> forms) {
         support.site(siteId);
+        if (forms.size() > MAX_SITE_FACTORS) {
+            throw BizException.i18n(CommonError.BAD_REQUEST, "platform.site.factorTooMany",
+                    String.valueOf(MAX_SITE_FACTORS));
+        }
         Set<String> codes = new HashSet<>();
         for (SiteFactorForm f : forms) {
+            if (f == null) {
+                throw new BizException(CommonError.BAD_REQUEST);
+            }
             Forms.validate(validator, f);
             if (!codes.add(f.factorCode().trim())) {
                 throw BizException.i18n(CommonError.BAD_REQUEST, "platform.site.factorDuplicate", f.factorCode());

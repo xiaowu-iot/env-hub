@@ -81,6 +81,15 @@ class LedgerIntegrationTest extends IntegrationTestSupport {
                 .contains("factorName");
         call(HttpMethod.PUT, "/api/v1/sites/" + id + "/factors", admin, List.of(
                 Map.of("factorCode", "a21026", "upperLimit", 1, "lowerLimit", 5)), 400);
+        // 限值超出库里 DECIMAL(18,6) 的范围、一次给太多因子：400，不是写库出错
+        call(HttpMethod.PUT, "/api/v1/sites/" + id + "/factors", admin, List.of(
+                Map.of("factorCode", "a21026", "upperLimit", new java.math.BigDecimal("1E+20"))), 400);
+        List<Map<String, Object>> many = new java.util.ArrayList<>();
+        for (int i = 0; i <= SiteService.MAX_SITE_FACTORS; i++) {
+            many.add(Map.of("factorCode", "x" + i));
+        }
+        call(HttpMethod.PUT, "/api/v1/sites/" + id + "/factors", admin, many, 400);
+        assertThat(call(HttpMethod.GET, "/api/v1/sites/" + id + "/factors", admin, null, 200).get("data")).hasSize(2);
 
         // 有数采仪时不能删
         long dau = createdId(call(HttpMethod.POST, "/api/v1/daus", admin, Map.of("siteId", id, "mn", mn("S"),
@@ -168,6 +177,8 @@ class LedgerIntegrationTest extends IntegrationTestSupport {
         String sn = "6970000000001" + "ABCDE" + s;
         // 表 6 结构：13 位数字 + 11 位产品序列号
         call(HttpMethod.POST, "/api/v1/instruments", admin, Map.of("dauId", dau, "sn", "ABC"), 400);
+        call(HttpMethod.POST, "/api/v1/instruments", admin, Map.of("dauId", dau, "sn", "6970000000001" + "ABCDE" + s,
+                "rangeUpper", new java.math.BigDecimal("1E+20")), 400);
         long id = createdId(call(HttpMethod.POST, "/api/v1/instruments", admin, Map.of("dauId", dau, "sn", sn,
                 "factorCode", "a21026", "vendor", "厂家", "rangeUpper", 100, "rangeLower", 0), 200));
         call(HttpMethod.POST, "/api/v1/instruments", admin, Map.of("dauId", dau, "sn", sn), 409);
