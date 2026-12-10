@@ -62,10 +62,15 @@ export const menu: MenuEntry[] = [
     title: 'menu.group.ledger',
     icon: 'Files',
     children: [
-      page('/sites', 'sites', placeholder, 'site:view'),
-      page('/daus', 'daus', placeholder, 'dau:view'),
-      page('/instruments', 'instruments', placeholder, 'instrument:view'),
-      page('/factors', 'factors', placeholder, 'factor:view'),
+      page('/sites', 'sites', () => import('@/views/ledger/SiteView.vue'), 'site:view'),
+      page('/daus', 'daus', () => import('@/views/ledger/DauView.vue'), ['dau:view', 'dau:activate']),
+      page(
+        '/instruments',
+        'instruments',
+        () => import('@/views/ledger/InstrumentView.vue'),
+        'instrument:view',
+      ),
+      page('/factors', 'factors', () => import('@/views/ledger/FactorView.vue'), 'factor:view'),
     ],
   },
   {

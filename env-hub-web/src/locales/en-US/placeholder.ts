@@ -16,11 +16,6 @@ export default {
     alarms:
       'Exceedance, offline, abnormal data flag, constant value, sudden change and expiring key alarms; acknowledge and close.',
     alarmRules: 'Alarm rules: type, scope, parameters and level.',
-    sites:
-      'Sites (outlets / monitoring points): type, system code, coordinates, organization, factors and limits.',
-    daus: 'Data acquisition units: MN, version, encryption, online status, key expiry; pending activation, unregistered devices, keys.',
-    instruments: 'Instruments: unique device ID (3019), factor and measuring range.',
-    factors: 'Appendix B factor dictionary (water, gas, noise, process, on-site, power) and custom factors.',
     commands:
       'Pick a device, see the commands its version supports, fill in the form and send; a timeline shows 9011 / data / 9012. Command history.',
     frameTools:
