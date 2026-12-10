@@ -80,6 +80,14 @@ public class Hj212CommandGateway implements CommandGateway {
             // 9012 成功后协议库会把它换成当前密钥，调用方就知道了数采仪的密钥
             throw BizException.i18n(CommonError.BAD_REQUEST, "access.key.useRotate");
         }
+        if (Hj212Commands.SET_MN.equals(cn)) {
+            // 赋码只走联网激活：普通命令改了现场机的 MN，台账不知道，设备就成了未登记的
+            throw BizException.i18n(CommonError.BAD_REQUEST, "access.command.useActivation");
+        }
+        if (Hj212Commands.SET_PASSWORD.equals(cn)) {
+            // 改访问密码要同步台账（否则设备重连时密码对不上被拒），普通命令不能发
+            throw BizException.i18n(CommonError.BAD_REQUEST, "access.command.passwordNotAllowed");
+        }
         if (access.sessions().get(mn) == null) {
             throw new BizException(CommonError.DEVICE_OFFLINE);
         }

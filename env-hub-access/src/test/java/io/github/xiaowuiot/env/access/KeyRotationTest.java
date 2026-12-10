@@ -123,14 +123,22 @@ class KeyRotationTest {
         }
     }
 
-    /** 普通命令接口不能下发 1014：带着自选的 NewSK 换钥，调用方就知道了密钥 */
+    /**
+     * 普通命令接口不能下发 1014（带着自选的 NewSK 换钥，调用方就知道了密钥）、1002（赋码只走联网激活）、
+     * 1072（改密码不同步台账）
+     */
     @Test
-    void genericCommandCannotRotate() {
+    void genericCommandCannotRotateSetMnOrPassword() {
         start();
-        assertThatThrownBy(() -> gateway.submit(MN, "1014", java.util.Map.of("SKCreateTime", "20240601085857223",
-                "NewSK", "abcdefghijklmnop"), null, CommandGateway.Origin.SYSTEM))
+        java.util.Map<String, java.util.Map<String, String>> blocked = java.util.Map.of(
+                "1014", java.util.Map.of("SKCreateTime", "20240601085857223", "NewSK", "abcdefghijklmnop"),
+                "1002", java.util.Map.of("i23005-Info", "HW1", "MN", "010000A8900016F000169DC1"),
+                "1072", java.util.Map.of("NewPW", "654321"));
+        blocked.forEach((cn, params) -> assertThatThrownBy(() -> gateway.submit(MN, cn, params, null,
+                CommandGateway.Origin.SYSTEM))
+                .as(cn)
                 .isInstanceOfSatisfying(BizException.class,
-                        e -> assertThat(e.getError()).isEqualTo(CommonError.BAD_REQUEST));
+                        e -> assertThat(e.getError()).isEqualTo(CommonError.BAD_REQUEST)));
         assertThat(records).isEmpty();
     }
 
