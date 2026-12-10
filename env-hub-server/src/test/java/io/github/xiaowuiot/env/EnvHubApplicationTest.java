@@ -67,7 +67,9 @@ class EnvHubApplicationTest {
 
         // 每个模块挑一个接口，确认装配成功（AI 默认关闭，状态接口仍可用）
         for (String path : new String[]{"/api/v1/orgs/tree", "/api/v1/settings/public", "/api/v1/notify/channels",
-                "/api/v1/ops/overview", "/api/v1/open-tokens", "/api/v1/push/data-types", "/api/v1/ai/status"}) {
+                "/api/v1/ops/overview", "/api/v1/open-tokens", "/api/v1/push/data-types", "/api/v1/ai/status",
+                "/api/v1/sites", "/api/v1/daus", "/api/v1/factors?version=2017", "/api/v1/instruments",
+                "/api/v1/activations", "/api/v1/pending-devices", "/api/v1/commands", "/api/v1/access/overview"}) {
             HttpResponse<String> r = get(path, token);
             assertThat(r.statusCode()).as(path).isEqualTo(200);
             assertThat(r.body()).as(path).contains("\"code\":0");

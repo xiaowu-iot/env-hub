@@ -1,0 +1,241 @@
+package io.github.xiaowuiot.env.access.state;
+
+import io.github.xiaowuiot.env.access.store.AsyncWriter;
+import io.github.xiaowuiot.env.access.store.Db;
+import io.github.xiaowuiot.env.core.common.Ids;
+import io.github.xiaowuiot.env.core.device.DeviceRef;
+import io.github.xiaowuiot.env.core.device.KeyVault;
+import io.github.xiaowuiot.env.core.event.EventBus;
+import io.github.xiaowuiot.env.core.event.EventType;
+import io.github.xiaowuiot.env.core.event.HubEvent;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * 设备状态（{@code eh_device_state}）和上下线记录（{@code eh_online_log}）：订阅总线上的会话、数据、密钥事件，
+ * 状态先在内存里更新，每 {@value #FLUSH_SECONDS} 秒把有变化的写一次库（数据每条都来，不能每条写库）；
+ * 上下线记录随事件立即写。
+ * <p>
+ * 启动时把所有设备置为离线、关掉没结束的上线记录（单个接入节点的约定；多接入节点时由集群实现汇总）。
+ */
+@Slf4j
+public final class DeviceStateTracker implements AutoCloseable {
+
+    static final int FLUSH_SECONDS = 5;
+
+    /** 一台数采仪的状态，只在本类的锁里改。 */
+    private static final class State {
+        final long dauId;
+        boolean online;
+        int connections;
+        Instant lastSeen;
+        Instant connectedAt;
+        String remoteAddr;
+        String version;
+        boolean encrypted;
+        Instant lastRtd;
+        Instant lastMinute;
+        Instant lastHour;
+        Instant lastDay;
+        Instant keyExpiresAt;
+        boolean keyExpiring;
+        boolean dirty;
+
+        State(long dauId) {
+            this.dauId = dauId;
+        }
+    }
+
+    private final JdbcTemplate jdbc;
+    private final AsyncWriter writer;
+    private final KeyVault vault;
+    private final Clock clock;
+    private final Duration remind;
+    private final Map<Long, State> states = new HashMap<>();
+    private final ScheduledExecutorService scheduler;
+    private final EventBus.Subscription subscription;
+
+    public DeviceStateTracker(JdbcTemplate jdbc, AsyncWriter writer, EventBus bus, KeyVault vault, Clock clock,
+                              Duration remind) {
+        this.jdbc = jdbc;
+        this.writer = writer;
+        this.vault = vault;
+        this.clock = clock;
+        this.remind = remind;
+        resetOnStartup();
+        this.scheduler = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread t = new Thread(r, "eh-device-state");
+            t.setDaemon(true);
+            return t;
+        });
+        scheduler.scheduleWithFixedDelay(this::flush, FLUSH_SECONDS, FLUSH_SECONDS, TimeUnit.SECONDS);
+        this.subscription = bus.subscribe(EventBus.Spec.of("device-state", EventType.SESSION_ONLINE,
+                EventType.SESSION_OFFLINE, EventType.DATA_RTD, EventType.DATA_STAT, EventType.DATA_OTHER,
+                EventType.SITE_INFO, EventType.KEY_EVENT).capacity(65_536), this::onEvent);
+    }
+
+    private void resetOnStartup() {
+        try {
+            Instant now = clock.instant();
+            jdbc.update("update eh_device_state set online = false, connection_count = 0, updated_at = ? where online = true",
+                    Db.toDb(now));
+            jdbc.update("update eh_online_log set offline_at = ?, reason = ? where offline_at is null",
+                    Db.toDb(now), "服务重启");
+        } catch (RuntimeException e) {
+            log.warn("重置设备在线状态失败：{}", e.toString());
+        }
+    }
+
+    void onEvent(HubEvent event) {
+        DeviceRef ref = event.device();
+        if (ref == null || ref.dauId() == null) {
+            return;
+        }
+        long dauId = ref.dauId();
+        Instant at = event.occurredAt();
+        switch (event) {
+            case HubEvent.SessionOnline on -> {
+                Instant keyExpires = vault.info(ref.mn()).map(KeyVault.KeyInfo::expiresAt).orElse(null);
+                update(dauId, s -> {
+                    s.connections++;
+                    s.online = true;
+                    s.connectedAt = s.connections == 1 || s.connectedAt == null ? at : s.connectedAt;
+                    s.remoteAddr = on.session().remoteAddress();
+                    s.version = on.session().protocolVersion();
+                    s.encrypted = on.session().encrypted();
+                    s.lastSeen = at;
+                    s.keyExpiresAt = keyExpires;
+                    s.keyExpiring = expiring(keyExpires);
+                });
+                flush();
+                writer.submit("记录上线", () -> jdbc.update("insert into eh_online_log (id, dau_id, connection_id, "
+                                + "remote_addr, online_at) values (?, ?, ?, ?, ?)", Ids.next(), dauId,
+                        on.session().connectionId(), Db.cut(on.session().remoteAddress(), 64), Db.toDb(at)));
+            }
+            case HubEvent.SessionOffline off -> {
+                update(dauId, s -> {
+                    s.connections = Math.max(0, s.connections - 1);
+                    s.online = s.connections > 0;
+                });
+                flush();
+                writer.submit("记录下线", () -> jdbc.update("update eh_online_log set offline_at = ?, reason = ? "
+                                + "where dau_id = ? and connection_id = ? and offline_at is null", Db.toDb(at),
+                        Db.cut(off.reason(), 128), dauId, off.connectionId()));
+            }
+            case HubEvent.RtdReported r -> update(dauId, s -> {
+                s.lastSeen = at;
+                s.lastRtd = at;
+                s.version = r.version();
+            });
+            case HubEvent.StatReported st -> update(dauId, s -> {
+                s.lastSeen = at;
+                switch (st.period()) {
+                    case MINUTE -> s.lastMinute = at;
+                    case HOUR -> s.lastHour = at;
+                    case DAY -> s.lastDay = at;
+                }
+            });
+            case HubEvent.KeyEvent k -> update(dauId, s -> {
+                s.lastSeen = at;
+                if (k.action() == HubEvent.KeyAction.ROTATED) {
+                    s.keyExpiresAt = k.expiresAt();
+                    s.keyExpiring = expiring(k.expiresAt());
+                } else if (k.action() == HubEvent.KeyAction.EXPIRING) {
+                    s.keyExpiresAt = k.expiresAt();
+                    s.keyExpiring = true;
+                }
+            });
+            default -> update(dauId, s -> s.lastSeen = at);
+        }
+    }
+
+    private boolean expiring(Instant expiresAt) {
+        return expiresAt != null && !clock.instant().plus(remind).isBefore(expiresAt);
+    }
+
+    private void update(long dauId, java.util.function.Consumer<State> change) {
+        synchronized (states) {
+            State s = states.computeIfAbsent(dauId, State::new);
+            change.accept(s);
+            s.dirty = true;
+        }
+    }
+
+    /** 密钥到期提醒标记（{@link io.github.xiaowuiot.env.access.crypto.KeyExpiryReminder} 每天算一次）。 */
+    public void markKeyExpiring(long dauId, Instant expiresAt, boolean expiring) {
+        update(dauId, s -> {
+            s.keyExpiresAt = expiresAt;
+            s.keyExpiring = expiring;
+        });
+    }
+
+    /** 把有变化的状态写库。 */
+    public void flush() {
+        List<State> dirty = new ArrayList<>();
+        synchronized (states) {
+            for (State s : states.values()) {
+                if (s.dirty) {
+                    State copy = new State(s.dauId);
+                    copy.online = s.online;
+                    copy.connections = s.connections;
+                    copy.lastSeen = s.lastSeen;
+                    copy.connectedAt = s.connectedAt;
+                    copy.remoteAddr = s.remoteAddr;
+                    copy.version = s.version;
+                    copy.encrypted = s.encrypted;
+                    copy.lastRtd = s.lastRtd;
+                    copy.lastMinute = s.lastMinute;
+                    copy.lastHour = s.lastHour;
+                    copy.lastDay = s.lastDay;
+                    copy.keyExpiresAt = s.keyExpiresAt;
+                    copy.keyExpiring = s.keyExpiring;
+                    dirty.add(copy);
+                    s.dirty = false;
+                }
+            }
+        }
+        if (dirty.isEmpty()) {
+            return;
+        }
+        writer.submit("写设备状态", () -> {
+            Instant now = clock.instant();
+            for (State s : dirty) {
+                Object[] args = {s.online, Db.toDb(s.lastSeen), Db.toDb(s.connectedAt), Db.cut(s.remoteAddr, 64),
+                        s.connections, s.version, s.encrypted, Db.toDb(s.lastRtd), Db.toDb(s.lastMinute),
+                        Db.toDb(s.lastHour), Db.toDb(s.lastDay), Db.toDb(s.keyExpiresAt), s.keyExpiring,
+                        Db.toDb(now), s.dauId};
+                int n = jdbc.update("update eh_device_state set online = ?, last_seen = coalesce(?, last_seen), "
+                        + "connected_at = coalesce(?, connected_at), remote_addr = coalesce(?, remote_addr), "
+                        + "connection_count = ?, protocol_version = coalesce(?, protocol_version), encrypted = ?, "
+                        + "last_rtd_at = coalesce(?, last_rtd_at), last_minute_at = coalesce(?, last_minute_at), "
+                        + "last_hour_at = coalesce(?, last_hour_at), last_day_at = coalesce(?, last_day_at), "
+                        + "key_expires_at = coalesce(?, key_expires_at), key_expiring = ?, updated_at = ? "
+                        + "where dau_id = ?", args);
+                if (n == 0) {
+                    jdbc.update("insert into eh_device_state (online, last_seen, connected_at, remote_addr, "
+                            + "connection_count, protocol_version, encrypted, last_rtd_at, last_minute_at, last_hour_at, "
+                            + "last_day_at, key_expires_at, key_expiring, updated_at, dau_id) "
+                            + "values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", args);
+                }
+            }
+        });
+    }
+
+    @Override
+    public void close() {
+        subscription.close();
+        scheduler.shutdownNow();
+        flush();
+    }
+}

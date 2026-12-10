@@ -2,24 +2,42 @@ package io.github.xiaowuiot.env.access;
 
 import io.github.xiaowuiot.env.access.AccessProperties.EncryptMode;
 import io.github.xiaowuiot.env.access.activation.ActivationService;
+import io.github.xiaowuiot.env.access.command.CommandStore;
 import io.github.xiaowuiot.env.access.command.Hj212CommandGateway;
+import io.github.xiaowuiot.env.access.command.JdbcCommandStore;
+import io.github.xiaowuiot.env.access.crypto.JdbcKeyVault;
+import io.github.xiaowuiot.env.access.crypto.KeyExpiryReminder;
 import io.github.xiaowuiot.env.access.crypto.LocalKeyVault;
+import io.github.xiaowuiot.env.access.raw.FrameTap;
+import io.github.xiaowuiot.env.access.raw.RawCaptureWriter;
+import io.github.xiaowuiot.env.access.raw.RecentFrames;
 import io.github.xiaowuiot.env.access.registry.DeviceRegistry;
+import io.github.xiaowuiot.env.access.registry.DeviceStore;
+import io.github.xiaowuiot.env.access.registry.JdbcDeviceStore;
 import io.github.xiaowuiot.env.access.session.Hj212SessionRegistry;
+import io.github.xiaowuiot.env.access.state.AccessBackground;
+import io.github.xiaowuiot.env.access.state.DeviceStateTracker;
+import io.github.xiaowuiot.env.access.store.AsyncWriter;
 import io.github.xiaowuiot.env.core.command.CommandGateway;
 import io.github.xiaowuiot.env.core.config.ConditionalOnHubRole;
 import io.github.xiaowuiot.env.core.config.HubProperties;
 import io.github.xiaowuiot.env.core.config.HubRole;
 import io.github.xiaowuiot.env.core.config.ProtocolZone;
 import io.github.xiaowuiot.env.core.config.RuntimeSettings;
+import io.github.xiaowuiot.env.core.crypto.MasterKeyCipher;
 import io.github.xiaowuiot.env.core.device.KeyVault;
 import io.github.xiaowuiot.env.core.device.SessionRegistry;
 import io.github.xiaowuiot.env.core.event.EventBus;
 import io.micrometer.core.instrument.MeterRegistry;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionOperations;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.nio.file.Path;
 import java.time.Clock;
@@ -29,51 +47,121 @@ import java.util.Optional;
 /**
  * 接入模块主配置：只在启用 {@code access} 角色时装配。
  * <p>
- * 数采仪登记和密钥保管目前是内存实现（启动时从 {@code eh.hj212.devices} 载入），台账落库后由平台模块提供
- * 数据库实现替换。
+ * 有数据库（JdbcTemplate）时用数据库台账：数采仪登记、密钥、未登记 / 待激活设备、设备状态、命令记录、抓包都读写库，
+ * 只开接入角色的节点也连同一个库（只用 JdbcTemplate，不依赖平台模块）。没有数据库时退回内存实现
+ * （{@code eh.hj212.devices} 预登记），只给测试和临时联调用。
  */
+@Slf4j
 @Configuration(proxyBeanMethods = false)
 @ConditionalOnHubRole(HubRole.ACCESS)
 @EnableConfigurationProperties({AccessProperties.class, MediaProperties.class})
 public class AccessConfiguration {
 
-    @Bean
-    KeyVault keyVault(AccessProperties props, HubProperties hub, Clock clock) {
-        AccessProperties.Key k = props.getKey();
-        Path file = k.getMasterKeyFile() != null ? k.getMasterKeyFile()
-                : hub.getDataDir().resolve("keys").resolve("master.key");
-        return new LocalKeyVault(file, clock, Duration.ofDays(k.getValidDays()),
-                Duration.ofHours(k.getPreviousKeyGraceHours()));
+    @Bean(destroyMethod = "close")
+    AsyncWriter accessWriter() {
+        return new AsyncWriter("eh-access-db");
     }
 
     @Bean
-    DeviceRegistry deviceRegistry(AccessProperties props, KeyVault vault, Clock clock) {
-        DeviceRegistry registry = new DeviceRegistry(clock);
+    KeyVault keyVault(AccessProperties props, HubProperties hub, Clock clock, ObjectProvider<JdbcTemplate> jdbc,
+                      ObjectProvider<PlatformTransactionManager> tx, MasterKeyCipher cipher) {
+        AccessProperties.Key k = props.getKey();
+        Duration validity = Duration.ofDays(k.getValidDays());
+        Duration grace = Duration.ofHours(k.getPreviousKeyGraceHours());
+        JdbcTemplate template = jdbc.getIfAvailable();
+        if (template != null) {
+            PlatformTransactionManager manager = tx.getIfAvailable();
+            TransactionOperations ops = manager != null ? new TransactionTemplate(manager)
+                    : TransactionOperations.withoutTransaction();
+            return new JdbcKeyVault(template, ops, cipher, clock, validity, grace);
+        }
+        Path file = k.getMasterKeyFile() != null ? k.getMasterKeyFile()
+                : hub.getDataDir().resolve("keys").resolve("master.key");
+        return new LocalKeyVault(file, clock, validity, grace);
+    }
+
+    @Bean
+    DeviceStore deviceRegistry(AccessProperties props, KeyVault vault, Clock clock, ObjectProvider<JdbcTemplate> jdbc,
+                               MasterKeyCipher cipher, AsyncWriter writer) {
+        JdbcTemplate template = jdbc.getIfAvailable();
+        DeviceStore store;
+        if (template != null) {
+            JdbcDeviceStore s = new JdbcDeviceStore(template, cipher, clock, writer);
+            if (vault instanceof JdbcKeyVault jv) {
+                s.onInvalidate(jv::invalidate);
+            }
+            store = s;
+        } else {
+            log.info("没有数据库：数采仪登记、密钥只在内存里，重启后以配置 eh.hj212.devices 为准");
+            store = new DeviceRegistry(clock);
+        }
+        seed(props, store, vault);
+        return store;
+    }
+
+    /** 配置里预先登记的数采仪：库里没有的登记进去，有的不动。 */
+    private static void seed(AccessProperties props, DeviceStore store, KeyVault vault) {
         for (AccessProperties.Device d : props.getDevices()) {
             if (d.getMn() == null || d.getMn().isBlank()) {
                 continue;
             }
+            String mn = d.getMn().trim();
+            if (store.find(mn).isPresent()) {
+                continue;
+            }
             boolean hasKey = d.getKey() != null && !d.getKey().isBlank();
             EncryptMode mode = d.getEncrypt() != null ? d.getEncrypt() : hasKey ? EncryptMode.REQUIRED : EncryptMode.NONE;
-            registry.register(d.getMn().trim(), d.getPassword(), mode, d.getSiteName(), false);
-            if (hasKey) {
-                vault.put(d.getMn().trim(), d.getKey().trim(), null);
+            store.register(DeviceStore.Registration.of(mn, d.getPassword(), mode, d.getSiteName(), false));
+            if (hasKey && vault.keys(mn).isEmpty()) {
+                vault.put(mn, d.getKey().trim(), null);
             }
         }
-        return registry;
     }
 
     @Bean
-    ActivationService activationService(EventBus bus, DeviceRegistry registry, KeyVault vault, Clock clock) {
+    RecentFrames recentFrames(AccessProperties props) {
+        return new RecentFrames(props.getRecentFrames());
+    }
+
+    /** 有数据库时才跑的后台活：设备状态、抓包、密钥到期提醒。 */
+    @Bean(destroyMethod = "close")
+    AccessBackground accessBackground(AccessProperties props, ObjectProvider<JdbcTemplate> jdbc, AsyncWriter writer,
+                                      EventBus bus, KeyVault vault, DeviceStore store, Clock clock) {
+        JdbcTemplate template = jdbc.getIfAvailable();
+        if (template == null) {
+            return AccessBackground.none();
+        }
+        int remindDays = props.getKey().getRemindDays();
+        DeviceStateTracker states = new DeviceStateTracker(template, writer, bus, vault, clock,
+                Duration.ofDays(remindDays));
+        RawCaptureWriter captures = new RawCaptureWriter(template, writer, clock, props.getRawCaptureRetention());
+        if (store instanceof JdbcDeviceStore s) {
+            // 平台改了台账、建了抓包任务后会调 invalidate：顺带让抓包任务马上生效
+            s.onInvalidate(mn -> captures.refreshSoon());
+        }
+        KeyExpiryReminder reminder = new KeyExpiryReminder(template, store, states, bus, clock, remindDays);
+        return new AccessBackground(states, captures, reminder);
+    }
+
+    @Bean
+    FrameTap frameTap(RecentFrames recent, DeviceStore store, EventBus bus, Clock clock, AccessBackground background) {
+        FrameTap tap = new FrameTap(recent, store, bus, clock);
+        tap.setCaptures(background.captures());
+        return tap;
+    }
+
+    @Bean
+    ActivationService activationService(EventBus bus, DeviceStore registry, KeyVault vault, Clock clock) {
         return new ActivationService(bus, registry, vault, clock);
     }
 
     @Bean
-    Hj212AccessService hj212AccessService(AccessProperties props, EventBus bus, DeviceRegistry registry, KeyVault vault,
+    Hj212AccessService hj212AccessService(AccessProperties props, EventBus bus, DeviceStore registry, KeyVault vault,
                                           ActivationService activation, ObjectProvider<RuntimeSettings> settings,
-                                          ProtocolZone zone, Clock clock, ObjectProvider<MeterRegistry> meters) {
+                                          ProtocolZone zone, Clock clock, ObjectProvider<MeterRegistry> meters,
+                                          FrameTap tap) {
         return new Hj212AccessService(props, bus, registry, vault, activation,
-                Optional.ofNullable(settings.getIfAvailable()), zone, clock, meters.getIfAvailable());
+                Optional.ofNullable(settings.getIfAvailable()), zone, clock, meters.getIfAvailable(), tap);
     }
 
     @Bean
@@ -82,7 +170,12 @@ public class AccessConfiguration {
     }
 
     @Bean
-    CommandGateway commandGateway(Hj212AccessService access, DeviceRegistry registry, EventBus bus, Clock clock) {
-        return new Hj212CommandGateway(access, registry, bus, clock);
+    CommandGateway commandGateway(AccessProperties props, Hj212AccessService access, DeviceStore registry,
+                                  KeyVault vault, ActivationService activation, EventBus bus, Clock clock,
+                                  ObjectProvider<JdbcTemplate> jdbc, AsyncWriter writer) {
+        JdbcTemplate template = jdbc.getIfAvailable();
+        CommandStore records = template == null ? CommandStore.NONE : new JdbcCommandStore(template, writer);
+        return new Hj212CommandGateway(access, registry, vault, activation, bus, clock, records,
+                props.getCommandTimeout(), props.getKey().isAutoRotate());
     }
 }

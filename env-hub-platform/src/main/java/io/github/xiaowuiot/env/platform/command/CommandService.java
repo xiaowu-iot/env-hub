@@ -1,0 +1,171 @@
+package io.github.xiaowuiot.env.platform.command;
+
+import io.github.xiaowuiot.env.core.common.BizException;
+import io.github.xiaowuiot.env.core.common.CommonError;
+import io.github.xiaowuiot.env.core.common.Ids;
+import io.github.xiaowuiot.env.core.common.PageResult;
+import io.github.xiaowuiot.env.core.config.ConditionalOnHubRole;
+import io.github.xiaowuiot.env.core.config.HubRole;
+import io.github.xiaowuiot.env.core.i18n.Messages;
+import io.github.xiaowuiot.env.platform.common.DataScope;
+import io.github.xiaowuiot.env.platform.common.PageQuery;
+import io.github.xiaowuiot.env.platform.common.Specs;
+import io.github.xiaowuiot.env.platform.ledger.Dau;
+import io.github.xiaowuiot.env.platform.ledger.DauRepository;
+import io.github.xiaowuiot.env.platform.ledger.LedgerSupport;
+import io.github.xiaowuiot.env.platform.ledger.Site;
+import io.github.xiaowuiot.env.platform.security.SecurityContexts;
+import jakarta.persistence.criteria.Root;
+import jakarta.persistence.criteria.Subquery;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotNull;
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+
+/**
+ * 命令记录查询和临时抓包。命令记录、抓到的报文由接入节点写，这里只读；抓包任务由这里建。
+ */
+@Service
+@ConditionalOnHubRole(HubRole.PLATFORM)
+@RequiredArgsConstructor
+public class CommandService {
+
+    private final CommandRecordRepository records;
+    private final RawCaptureRepository captures;
+    private final RawFrameRepository frames;
+    private final DauRepository daus;
+    private final LedgerSupport support;
+    private final Clock clock;
+
+    public record CommandView(long id, Long dauId, String mn, String cn, String cnName, String qn, String status,
+                              Integer qnRtn, Integer exeRtn, int attempts, int dataCount, String source,
+                              String operator, Instant sentAt, Instant acceptedAt, Instant finishedAt, String error,
+                              String payload) {
+    }
+
+    /**
+     * @param minutes   抓多久，默认 10 分钟，最长 24 小时
+     * @param maxFrames 最多抓几帧，默认 1000
+     */
+    public record CaptureForm(@NotNull Long dauId, @Min(1) @Max(1440) Integer minutes,
+                              @Min(1) @Max(100_000) Integer maxFrames) {
+    }
+
+    public record CaptureView(long id, long dauId, String mn, Instant startedAt, Instant endsAt, int maxFrames,
+                              int frameCount, String createdBy, boolean active) {
+    }
+
+    public record FrameView(long id, Instant time, String direction, String frame, boolean crcOk, boolean decrypted,
+                            String cn) {
+    }
+
+    // ---------------- 命令记录 ----------------
+
+    @Transactional(readOnly = true)
+    public PageResult<CommandView> page(Long dauId, PageQuery page) {
+        if (dauId != null) {
+            loadDau(dauId);
+        }
+        Specification<CommandRecord> spec = scope(support.scope()).and(Specs.eq("dauId", dauId));
+        return PageQuery.result(records.findAll(spec, page.pageable(Sort.by(Sort.Direction.DESC, "sentAt"))),
+                CommandService::view);
+    }
+
+    @Transactional(readOnly = true)
+    public CommandView get(long id) {
+        CommandRecord r = records.findById(id)
+                .orElseThrow(() -> BizException.notFound(Messages.get("platform.entity.command")));
+        if (r.getDauId() != null) {
+            daus.findById(r.getDauId()).ifPresent(support::checkDau);
+        } else if (!support.scope().unrestricted()) {
+            throw new BizException(CommonError.FORBIDDEN, Messages.get("platform.scope.noDevice"));
+        }
+        return view(r);
+    }
+
+    private static Specification<CommandRecord> scope(DataScope scope) {
+        if (scope.unrestricted()) {
+            return Specification.unrestricted();
+        }
+        return (root, q, cb) -> {
+            if (scope.orgIds().isEmpty()) {
+                return cb.disjunction();
+            }
+            Subquery<Long> dq = q.subquery(Long.class);
+            Root<Dau> d = dq.from(Dau.class);
+            Subquery<Long> sq = q.subquery(Long.class);
+            Root<Site> s = sq.from(Site.class);
+            sq.select(s.get("id")).where(s.get("orgId").in(scope.orgIds()));
+            dq.select(d.get("id")).where(d.get("siteId").in(sq));
+            return root.get("dauId").in(dq);
+        };
+    }
+
+    static CommandView view(CommandRecord r) {
+        return new CommandView(r.getId(), r.getDauId(), r.getMn(), r.getCn(), cnName(r.getCn()), r.getQn(),
+                r.getStatus(), r.getQnRtn(), r.getExeRtn(), r.getAttempts(), r.getDataCount(), r.getSource(),
+                r.getOperator(), r.getSentAt(), r.getAcceptedAt(), r.getFinishedAt(), r.getError(), r.getPayload());
+    }
+
+    /** 命令名称（当前语言），没有登记的命令给编码本身。 */
+    static String cnName(String cn) {
+        return cn == null ? null : Messages.getOrDefault("platform.cn." + cn, cn);
+    }
+
+    private Dau loadDau(long dauId) {
+        Dau d = daus.findById(dauId).orElseThrow(() -> BizException.notFound(Messages.get("platform.entity.dau")));
+        support.checkDau(d);
+        return d;
+    }
+
+    // ---------------- 临时抓包 ----------------
+
+    @Transactional
+    public long capture(CaptureForm form) {
+        Dau d = loadDau(form.dauId());
+        if (d.getMn() == null) {
+            throw BizException.i18n(CommonError.BAD_REQUEST, "platform.dau.mnRequired");
+        }
+        Instant now = clock.instant();
+        RawCapture c = new RawCapture();
+        c.setId(Ids.next());
+        c.setDauId(d.getId());
+        c.setMn(d.getMn());
+        c.setStartedAt(now);
+        c.setEndsAt(now.plus(Duration.ofMinutes(form.minutes() == null ? 10 : form.minutes())));
+        c.setMaxFrames(form.maxFrames() == null ? 1000 : form.maxFrames());
+        c.setCreatedBy(SecurityContexts.operatorName());
+        c.setCreatedAt(now);
+        captures.save(c);
+        // 让接入层马上读到新的抓包任务
+        support.invalidateAfterCommit(d.getMn());
+        return c.getId();
+    }
+
+    @Transactional(readOnly = true)
+    public List<CaptureView> captures(long dauId) {
+        loadDau(dauId);
+        Instant now = clock.instant();
+        return captures.findTop50ByDauIdOrderByStartedAtDesc(dauId).stream().map(c -> new CaptureView(c.getId(),
+                c.getDauId(), c.getMn(), c.getStartedAt(), c.getEndsAt(), c.getMaxFrames(), c.getFrameCount(),
+                c.getCreatedBy(), now.isBefore(c.getEndsAt()) && c.getFrameCount() < c.getMaxFrames())).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<FrameView> frames(long captureId) {
+        RawCapture c = captures.findById(captureId)
+                .orElseThrow(() -> BizException.notFound(Messages.get("platform.entity.capture")));
+        loadDau(c.getDauId());
+        return frames.findTop5000ByCaptureIdOrderByIdAsc(captureId).stream().map(f -> new FrameView(f.getId(),
+                f.getReceivedAt(), f.getDirection(), f.getFrame(), f.isCrcOk(), f.isDecrypted(), f.getCn())).toList();
+    }
+}

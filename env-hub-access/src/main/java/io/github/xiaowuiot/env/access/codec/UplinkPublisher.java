@@ -1,14 +1,12 @@
 package io.github.xiaowuiot.env.access.codec;
 
-import io.github.xiaowuiot.env.access.registry.DeviceRegistry;
+import io.github.xiaowuiot.env.access.registry.DeviceStore;
 import io.github.xiaowuiot.env.core.config.ProtocolZone;
 import io.github.xiaowuiot.env.core.device.DeviceRef;
 import io.github.xiaowuiot.env.core.event.EventBus;
-import io.github.xiaowuiot.env.core.event.EventType;
 import io.github.xiaowuiot.env.core.event.HubEvent;
 import io.github.xiaowuiot.protocol.codec.session.Session;
 import io.github.xiaowuiot.protocol.hj212.Hj212Commands;
-import io.github.xiaowuiot.protocol.hj212.Hj212Format;
 import io.github.xiaowuiot.protocol.hj212.Hj212Packet;
 import io.github.xiaowuiot.protocol.hj212.server.Hj212Server;
 import io.micrometer.core.instrument.Counter;
@@ -31,7 +29,6 @@ import java.util.function.BiConsumer;
  *   <li>2011 → DATA_RTD；2051 / 2061 / 2031 → DATA_STAT（平台提取回来的标 fetched）</li>
  *   <li>2013、2021、2041、2052、2062、2081、2111 和其他 2xxx → DATA_OTHER</li>
  *   <li>3015、3019、3020 → SITE_INFO；1014 → KEY_EVENT（REQUESTED）</li>
- *   <li>有订阅者时（报文监视、抓包）再发一份 RAW_FRAME：按解析结果重新组帧，2025 加密报文给的是明文</li>
  * </ul>
  */
 public final class UplinkPublisher implements Hj212Server.Listener {
@@ -41,14 +38,14 @@ public final class UplinkPublisher implements Hj212Server.Listener {
             Hj212Commands.GET_INFO);
 
     private final EventBus bus;
-    private final DeviceRegistry registry;
+    private final DeviceStore registry;
     private final ProtocolZone zone;
     private final Clock clock;
     private final Counter upMessages;
     private volatile BiConsumer<Session, Hj212Packet> keyRequestHandler = (s, p) -> {
     };
 
-    public UplinkPublisher(EventBus bus, DeviceRegistry registry, ProtocolZone zone, Clock clock, MeterRegistry meters) {
+    public UplinkPublisher(EventBus bus, DeviceStore registry, ProtocolZone zone, Clock clock, MeterRegistry meters) {
         this.bus = bus;
         this.registry = registry;
         this.zone = zone;
@@ -71,10 +68,6 @@ public final class UplinkPublisher implements Hj212Server.Listener {
         String version = Versions.name(p.version());
         registry.detected(p.getMn(), version);
         DeviceRef device = registry.resolve(p.getMn());
-        if (bus.hasSubscribers(EventType.RAW_FRAME)) {
-            bus.publish(new HubEvent.RawFrame(device, session.getChannel().id().asShortText(),
-                    HubEvent.Direction.UP, Hj212Format.frame(Hj212Format.format(p)), true, p.isEncrypted(), now));
-        }
         HubEvent event = toEvent(device, version, p, now);
         if (event != null) {
             bus.publish(event);

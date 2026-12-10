@@ -6,7 +6,8 @@ import io.github.xiaowuiot.env.access.codec.UplinkPublisher;
 import io.github.xiaowuiot.env.access.codec.Versions;
 import io.github.xiaowuiot.env.access.crypto.VaultKeyLookup;
 import io.github.xiaowuiot.env.access.registry.DeviceProfile;
-import io.github.xiaowuiot.env.access.registry.DeviceRegistry;
+import io.github.xiaowuiot.env.access.raw.FrameTap;
+import io.github.xiaowuiot.env.access.registry.DeviceStore;
 import io.github.xiaowuiot.env.access.session.MultiSessionManager;
 import io.github.xiaowuiot.env.core.config.RuntimeSettings;
 import io.github.xiaowuiot.env.core.device.DeviceRef;
@@ -17,10 +18,8 @@ import io.github.xiaowuiot.env.core.event.HubEvent;
 import io.github.xiaowuiot.protocol.codec.session.Session;
 import io.github.xiaowuiot.protocol.codec.session.SessionListener;
 import io.github.xiaowuiot.protocol.codec.util.RateLimitedLog;
-import io.github.xiaowuiot.protocol.hj212.Hj212Crypto;
 import io.github.xiaowuiot.protocol.hj212.Hj212Packet;
 import io.github.xiaowuiot.protocol.hj212.server.Hj212CommandSender;
-import io.github.xiaowuiot.protocol.hj212.server.Hj212Request;
 import io.github.xiaowuiot.protocol.hj212.server.Hj212Server;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -31,11 +30,9 @@ import org.springframework.context.SmartLifecycle;
 
 import java.time.Clock;
 import java.time.Instant;
-import java.time.LocalDateTime;
-import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.function.BiConsumer;
 
 /**
  * HJ 212 接入服务：启动协议库的 {@link Hj212Server}，把会话、上行数据、激活、密钥接到平台上。
@@ -43,7 +40,8 @@ import java.util.Optional;
  *   <li>会话表用 {@link MultiSessionManager}，同一 MN 允许多条连接，每条连接上下线各发一次事件</li>
  *   <li>密码校验按数采仪登记；未登记的按策略（系统设置 {@code hj212.unknown-device} 优先，其次配置）处理</li>
  *   <li>应答（9013 / 9014）交给协议库按 Flag 的应答位回</li>
- *   <li>2025 加密：密钥从 {@link KeyVault} 取；现场机请求换钥（1014）时生成新密钥，用旧密钥加密下发</li>
+ *   <li>2025 加密：密钥从 {@link KeyVault} 取；现场机请求换钥（1014）交给命令网关（{@link #onKeyRequest}），换钥成功后在这里换上新密钥</li>
+ *   <li>报文监视：每条连接建立时插上 {@link FrameTap}</li>
  * </ul>
  */
 @Slf4j
@@ -51,14 +49,12 @@ public final class Hj212AccessService implements SmartLifecycle {
 
     /** 协议库记关闭原因用的连接属性（同名即同一个键）。 */
     private static final AttributeKey<String> CLOSE_REASON = AttributeKey.valueOf("iot.closeReason");
-    private static final DateTimeFormatter SK_TIME = DateTimeFormatter.ofPattern("yyyyMMddHHmmssSSS");
-    private static final ZoneId GMT8 = ZoneId.of("Asia/Shanghai");
     private static final RateLimitedLog UNKNOWN_FULL_LOG = new RateLimitedLog(
             org.slf4j.LoggerFactory.getLogger(Hj212AccessService.class), 60_000);
 
     private final AccessProperties props;
     private final EventBus bus;
-    private final DeviceRegistry registry;
+    private final DeviceStore registry;
     private final KeyVault vault;
     private final ActivationService activation;
     private final Optional<RuntimeSettings> settings;
@@ -68,9 +64,19 @@ public final class Hj212AccessService implements SmartLifecycle {
     private final Hj212Server server;
     private volatile boolean running;
 
-    public Hj212AccessService(AccessProperties props, EventBus bus, DeviceRegistry registry, KeyVault vault,
+    public Hj212AccessService(AccessProperties props, EventBus bus, DeviceStore registry, KeyVault vault,
                               ActivationService activation, Optional<RuntimeSettings> settings,
                               io.github.xiaowuiot.env.core.config.ProtocolZone zone, Clock clock, MeterRegistry meters) {
+        this(props, bus, registry, vault, activation, settings, zone, clock, meters, null);
+    }
+
+    /**
+     * @param tap 报文监视的取样点，null 表示不监视
+     */
+    public Hj212AccessService(AccessProperties props, EventBus bus, DeviceStore registry, KeyVault vault,
+                              ActivationService activation, Optional<RuntimeSettings> settings,
+                              io.github.xiaowuiot.env.core.config.ProtocolZone zone, Clock clock, MeterRegistry meters,
+                              FrameTap tap) {
         this.props = props;
         this.bus = bus;
         this.registry = registry;
@@ -109,6 +115,13 @@ public final class Hj212AccessService implements SmartLifecycle {
         });
         sessions.addListener(new SessionListener() {
             @Override
+            public void onConnect(String protocol, Channel channel) {
+                if (tap != null) {
+                    tap.install(channel);
+                }
+            }
+
+            @Override
             public void onAuth(String protocol, Channel channel, String deviceId, String action, boolean success,
                                String detail) {
                 if (!success) {
@@ -116,7 +129,6 @@ public final class Hj212AccessService implements SmartLifecycle {
                 }
             }
         });
-        uplink.onKeyRequest(this::rotateKey);
         if (meters != null) {
             for (String v : new String[]{"2005", "2017", "2025"}) {
                 Gauge.builder("eh.access.sessions", sessions, s -> s.all().stream()
@@ -168,19 +180,26 @@ public final class Hj212AccessService implements SmartLifecycle {
     private boolean checkPassword(String mn, String pw) {
         Optional<DeviceProfile> p = registry.find(mn);
         if (p.isPresent()) {
-            return p.get().passwordMatches(pw);
+            return !p.get().disabled() && p.get().passwordMatches(pw);
         }
         if (unknownDevicePolicy() == UnknownDevicePolicy.AUTO_CREATE) {
-            registry.register(mn, pw, null, null, true);
+            registry.register(DeviceStore.Registration.of(mn, pw, null, null, true));
             log.info("未登记的数采仪 {} 按策略自动建档", mn);
             return true;
         }
         return false;
     }
 
-    /** 密码校验没通过：未登记的记进列表、发事件（每条连接一次），拒绝策略还要断开连接。 */
+    /** 密码校验没通过：未登记的记进列表、发事件（每条连接一次），拒绝策略还要断开连接；停用的断开。 */
     private void onRejected(Channel channel, String mn) {
-        if (mn == null || registry.find(mn).isPresent()) {
+        Optional<DeviceProfile> profile = mn == null ? Optional.empty() : registry.find(mn);
+        if (profile.isPresent() && profile.get().disabled()) {
+            log.info("数采仪 {} 已停用，断开 {}", mn, channel.remoteAddress());
+            channel.attr(CLOSE_REASON).setIfAbsent("已停用");
+            channel.close();
+            return;
+        }
+        if (mn == null || profile.isPresent()) {
             log.warn("数采仪 {} 密码错误，来自 {}", mn, channel.remoteAddress());
             return;
         }
@@ -188,7 +207,7 @@ public final class Hj212AccessService implements SmartLifecycle {
         String remote = String.valueOf(channel.remoteAddress());
         if (!registry.acceptsUnknown(mn)) {
             // 待审核列表满了：多半是有人换着 MN 刷，不再记录、不再发事件
-            UNKNOWN_FULL_LOG.warn("待审核列表已满（" + DeviceRegistry.MAX_PENDING + "），未登记的数采仪不再记录",
+            UNKNOWN_FULL_LOG.warn("待审核列表已满（" + DeviceStore.MAX_PENDING + "），未登记的数采仪不再记录",
                     remote, null);
             if (policy == UnknownDevicePolicy.REJECT) {
                 channel.attr(CLOSE_REASON).setIfAbsent("未登记，按策略拒绝");
@@ -196,7 +215,7 @@ public final class Hj212AccessService implements SmartLifecycle {
             }
             return;
         }
-        boolean first = registry.seenUnknown(mn, remote, policy.name());
+        boolean first = registry.seenUnknown(mn, remote, policy.name(), channel.attr(FrameTap.LAST_FRAME).get());
         log.info("未登记的数采仪 {}（{}），按策略 {} 处理{}", mn, remote, policy, first ? "" : "（再次出现）");
         bus.publish(new HubEvent.UnknownDeviceSeen(DeviceRef.unregistered(mn), remote, policy.name(), clock.instant()));
         if (policy == UnknownDevicePolicy.REJECT) {
@@ -216,29 +235,11 @@ public final class Hj212AccessService implements SmartLifecycle {
     // ---------------- 密钥 ----------------
 
     /**
-     * 现场机请求换钥（1014，附录 C.7）：生成新密钥，用旧密钥加密下发（C.8），执行成功后在 {@link #onKeyChanged} 换上。
-     * 新密钥发回请求进来的那条连接：同一 MN 可能有多条连接，最近活跃的那条不一定是持有旧密钥的真设备
+     * 现场机请求换钥（1014，附录 C.7）时调用，带上请求来自的会话（连接）。由命令网关接上：生成新密钥、写命令记录、
+     * 用旧密钥加密下发，执行成功后在 {@link #onKeyChanged} 换上。
      */
-    private void rotateKey(Session from, Hj212Packet request) {
-        String mn = request.getMn();
-        if (!props.getKey().isAutoRotate() || vault.keys(mn).isEmpty()) {
-            return;
-        }
-        if (!request.isEncrypted()) {
-            // C.7：现场机的换钥请求要用旧密钥加密。明文的 1014 证明不了持有旧密钥，知道 MN 和密码就能发，
-            // 再冒充回 9011 / 9012 就能让平台换掉密钥、真设备的数据从此解不开
-            log.warn("数采仪 {} 的换钥请求（1014）是明文，不下发新密钥", mn);
-            return;
-        }
-        String newKey = Hj212Crypto.newKey();
-        String created = LocalDateTime.now(GMT8).format(SK_TIME);
-        server.getCommandSender().send(Hj212Request.of(mn, "1014").param("SKCreateTime", created).param("NewSK", newKey)
-                        .channel(from.getChannel()))
-                .whenComplete((r, e) -> {
-                    if (e != null || !r.isSuccess()) {
-                        log.warn("数采仪 {} 换钥失败：{}", mn, e != null ? e.toString() : r);
-                    }
-                });
+    public void onKeyRequest(BiConsumer<Session, Hj212Packet> handler) {
+        uplink.onKeyRequest(handler);
     }
 
     private void onKeyChanged(String mn, String newKey, String skCreateTime) {

@@ -15,15 +15,12 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.security.GeneralSecurityException;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -31,7 +28,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 密钥保管的简版：密钥用本地主密钥（AES-256-GCM）加密后放在内存里，取用时才解开。
- * 主密钥放在数据目录（{@code keys/master.key}），第一次用时生成。密钥台账落库后换成数据库实现，加密方式不变。
+ * 主密钥放在数据目录（{@code keys/master.key}），第一次用时生成。正常部署用数据库实现 {@link JdbcKeyVault}，这个留给测试和没有数据库的场景。
  * <p>
  * 日志、异常信息里都不出现密钥明文。
  */
@@ -103,12 +100,7 @@ public final class LocalKeyVault implements KeyVault {
      * SHA-256(密钥) 的前 8 位十六进制（大写）。不露密钥里的任何字符：露出一半字符的话，剩下的位数可以穷举。
      */
     static String fingerprint(String key) {
-        try {
-            byte[] h = MessageDigest.getInstance("SHA-256").digest(key.getBytes(StandardCharsets.US_ASCII));
-            return HexFormat.of().withUpperCase().formatHex(h, 0, 4);
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException(e);
-        }
+        return io.github.xiaowuiot.env.core.crypto.MasterKeyCipher.fingerprint(key);
     }
 
     private byte[] encrypt(String key) {

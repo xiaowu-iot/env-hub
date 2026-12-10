@@ -1,0 +1,171 @@
+package io.github.xiaowuiot.env.access.crypto;
+
+import io.github.xiaowuiot.env.access.store.Db;
+import io.github.xiaowuiot.env.core.common.Ids;
+import io.github.xiaowuiot.env.core.crypto.MasterKeyCipher;
+import io.github.xiaowuiot.env.core.device.KeyVault;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.support.TransactionOperations;
+
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * 数据库里的密钥（{@code eh_dau_key}）：INITIAL 初始密钥、CURRENT 当前密钥、PREVIOUS 上一把（换钥过渡期）。
+ * 库里只有主密钥加密后的密文，取用时才解开；不打日志、不进异常信息。
+ * <p>
+ * 每条加密报文都要取密钥：按 MN 缓存密文（{@value #TTL_SECONDS} 秒），台账接口改了密钥后经
+ * {@link io.github.xiaowuiot.env.core.device.DeviceDirectory#invalidate} 立即失效。
+ */
+public final class JdbcKeyVault implements KeyVault {
+
+    static final int TTL_SECONDS = 30;
+
+    /** 缓存的是密文。 */
+    private record Entry(String current, String previous, Instant previousUntil, KeyInfo info, long expiresAt) {
+    }
+
+    private final JdbcTemplate jdbc;
+    private final TransactionOperations tx;
+    private final MasterKeyCipher cipher;
+    private final Clock clock;
+    private final Duration validity;
+    private final Duration grace;
+    private final Map<String, Entry> cache = new ConcurrentHashMap<>();
+
+    public JdbcKeyVault(JdbcTemplate jdbc, TransactionOperations tx, MasterKeyCipher cipher, Clock clock,
+                        Duration validity, Duration grace) {
+        this.jdbc = jdbc;
+        this.tx = tx;
+        this.cipher = cipher;
+        this.clock = clock;
+        this.validity = validity;
+        this.grace = grace;
+    }
+
+    public void invalidate(String mn) {
+        cache.remove(mn);
+    }
+
+    private Entry entry(String mn) {
+        long now = System.nanoTime();
+        Entry e = cache.get(mn);
+        if (e != null && e.expiresAt - now > 0) {
+            return e;
+        }
+        e = load(mn, now + Duration.ofSeconds(TTL_SECONDS).toNanos());
+        if (cache.size() > 100_000) {
+            cache.clear();
+        }
+        cache.put(mn, e);
+        return e;
+    }
+
+    private Entry load(String mn, long expiresAt) {
+        String[] current = {null};
+        String[] previous = {null};
+        Instant[] until = {null};
+        KeyInfo[] info = {null};
+        jdbc.query("select k.kind, k.key_enc, k.fingerprint, k.sk_create_time, k.expires_at, k.retired_at, k.updated_at "
+                + "from eh_dau_key k join eh_dau d on d.id = k.dau_id where d.mn = ?", rs -> {
+            String kind = rs.getString("kind");
+            if ("CURRENT".equals(kind)) {
+                current[0] = rs.getString("key_enc");
+                info[0] = new KeyInfo(rs.getString("fingerprint"), rs.getString("sk_create_time"),
+                        Db.time(rs, "updated_at"), Db.time(rs, "expires_at"));
+            } else if ("PREVIOUS".equals(kind)) {
+                previous[0] = rs.getString("key_enc");
+                until[0] = Db.time(rs, "retired_at");
+            }
+        }, mn);
+        if (current[0] == null) {
+            return new Entry(null, null, null, null, expiresAt);
+        }
+        return new Entry(current[0], previous[0], until[0], info[0], expiresAt);
+    }
+
+    @Override
+    public List<byte[]> keys(String mn) {
+        Entry e = entry(mn);
+        if (e.current() == null) {
+            return List.of();
+        }
+        List<byte[]> out = new ArrayList<>(2);
+        out.add(cipher.decrypt(e.current()).getBytes(StandardCharsets.US_ASCII));
+        if (e.previous() != null && e.previousUntil() != null && clock.instant().isBefore(e.previousUntil())) {
+            out.add(cipher.decrypt(e.previous()).getBytes(StandardCharsets.US_ASCII));
+        }
+        return out;
+    }
+
+    /** 登记初始密钥：INITIAL 和 CURRENT 都换成它，不保留上一把。 */
+    @Override
+    public void put(String mn, String key, String skCreateTime) {
+        Long dauId = dauId(mn);
+        if (dauId == null) {
+            throw new IllegalStateException("数采仪 " + mn + " 没有登记，不能保存密钥");
+        }
+        Instant now = clock.instant();
+        String sealed = cipher.encrypt(key);
+        String fp = MasterKeyCipher.fingerprint(key);
+        tx.executeWithoutResult(s -> {
+            jdbc.update("delete from eh_dau_key where dau_id = ?", dauId);
+            insert(dauId, "INITIAL", sealed, fp, skCreateTime, null, null, now);
+            insert(dauId, "CURRENT", sealed, fp, skCreateTime, now.plus(validity), null, now);
+        });
+        invalidate(mn);
+    }
+
+    /** 换钥成功：原 CURRENT 变成 PREVIOUS（过渡期后失效），新密钥成为 CURRENT。 */
+    @Override
+    public void rotate(String mn, String newKey, String skCreateTime) {
+        Long dauId = dauId(mn);
+        if (dauId == null) {
+            throw new IllegalStateException("数采仪 " + mn + " 没有登记，不能保存密钥");
+        }
+        Instant now = clock.instant();
+        String sealed = cipher.encrypt(newKey);
+        String fp = MasterKeyCipher.fingerprint(newKey);
+        tx.executeWithoutResult(s -> {
+            jdbc.update("delete from eh_dau_key where dau_id = ? and kind = 'PREVIOUS'", dauId);
+            jdbc.update("update eh_dau_key set kind = 'PREVIOUS', retired_at = ?, updated_at = ?, version = version + 1 "
+                    + "where dau_id = ? and kind = 'CURRENT'", Db.toDb(now.plus(grace)), Db.toDb(now), dauId);
+            insert(dauId, "CURRENT", sealed, fp, skCreateTime, now.plus(validity), null, now);
+        });
+        invalidate(mn);
+    }
+
+    @Override
+    public void remove(String mn) {
+        Long dauId = dauId(mn);
+        if (dauId != null) {
+            jdbc.update("delete from eh_dau_key where dau_id = ?", dauId);
+        }
+        invalidate(mn);
+    }
+
+    @Override
+    public Optional<KeyInfo> info(String mn) {
+        return Optional.ofNullable(entry(mn).info());
+    }
+
+    private void insert(long dauId, String kind, String sealed, String fingerprint, String skCreateTime,
+                        Instant expiresAt, Instant retiredAt, Instant now) {
+        jdbc.update("insert into eh_dau_key (id, dau_id, kind, key_enc, fingerprint, sk_create_time, expires_at, "
+                        + "retired_at, created_by, created_at, updated_at, version) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)",
+                Ids.next(), dauId, kind, sealed, fingerprint, skCreateTime, Db.toDb(expiresAt), Db.toDb(retiredAt),
+                "system", Db.toDb(now), Db.toDb(now));
+    }
+
+    private Long dauId(String mn) {
+        List<Long> ids = jdbc.queryForList("select id from eh_dau where mn = ?", Long.class, mn);
+        return ids.isEmpty() ? null : ids.get(0);
+    }
+}

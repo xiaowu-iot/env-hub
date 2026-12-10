@@ -19,14 +19,19 @@ eh:
   hj212:
     # 数采仪接入端口
     port: 9212
-    # 数据段长度上限（字节）。按原文超过 1024 应分包；宽进上限另配
-    max-frame: 1024
+    # 接收上限固定：数据段最长 9999 字节（长度字段 4 位），超过标准 1024 字节的照收并记异常；
+    # CRC 错的帧丢弃、计数，在报文监视里能看到
     # 未登记数采仪：AUTO_CREATE 自动建档 / PENDING 进待审核列表 / REJECT 拒绝。后台系统设置里改过的以页面为准
     unknown-device: PENDING
-    # 收到 CRC 错的请求命令时是否回 QnRtn=9
-    crc-error-reply: false
+    # 每台数采仪在内存里保留最近多少帧收发的报文（报文监视），0 表示不保留
+    recent-frames: 200
+    # 临时抓包抓到的报文保留多久（从抓包结束算起）
+    raw-capture-retention: 24h
+    # 命令收到 9011 之后多久没有回包或执行结果算超时（下发时没指定超时用它）
+    command-timeout: 30s
     key:
-      # 加密保存数采仪密钥用的主密钥文件，不存在时首次启动生成；备份数据时一起备份。不填时在 {data-dir}/keys/master.key
+      # 加密保存数采仪密钥、访问密码的主密钥文件，不存在时首次启动生成（只有当前用户可读写）；和数据库分开备份。
+      # 不填时在 {data-dir}/keys/master.key；接入、平台分开部署时各节点要用同一个文件
       # master-key-file: data/keys/master.key
       # 2025 版密钥有效期（天）和到期提醒提前量（天）
       valid-days: 90
@@ -35,7 +40,7 @@ eh:
       previous-key-grace-hours: 24
       # 现场机请求换钥（1014）时自动生成新密钥下发
       auto-rotate: true
-    # 台账页面做好之前，在这里预先登记数采仪（也可以调接口 POST /api/v1/access/devices，只在内存里）
+    # 一般在台账页面登记数采仪；批量部署时也可以在这里预先登记（启动时库里没有的才登记，有的以台账为准）
     # devices:
     #   - mn: "888888800000000000000001"
     #     password: "123456"

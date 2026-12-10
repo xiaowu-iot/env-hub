@@ -78,12 +78,15 @@ java -jar env-hub-server/target/env-hub.jar
    # 登录拿令牌（密码在 data/initial-admin-password.txt）
    TOKEN=$(curl -s -H 'Content-Type: application/json' -d '{"username":"admin","password":"初始密码"}' \
      http://localhost:8087/api/v1/auth/login | sed 's/.*"accessToken":"\([^"]*\)".*/\1/')
-   # 待激活列表，记下 hardwareSn
-   curl -s -H "Authorization: Bearer $TOKEN" http://localhost:8087/api/v1/access/activations
-   # 赋码并登记初始密钥
+   # 先建一个站点，记下返回的站点 ID
    curl -s -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
-     -d '{"mn":"010000A8900016F000169DC0","key":"1234567890abcdef"}' \
-     http://localhost:8087/api/v1/access/activations/硬件序号/approve
+     -d '{"orgId":1,"name":"2 号烟囱","siteType":"WASTEGAS"}' http://localhost:8087/api/v1/sites
+   # 待激活列表，记下记录 id
+   curl -s -H "Authorization: Bearer $TOKEN" http://localhost:8087/api/v1/activations
+   # 赋码并登记初始密钥；返回命令记录 ID，用 GET /api/v1/commands/{commandId} 看结果
+   curl -s -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+     -d '{"siteId":"站点ID","mn":"010000A8900016F000169DC0","initialKey":"1234567890abcdef"}' \
+     http://localhost:8087/api/v1/activations/记录ID/approve
    ```
 
 4. 看在线连接、下发命令（以 1011 提取现场机时间为例）：

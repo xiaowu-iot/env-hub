@@ -10,6 +10,10 @@ import java.util.List;
 
 /**
  * HJ 212 接入配置 {@code eh.hj212.*}。默认值即推荐值，部署时一般只改端口。
+ * <p>
+ * 接收上限固定：数据段最长 9999 字节（长度字段只有 4 位），超过标准 1024 字节的照收并记异常。
+ * CRC 错的帧丢弃、计数，在报文监视里能看到（crcOk=false）；不回 9011——现场机发给平台的命令里没有请求类命令
+ * （1001、1013、1014 是通知，回 9013），QnRtn=9 无处可回。
  */
 @Data
 @ConfigurationProperties(prefix = "eh.hj212")
@@ -24,28 +28,26 @@ public class AccessProperties {
     /** 只监听某个地址，空表示所有网卡。 */
     private String bindAddress;
 
-    /** 数据段长度上限（字节）。按原文超过 1024 应分包；现场设备不规范时可适当放宽。 */
-    private int maxFrame = 1024;
-
     /** 未登记数采仪的处理：AUTO_CREATE 自动建档 / PENDING 进待审核列表 / REJECT 拒绝。系统设置里改过的以设置为准。 */
     private UnknownDevicePolicy unknownDevice = UnknownDevicePolicy.PENDING;
-
-    /** 收到 CRC 错误的请求命令时，是否回 QnRtn=9。 */
-    private boolean crcErrorReply = false;
 
     /** 连接多久没有收到任何报文判定断线。 */
     private Duration idleTimeout = Duration.ofMinutes(10);
 
-    /** 每台数采仪在内存里保留最近多少帧原始报文。 */
+    /** 每台数采仪在内存里保留最近多少帧收发的报文（报文监视），0 表示不保留。 */
     private int recentFrames = 200;
 
-    /** 命令收到 9011 之后多久没有回包或执行结果算超时（每收到一包重新计时）。 */
+    /** 临时抓包抓到的报文保留多久（从抓包结束算起）。 */
+    private Duration rawCaptureRetention = Duration.ofHours(24);
+
+    /** 命令收到 9011 之后多久没有回包或执行结果算超时（每收到一包重新计时），下发时没指定超时用它。 */
     private Duration commandTimeout = Duration.ofSeconds(30);
 
     private Key key = new Key();
 
     /**
-     * 预先登记的数采仪。台账页面做好之前，在配置里登记，或者调用接入接口登记（只在内存里，重启后以配置为准）。
+     * 预先登记的数采仪：启动时库里没有这个 MN 的就登记进去（有的不动，以台账为准）；没有数据库时只在内存里。
+     * 一般在台账页面登记，这里给批量部署、测试用。
      */
     private List<Device> devices = new ArrayList<>();
 

@@ -22,7 +22,7 @@ public interface KeyVault {
 
     void remove(String mn);
 
-    /** 密钥的可公开信息：指纹（前后各几位，中间打码）、创建时间、到期时间。 */
+    /** 当前密钥的可公开信息：指纹（SHA-256 前 8 位）、创建时间、到期时间。 */
     Optional<KeyInfo> info(String mn);
 
     /**

@@ -1,8 +1,8 @@
 package io.github.xiaowuiot.env.access.registry;
 
 import io.github.xiaowuiot.env.access.AccessProperties.EncryptMode;
+import io.github.xiaowuiot.env.core.command.CommandGateway;
 import io.github.xiaowuiot.env.core.common.Ids;
-import io.github.xiaowuiot.env.core.device.DeviceDirectory;
 import io.github.xiaowuiot.env.core.device.DeviceRef;
 
 import java.time.Clock;
@@ -15,12 +15,12 @@ import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * 数采仪登记的内存实现（core {@link DeviceDirectory} 的实现）：配置里预先登记的、接口登记的、自动建档的、
- * 联网激活的都放在这里；未登记设备记进待审核列表。台账表做好后由平台模块提供数据库实现，这个类退成缓存。
+ * 数采仪登记的内存实现：配置里预先登记的、自动建档的、联网激活的都放在这里，重启后以配置为准。
+ * 测试和没有数据库的场景用；正常部署用 {@link JdbcDeviceStore}。
  */
-public class DeviceRegistry implements DeviceDirectory {
+public class DeviceRegistry implements DeviceStore {
 
-    /** 台账还没有组织字段：都挂在默认组织下，数据权限按默认组织算。 */
+    /** 内存登记没有组织：都挂在默认组织下，数据权限按默认组织算。 */
     static final long DEFAULT_ORG = 1L;
 
     private final Map<String, DeviceProfile> devices = new ConcurrentHashMap<>();
@@ -33,24 +33,34 @@ public class DeviceRegistry implements DeviceDirectory {
 
     /** 登记或覆盖一台数采仪，返回档案。 */
     public DeviceProfile register(String mn, String password, EncryptMode encrypt, String siteName, boolean auto) {
-        DeviceProfile old = devices.get(mn);
-        DeviceProfile p = new DeviceProfile(old != null ? old.dauId() : Ids.next(), mn, password,
-                encrypt == null ? EncryptMode.NONE : encrypt, siteName, DEFAULT_ORG,
-                old != null ? old.detectedVersion() : null, auto, old != null ? old.createdAt() : clock.instant());
-        devices.put(mn, p);
-        pending.remove(mn);
+        return register(Registration.of(mn, password, encrypt, siteName, auto));
+    }
+
+    @Override
+    public DeviceProfile register(Registration r) {
+        DeviceProfile old = devices.get(r.mn());
+        DeviceProfile p = new DeviceProfile(old != null ? old.dauId() : Ids.next(), r.mn(), r.password(),
+                r.encrypt() == null ? EncryptMode.NONE : r.encrypt(),
+                r.siteId() != null ? r.siteId() : old != null ? old.siteId() : null,
+                r.siteName() != null ? r.siteName() : old != null ? old.siteName() : null, DEFAULT_ORG,
+                old != null ? old.detectedVersion() : null, r.auto(), r.status(),
+                old != null ? old.hardwareSn() : null, old != null ? old.createdAt() : clock.instant());
+        devices.put(r.mn(), p);
+        pending.remove(r.mn());
         return p;
     }
 
-    /** 把档案恢复成之前的样子（赋码失败回滚用）。 */
+    @Override
     public void restore(DeviceProfile profile) {
         devices.put(profile.mn(), profile);
     }
 
+    @Override
     public boolean remove(String mn) {
         return devices.remove(mn) != null;
     }
 
+    @Override
     public Optional<DeviceProfile> find(String mn) {
         return Optional.ofNullable(devices.get(mn));
     }
@@ -59,32 +69,28 @@ public class DeviceRegistry implements DeviceDirectory {
         return devices.values().stream().sorted(Comparator.comparing(DeviceProfile::mn)).toList();
     }
 
-    public EncryptMode encryptMode(String mn) {
-        DeviceProfile p = devices.get(mn);
-        return p == null ? EncryptMode.OPTIONAL : p.encrypt();
+    @Override
+    public int count() {
+        return devices.size();
     }
 
-    /** 记下识别到的协议版本。 */
+    @Override
     public void detected(String mn, String version) {
         devices.computeIfPresent(mn, (k, p) -> version.equals(p.detectedVersion()) ? p : p.withDetectedVersion(version));
     }
 
-    /**
-     * 待审核列表最多记多少个 MN。未登记的报文不校验密码，换着 MN 一直发的话列表会无限增长
-     */
-    public static final int MAX_PENDING = 10_000;
-
-    /** 这个 MN 能不能记进待审核列表：已经在列表里，或者列表还没满。 */
+    @Override
     public boolean acceptsUnknown(String mn) {
         return pending.containsKey(mn) || pending.size() < MAX_PENDING;
     }
 
-    /**
-     * 未登记的数采仪又发来一条报文：记进列表（列表满了、又是新 MN 时不记，返回 false）。
-     *
-     * @return true 表示第一次见到（调用方发事件）
-     */
+    /** 同 {@link #seenUnknown(String, String, String, String)}，不记最近一帧。 */
     public boolean seenUnknown(String mn, String remoteAddress, String policy) {
+        return seenUnknown(mn, remoteAddress, policy, null);
+    }
+
+    @Override
+    public boolean seenUnknown(String mn, String remoteAddress, String policy, String lastFrame) {
         if (!acceptsUnknown(mn)) {
             return false;
         }
@@ -101,8 +107,16 @@ public class DeviceRegistry implements DeviceDirectory {
         return first[0];
     }
 
+    @Override
     public List<PendingDevice> pending() {
         return pending.values().stream().sorted(Comparator.comparing(PendingDevice::firstSeen)).toList();
+    }
+
+    @Override
+    public void activated(String mn, CommandGateway.ActivationCandidate c) {
+        devices.computeIfPresent(mn, (k, p) -> new DeviceProfile(p.dauId(), p.mn(), p.password(), p.encrypt(),
+                p.siteId(), p.siteName(), p.orgId(), p.detectedVersion(), p.autoCreated(), DauStatus.ACTIVE,
+                c.hardwareSn(), p.createdAt()));
     }
 
     @Override
@@ -117,6 +131,6 @@ public class DeviceRegistry implements DeviceDirectory {
     }
 
     private static DeviceRef ref(DeviceProfile p) {
-        return new DeviceRef(p.mn(), p.dauId(), null, p.siteName(), p.orgId());
+        return new DeviceRef(p.mn(), p.dauId(), p.siteId(), p.siteName(), p.orgId());
     }
 }
