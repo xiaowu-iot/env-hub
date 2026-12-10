@@ -122,11 +122,13 @@ public class PendingService {
     public DauService.CommandRef approve(long id, ApproveForm form) {
         PendingDevice p = load(id, PendingDevice.ACTIVATION);
         support.site(form.siteId());
+        String mn = form.mn() == null || form.mn().isBlank() ? generateMn(p) : form.mn().trim().toUpperCase(Locale.ROOT);
+        // 重新激活会覆盖已登记的数采仪（站点、密码、加密要求）：已登记的 MN 也要在当前用户的数据范围内
+        daus.findByMn(mn).ifPresent(support::checkDau);
         CommandGateway g = gateway.getIfAvailable();
         if (g == null) {
             throw new BizException(CommonError.UNAVAILABLE);
         }
-        String mn = form.mn() == null || form.mn().isBlank() ? generateMn(p) : form.mn().trim().toUpperCase(Locale.ROOT);
         String encrypt = LedgerSupport.encryptMode(form.encryptMode(), null);
         CommandGateway.Submitted s = g.activate(new CommandGateway.ActivationOrder(p.getHwSn(), null, mn,
                 LedgerSupport.trim(form.password()), encrypt, LedgerSupport.trim(form.initialKey()), form.siteId(),

@@ -286,4 +286,43 @@ class LedgerIntegrationTest extends IntegrationTestSupport {
         // 未登记设备没有组织：受限用户看不到
         assertThat(call(HttpMethod.GET, "/api/v1/pending-devices", userA, null, 200).get("data")).isEmpty();
     }
+
+    /**
+     * 联网激活的重新激活不能覆盖别的组织的数采仪；数采仪删掉之后，它的命令记录也只有不受限的用户能看
+     */
+    @Test
+    void reactivateAndCommandRecordsRespectScope() throws Exception {
+        long orgA = createdId(call(HttpMethod.POST, "/api/v1/orgs", admin, Map.of("name", "丙" + s, "parentId", 1),
+                200));
+        long orgB = createdId(call(HttpMethod.POST, "/api/v1/orgs", admin, Map.of("name", "丁" + s, "parentId", 1),
+                200));
+        long role = createdId(call(HttpMethod.POST, "/api/v1/roles", admin, Map.of("code", "activate" + s,
+                "name", "激活" + s, "permissions", List.of("site:view", "dau:view", "dau:activate", "command:view")),
+                200));
+        call(HttpMethod.POST, "/api/v1/users", admin, Map.of("username", "c" + s, "displayName", "c",
+                "password", "Passw0rd1", "orgId", orgA, "roleIds", List.of(role)), 200);
+        String userA = login("c" + s, "Passw0rd1");
+        long siteA = site(admin, orgA, "丙站" + s);
+        long siteB = site(admin, orgB, "丁站" + s);
+        String hexMn = ("AB" + Long.toHexString(System.nanoTime()) + "000000000000000000000000").substring(0, 24)
+                .toUpperCase();
+        createdId(call(HttpMethod.POST, "/api/v1/daus", admin, Map.of("siteId", siteB, "mn", hexMn), 200));
+
+        long pendingId = Ids.next();
+        LocalDateTime now = LocalDateTime.now();
+        jdbc.update("insert into eh_pending_device (id, kind, hw_sn, first_seen, last_seen, frame_count, status, "
+                + "created_at, updated_at, version) values (?, 'ACTIVATION', ?, ?, ?, 1, 'NEW', ?, ?, 0)",
+                pendingId, "HW" + s, now, now, now, now);
+        // 用别的组织已登记的 MN 重新激活：403（不到下发那一步）
+        call(HttpMethod.POST, "/api/v1/activations/" + pendingId + "/approve", userA, Map.of("siteId", siteA,
+                "mn", hexMn, "reactivate", true), 403);
+
+        // 命令记录：数采仪删除后受限用户按 ID 也读不到
+        long deletedDau = Ids.next();
+        long record = Ids.next();
+        jdbc.update("insert into eh_command_record (id, dau_id, mn, cn, status, attempts, data_count, source, sent_at) "
+                + "values (?, ?, ?, '1011', 'SUCCESS', 1, 0, 'WEB', ?)", record, deletedDau, hexMn, now);
+        call(HttpMethod.GET, "/api/v1/commands/" + record, userA, null, 403);
+        call(HttpMethod.GET, "/api/v1/commands/" + record, admin, null, 200);
+    }
 }

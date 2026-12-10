@@ -85,8 +85,10 @@ public class CommandService {
     public CommandView get(long id) {
         CommandRecord r = records.findById(id)
                 .orElseThrow(() -> BizException.notFound(Messages.get("platform.entity.command")));
-        if (r.getDauId() != null) {
-            daus.findById(r.getDauId()).ifPresent(support::checkDau);
+        // 数采仪已删除（查不到）的和没有数采仪的一样：只有不受限的用户能看
+        Dau d = r.getDauId() == null ? null : daus.findById(r.getDauId()).orElse(null);
+        if (d != null) {
+            support.checkDau(d);
         } else if (!support.scope().unrestricted()) {
             throw new BizException(CommonError.FORBIDDEN, Messages.get("platform.scope.noDevice"));
         }
