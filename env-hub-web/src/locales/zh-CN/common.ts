@@ -63,6 +63,8 @@ export default {
     loading: '加载中…',
     required: '请填写{field}',
     pleaseConfirm: '请确认',
+    superAdminOnly: '只有超级管理员能改',
+    globalReadOnly: '这些是全平台共用的配置，只有超级管理员能改，这里只能查看。',
   },
   error: {
     requestFailed: '请求失败',

@@ -139,6 +139,8 @@ export interface AlarmRule {
   level: number
   enabled: boolean
   builtin: boolean
+  /** 规则属于哪个组织（建规则的人所在的组织） */
+  ownerOrgId?: Id | null
   remark?: string | null
   createdAt?: Instant
   updatedAt?: Instant

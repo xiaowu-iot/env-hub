@@ -32,6 +32,7 @@ import DauSelect from '@/components/ledger/DauSelect.vue'
 import ForwardTargetDialog from './forward/ForwardTargetDialog.vue'
 import ForwardBindingDialog from './forward/ForwardBindingDialog.vue'
 import ForwardReplayDialog from './forward/ForwardReplayDialog.vue'
+import GlobalOnlyNotice from '@/components/common/GlobalOnlyNotice.vue'
 
 /**
  * HJ 212 转发：上面是上级平台卡片（链路状态、积压、今日发送 / 失败、连通测试、补发、启停），
@@ -278,6 +279,7 @@ onMounted(() => {
 
 <template>
   <div class="eh-page fw">
+    <GlobalOnlyNotice permission="forward:manage" />
     <div v-loading="targetsLoading && !targets.length" class="fw-cards">
       <div
         v-for="x in targets"
