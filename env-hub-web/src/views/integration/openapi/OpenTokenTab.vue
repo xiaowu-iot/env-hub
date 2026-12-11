@@ -13,7 +13,7 @@ import { formatRelative, formatTime } from '@/utils/format'
 import OrgTreeSelect from '@/components/common/OrgTreeSelect.vue'
 import TablePager from '@/components/common/TablePager.vue'
 
-/** 开放接口令牌：第三方系统用它调 /open/v1/...（站点、数采仪、监测数据、报警、命令），按组织限定可见站点 */
+/** 开放接口令牌页签：第三方系统用它调 /open/v1/...（站点、数采仪、监测数据、报警、命令），按组织限定可见站点 */
 const { t } = useI18n()
 const org = useOrgStore()
 void org.load()
@@ -76,8 +76,8 @@ function copy(text: string) {
 </script>
 
 <template>
-  <div class="eh-page">
-    <div class="eh-card eh-table-card">
+  <div>
+    <div>
       <div class="eh-toolbar">
         <div class="eh-toolbar__left">
           <el-input

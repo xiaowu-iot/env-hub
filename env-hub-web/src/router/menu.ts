@@ -106,12 +106,10 @@ export const menu: MenuEntry[] = [
         'forward:manage',
       ]),
       page('/push', 'push', () => import('@/views/integration/PushView.vue'), ['push:view', 'push:manage']),
-      page(
-        '/open-tokens',
-        'open-tokens',
-        () => import('@/views/integration/OpenTokenView.vue'),
+      page('/open-api', 'open-api', () => import('@/views/integration/OpenApiView.vue'), [
+        'openapi:view',
         'openapi:manage',
-      ),
+      ]),
     ],
   },
   {
@@ -158,6 +156,8 @@ export const hiddenRoutes: RouteRecordRaw[] = [
     component: () => import('@/views/monitor/SiteDetailView.vue'),
     meta: { title: 'menu.siteDetail', permission: 'monitor:view', hidden: true },
   },
+  // 开放接口页原来的地址（令牌页并进开放接口页之前），书签还能用
+  { path: '/open-tokens', redirect: '/open-api' },
 ]
 
 /** 展平成路由表 */

@@ -26,6 +26,8 @@ export default {
   frameTools: 'Frame tools',
   forward: 'HJ 212 forwarding',
   push: 'Data push',
+  openApi: 'Open API',
+  // Old route name, still used by tabs opened before
   openTokens: 'Open API',
   aiAssistant: 'AI assistant',
   aiPatrol: 'Ops patrol',
