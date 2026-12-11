@@ -36,9 +36,9 @@ const rules = computed<FormRules>(() => ({
 /**
  * 编辑时原来的地址、模式和绑定数（后端同样检查）：
  * - 改了主机或端口，绑定的上级密码、密钥要清除后重填；
- * - 原样透传的报文里带着设备自己的访问密码，改地址要明确确认新地址可信。
+ * - 原样透传（已有绑定）的报文里带着设备自己的访问密码，改地址要明确确认新地址可信。
  */
-const original = ref<{ host: string; port: number; bound: number; mode: ForwardTarget['mode'] } | null>(null)
+const original = ref<{ host: string; port: number; bound: number } | null>(null)
 const clearSecrets = ref(false)
 const confirmRaw = ref(false)
 const addressChanged = computed(
@@ -48,16 +48,14 @@ const addressChanged = computed(
       dialog.form.port !== original.value.port),
 )
 const moved = computed(() => addressChanged.value && (original.value?.bound ?? 0) > 0)
-const rawRedirect = computed(
-  () => addressChanged.value && (original.value?.mode === 'RAW' || dialog.form.mode === 'RAW'),
-)
+const rawRedirect = computed(() => moved.value && dialog.form.mode === 'RAW')
 
-/** 新建时换目标版本，心跳还是上一个版本的缺省值就跟着换（2017 为 0） */
+/** 新建时换模式或目标版本，心跳还是原来的缺省值就跟着换（重组成 2017 为 0） */
 watch(
-  () => dialog.form.targetVersion,
-  (version, previous) => {
-    if (!dialog.editing && dialog.form.heartbeatSec === defaultHeartbeat(previous))
-      dialog.form.heartbeatSec = defaultHeartbeat(version)
+  () => [dialog.form.mode, dialog.form.targetVersion] as const,
+  ([mode, version], [prevMode, prevVersion]) => {
+    if (!dialog.editing && dialog.form.heartbeatSec === defaultHeartbeat(prevMode, prevVersion))
+      dialog.form.heartbeatSec = defaultHeartbeat(mode, version)
   },
 )
 
@@ -65,9 +63,7 @@ function open(target?: ForwardTarget) {
   advanced.value = []
   clearSecrets.value = false
   confirmRaw.value = false
-  original.value = target
-    ? { host: target.host, port: target.port, bound: target.bindingCount ?? 0, mode: target.mode }
-    : null
+  original.value = target ? { host: target.host, port: target.port, bound: target.bindingCount ?? 0 } : null
   if (!target) dialog.open()
   else dialog.open(target.id, targetToForm(target))
 }
