@@ -52,6 +52,11 @@
             <groupId>com.github.ben-manes.caffeine</groupId>
             <artifactId>caffeine</artifactId>
         </dependency>
+        <!-- 报文解读、接入诊断用协议库逐段拆报文、算 CRC、解密 -->
+        <dependency>
+            <groupId>io.github.xiaowuiot</groupId>
+            <artifactId>protocol-hj212</artifactId>
+        </dependency>
         <dependency>
             <groupId>com.h2database</groupId>
             <artifactId>h2</artifactId>

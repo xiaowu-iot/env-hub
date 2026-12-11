@@ -10,8 +10,11 @@ import io.github.xiaowuiot.env.core.ops.LinkStatusProvider;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.context.annotation.Bean;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -23,9 +26,15 @@ import java.util.concurrent.CopyOnWriteArrayList;
 /**
  * AI 模块的测试入口：平台和 AI 的组件一起装配（真实入口在 env-hub-server）。接入层用假的：
  * 命令网关只记下发、会话表按测试放进去的 MN 判断在线、报文监视返回测试放进去的报文、链路状态由测试设置。
+ * 时钟默认跟真实时间走，测试需要时可以定住或拨动。
  */
 @SpringBootApplication
 public class AiTestApplication {
+
+    @Bean
+    MutableClock clock() {
+        return new MutableClock();
+    }
 
     @Bean
     FakeGateway fakeGateway() {
@@ -121,9 +130,43 @@ public class AiTestApplication {
 
         public final List<LinkStatus> links = new CopyOnWriteArrayList<>();
 
+        public void set(List<LinkStatus> next) {
+            links.clear();
+            links.addAll(next);
+        }
+
         @Override
         public List<LinkStatus> links() {
             return List.copyOf(links);
+        }
+    }
+
+    /** 测试里可以定住、拨动的时钟；没定住时跟真实时间走。 */
+    public static final class MutableClock extends Clock {
+        private volatile Instant now;
+
+        public void set(Instant next) {
+            now = next;
+        }
+
+        public void advance(Duration d) {
+            now = instant().plus(d);
+        }
+
+        @Override
+        public ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            return this;
+        }
+
+        @Override
+        public Instant instant() {
+            Instant n = now;
+            return n == null ? Instant.now() : n;
         }
     }
 }

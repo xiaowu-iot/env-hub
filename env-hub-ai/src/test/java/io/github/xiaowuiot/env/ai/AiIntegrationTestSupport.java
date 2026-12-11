@@ -57,6 +57,8 @@ public abstract class AiIntegrationTestSupport {
     protected AiTestApplication.FakeFrames frames;
     @Autowired
     protected AiTestApplication.FakeLinks links;
+    @Autowired
+    protected AiTestApplication.MutableClock clock;
 
     private static FakeModelServer start() {
         try {
@@ -70,6 +72,8 @@ public abstract class AiIntegrationTestSupport {
     void resetFakes() throws Exception {
         MODEL.reset();
         gateway.sent.clear();
+        // 时钟回到跟真实时间走，需要定住的测试自己再设
+        clock.set(null);
         if (!modelConfigured) {
             synchronized (AiIntegrationTestSupport.class) {
                 if (!modelConfigured) {

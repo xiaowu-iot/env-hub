@@ -135,6 +135,16 @@ eh:
   ai:
     # AI 与 Agent 默认关闭；模型地址和 key 在后台配置，加密存库
     enabled: false
+    # 运维值守（规则巡检，不受上面的 AI 开关影响；配了模型时附讲解）
+    # patrol:
+    #   enabled: true
+    #   cron: "0 30 8 * * *"            # 每天几点巡检（按 eh.zone）
+    #   offline-minutes: 30             # 离线超过多久算离线设备
+    #   online-rate-min: 90             # 组织在线率低于多少（%）算问题
+    #   missing-hours: 3                # 最近 24 小时缺几个小时的数据算缺数
+    #   backlog: 1000                   # 转发积压多少条算问题
+    #   max-per-kind: 100               # 同一类发现最多列多少条
+    #   retention-days: 90              # 巡检报告保留天数
 
 server:
   port: 8087
