@@ -10,10 +10,11 @@ import { useTable } from '@/composables/useTable'
 import type { Id } from '@/types/common'
 import type {
   PushDataTypeInfo,
-  PushMinuteStat,
+  PushFailure,
   PushOutboxQuery,
   PushOutboxRow,
   PushOutboxStatus,
+  PushStats,
   PushTargetView,
 } from '@/types/push'
 import { rangeShortcuts } from '@/utils/dates'
@@ -25,8 +26,8 @@ import JsonBlock from '@/components/common/JsonBlock.vue'
 import TablePager from '@/components/common/TablePager.vue'
 
 /**
- * 投递日志：按分钟的成功 / 失败 / 死信和平均耗时，投递记录（按目标、状态、数据类型、时间段筛选），
- * 单条重投、按时间段把失败和死信重新排队。页签在前台时 30 秒刷新。
+ * 投递日志：按分钟的成功 / 失败 / 死信和平均耗时、最近失败明细；投递不出去落库的消息（待重发、死信，
+ * 按目标、状态、落库时间筛选），单条立即重试，按进死信的时间段重新投递。页签在前台时 30 秒刷新。
  */
 const props = defineProps<{ targets: PushTargetView[]; active: boolean }>()
 const targetId = defineModel<Id | ''>('targetId', { default: '' })
@@ -34,7 +35,8 @@ const { t } = useI18n()
 const { can } = usePermission()
 
 const hours = ref(1)
-const stats = shallowRef<PushMinuteStat[]>([])
+const stats = shallowRef<PushStats | null>(null)
+const failures = shallowRef<PushFailure[]>([])
 const statsLoading = ref(false)
 const dataTypes = shallowRef<PushDataTypeInfo[]>([])
 const range = ref<[Date, Date] | null>(null)
@@ -50,23 +52,27 @@ const outbox = useTable(
       from: range.value?.[0].toISOString(),
       to: range.value?.[1].toISOString(),
     }),
-  { eventType: '' } as PushOutboxQuery,
+  {} as PushOutboxQuery,
   { immediate: false },
 )
 
 async function loadStats() {
   const id = targetId.value
   if (!id) {
-    stats.value = []
+    stats.value = null
+    failures.value = []
     return
   }
   statsLoading.value = true
   try {
     const from = dayjs().subtract(hours.value, 'hour').toISOString()
-    const s = await pushApi.stats(id, from, new Date().toISOString())
-    if (id === targetId.value) stats.value = s ?? []
-  } catch {
-    stats.value = []
+    const [s, f] = await Promise.all([
+      pushApi.stats(id, from, new Date().toISOString()).catch(() => null),
+      pushApi.failures(id).catch(() => []),
+    ])
+    if (id !== targetId.value) return
+    stats.value = s
+    failures.value = f ?? []
   } finally {
     statsLoading.value = false
   }
@@ -82,6 +88,7 @@ function switchStatus(s: PushOutboxStatus | '') {
   void outbox.search()
 }
 
+const minutes = computed(() => stats.value?.minutes ?? [])
 const option = computed<ChartOption>(() => ({
   animation: false,
   tooltip: { trigger: 'axis' },
@@ -105,21 +112,21 @@ const option = computed<ChartOption>(() => ({
       name: t('push.delivery.success'),
       type: 'bar',
       stack: 'n',
-      data: stats.value.map((s) => [s.minute, s.success]),
+      data: minutes.value.map((s) => [s.minute, s.success]),
       itemStyle: { color: '#16a34a' },
     },
     {
       name: t('push.delivery.failure'),
       type: 'bar',
       stack: 'n',
-      data: stats.value.map((s) => [s.minute, s.failure]),
+      data: minutes.value.map((s) => [s.minute, s.failure]),
       itemStyle: { color: '#f59e0b' },
     },
     {
       name: t('push.delivery.dead'),
       type: 'bar',
       stack: 'n',
-      data: stats.value.map((s) => [s.minute, s.dead]),
+      data: minutes.value.map((s) => [s.minute, s.dead]),
       itemStyle: { color: '#dc2626' },
     },
     {
@@ -127,22 +134,18 @@ const option = computed<ChartOption>(() => ({
       type: 'line',
       yAxisIndex: 1,
       showSymbol: false,
-      data: stats.value.map((s) => [s.minute, Math.round(s.avgLatencyMs)]),
+      data: minutes.value.map((s) => [s.minute, Math.round(s.avgLatencyMs)]),
     },
   ],
 }))
 
-const totals = computed(() =>
-  stats.value.reduce(
-    (acc, s) => ({
-      success: acc.success + s.success,
-      failure: acc.failure + s.failure,
-      dead: acc.dead + s.dead,
-      backlog: Math.max(acc.backlog, s.maxBacklog ?? 0),
-    }),
-    { success: 0, failure: 0, dead: 0, backlog: 0 },
-  ),
-)
+const totals = computed(() => ({
+  success: formatNumber(stats.value?.success ?? 0, 0),
+  failure: formatNumber(stats.value?.failure ?? 0, 0),
+  dead: formatNumber(stats.value?.dead ?? 0, 0),
+  spilled: formatNumber(stats.value?.spilled ?? 0, 0),
+  latency: formatNumber(stats.value?.avgLatencyMs ?? 0, 0),
+}))
 
 async function retry(row: PushOutboxRow) {
   try {
@@ -154,7 +157,7 @@ async function retry(row: PushOutboxRow) {
   }
 }
 
-async function retryRange() {
+async function redeliverRange() {
   if (!range.value) {
     ElMessage.warning(t('push.delivery.pickRange'))
     return
@@ -167,7 +170,7 @@ async function retryRange() {
     return
   }
   try {
-    const r = await pushApi.retryRange(
+    const r = await pushApi.redeliverRange(
       targetId.value || undefined,
       range.value[0].toISOString(),
       range.value[1].toISOString(),
@@ -181,7 +184,6 @@ async function retryRange() {
 
 const eventLabel = (code: string) => dataTypes.value.find((e) => e.code === code)?.label ?? code
 const targetName = (id: Id) => props.targets.find((x) => x.id === id)?.name ?? id
-const canRetry = (row: PushOutboxRow) => row.status === 'FAILED' || row.status === 'DEAD'
 
 watch(targetId, reload)
 watch(
@@ -220,20 +222,23 @@ onMounted(async () => {
         <el-icon><Refresh /></el-icon>
         {{ t('common.action.refresh') }}
       </el-button>
-      <span v-if="targetId" class="muted">
-        {{
-          t('push.delivery.totals', {
-            success: formatNumber(totals.success, 0),
-            failure: formatNumber(totals.failure, 0),
-            dead: formatNumber(totals.dead, 0),
-            backlog: formatNumber(totals.backlog, 0),
-          })
-        }}
-      </span>
+      <span v-if="targetId && stats" class="muted">{{ t('push.delivery.totals', totals) }}</span>
     </div>
-    <div class="pd-chart">
-      <EChart v-if="targetId" :option="option" :loading="statsLoading" />
-      <el-empty v-else :description="t('push.delivery.pickTarget')" :image-size="60" />
+    <div class="pd-top">
+      <div class="pd-chart">
+        <EChart v-if="targetId" :option="option" :loading="statsLoading" />
+        <el-empty v-else :description="t('push.delivery.pickTarget')" :image-size="60" />
+      </div>
+      <div class="pd-failures">
+        <div class="pd-failures__title">{{ t('push.delivery.recentFailures') }}</div>
+        <el-scrollbar>
+          <el-empty v-if="!failures.length" :description="t('push.delivery.noFailures')" :image-size="48" />
+          <div v-for="(f, i) in failures" :key="i" class="pd-failure">
+            <div class="muted">{{ formatTime(f.time, 'MM-DD HH:mm:ss') }} · {{ f.subject }}</div>
+            <div class="text-danger">{{ f.message }}</div>
+          </div>
+        </el-scrollbar>
+      </div>
     </div>
 
     <div class="eh-toolbar pd-bar">
@@ -249,16 +254,6 @@ onMounted(async () => {
             {{ pushStatusOf(s).label }}
           </el-radio-button>
         </el-radio-group>
-        <el-select
-          v-model="outbox.query.eventType"
-          :placeholder="t('push.sub.dataTypes')"
-          clearable
-          size="small"
-          style="width: 150px"
-          @change="outbox.search()"
-        >
-          <el-option v-for="e in dataTypes" :key="e.code" :label="e.label" :value="e.code" />
-        </el-select>
         <el-date-picker
           v-model="range"
           type="datetimerange"
@@ -271,21 +266,21 @@ onMounted(async () => {
           @change="outbox.search()"
         />
       </div>
-      <el-button v-if="can('push:manage')" size="small" @click="retryRange">
-        {{ t('push.delivery.retryRange') }}
+      <el-button v-if="can('push:manage')" size="small" @click="redeliverRange">
+        {{ t('push.delivery.redeliverRange') }}
       </el-button>
     </div>
+    <div class="muted pd-note">{{ t('push.delivery.recordsNote') }}</div>
     <el-table v-loading="outbox.loading && !outbox.rows.length" :data="outbox.rows" row-key="id" size="small">
       <el-table-column :label="t('push.sub.target')" min-width="130" show-overflow-tooltip>
         <template #default="{ row }">{{ targetName(row.targetId) }}</template>
       </el-table-column>
-      <el-table-column :label="t('push.delivery.event')" width="120" show-overflow-tooltip>
+      <el-table-column :label="t('push.delivery.event')" width="130" show-overflow-tooltip>
         <template #default="{ row }">{{ eventLabel(row.eventType) }}</template>
       </el-table-column>
-      <el-table-column :label="t('push.delivery.device')" min-width="170" show-overflow-tooltip>
+      <el-table-column label="MN" min-width="200">
         <template #default="{ row }">
-          <div>{{ row.siteName ?? '—' }}</div>
-          <div class="muted mono pd-sub">{{ row.mn ?? '' }}</div>
+          <span class="mono pd-sub">{{ row.mn ?? '—' }}</span>
         </template>
       </el-table-column>
       <el-table-column :label="t('push.delivery.occurredAt')" width="150">
@@ -304,8 +299,8 @@ onMounted(async () => {
       <el-table-column :label="t('push.delivery.lastError')" min-width="220" show-overflow-tooltip>
         <template #default="{ row }">
           <span v-if="row.lastError" class="text-danger">{{ row.lastError }}</span>
-          <span v-else-if="row.nextAt && row.status !== 'SENT'" class="muted">
-            {{ t('push.delivery.nextAt', { time: formatTime(row.nextAt, 'HH:mm:ss') }) }}
+          <span v-if="row.status === 'PENDING' && row.nextAttemptAt" class="muted">
+            {{ t('push.delivery.nextAt', { time: formatTime(row.nextAttemptAt, 'HH:mm:ss') }) }}
           </span>
         </template>
       </el-table-column>
@@ -319,12 +314,7 @@ onMounted(async () => {
           <el-button link type="primary" @click="payload = row as PushOutboxRow">
             {{ t('push.delivery.payload') }}
           </el-button>
-          <el-button
-            v-if="can('push:manage') && canRetry(row as PushOutboxRow)"
-            link
-            type="primary"
-            @click="retry(row as PushOutboxRow)"
-          >
+          <el-button v-if="can('push:manage')" link type="primary" @click="retry(row as PushOutboxRow)">
             {{ t('push.delivery.retry') }}
           </el-button>
         </template>
@@ -346,7 +336,7 @@ onMounted(async () => {
   </div>
 </template>
 
-<style scoped>
+<style scoped lang="scss">
 .pd-query {
   display: flex;
   flex-wrap: wrap;
@@ -355,14 +345,48 @@ onMounted(async () => {
   margin-bottom: 10px;
 }
 
-.pd-chart {
+.pd-top {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: 12px;
   height: 260px;
   margin-bottom: 14px;
+}
+
+.pd-chart {
+  min-height: 0;
+}
+
+.pd-failures {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 8px 10px;
+  background: var(--el-fill-color-lighter);
+  border-radius: 6px;
+
+  &__title {
+    margin-bottom: 6px;
+    font-size: 13px;
+    font-weight: 600;
+  }
+}
+
+.pd-failure {
+  padding: 6px 0;
+  font-size: 12.5px;
+  word-break: break-all;
+  border-bottom: 1px dashed var(--eh-border);
 }
 
 .pd-bar {
   flex-wrap: wrap;
   gap: 8px;
+}
+
+.pd-note {
+  margin: -4px 0 8px;
+  font-size: 12px;
 }
 
 .pd-sub {

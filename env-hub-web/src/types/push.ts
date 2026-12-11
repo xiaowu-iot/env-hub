@@ -139,6 +139,9 @@ export interface PushTemplate {
   format?: PushFormat | null
 }
 
+/** 统计数据的周期（订阅 data.stat 时可以只要其中几种） */
+export type StatPeriodCode = 'MINUTE' | 'HOUR' | 'DAY'
+
 export interface SubscriptionView {
   id: Id
   name: string
@@ -147,7 +150,9 @@ export interface SubscriptionView {
   eventTypes: string[]
   scope: SiteScope
   /** 只推这些因子（数据类消息），空表示全部 */
-  factorCodes?: string[] | null
+  factorCodes: string[] | null
+  /** 统计数据只推这些周期，空表示全部 */
+  periods: StatPeriodCode[] | null
   filters: FilterCondition[]
   template: PushTemplate | null
   enabled: boolean
@@ -162,6 +167,7 @@ export interface SubscriptionForm {
   eventTypes: string[]
   scope: SiteScope
   factorCodes: string[]
+  periods: StatPeriodCode[]
   filters: FilterCondition[]
   template: PushTemplate | null
   enabled: boolean
@@ -172,6 +178,20 @@ export interface PreviewResult {
   matched: boolean
   standard: Record<string, unknown>
   rendered: Record<string, unknown>
+}
+
+/** 按时段补推：从库里重放实时 / 统计数据给一个订阅；dataTypes 只能是 data.rtd / data.stat，空为订阅里有的都补 */
+export interface ReplayRequest {
+  subscriptionId: Id
+  dataTypes?: string[]
+  begin: string
+  end: string
+}
+
+/** truncated：超过单次上限，后面的没补 */
+export interface ReplayResult {
+  queued: number
+  truncated: boolean
 }
 
 // ======================= 投递 =======================
@@ -186,8 +206,28 @@ export interface PushMinuteStat {
   maxBacklog: number
 }
 
-/** PENDING 待投递（含退避重试中）、SENT 已送达、FAILED 失败待重试、DEAD 死信 */
-export type PushOutboxStatus = 'PENDING' | 'SENT' | 'FAILED' | 'DEAD'
+/** 一个目标（或全部目标）的合计和分钟明细 */
+export interface PushStats {
+  targetId: Id | null
+  from: Instant
+  to: Instant
+  success: number
+  failure: number
+  dead: number
+  spilled: number
+  avgLatencyMs: number
+  minutes: PushMinuteStat[]
+}
+
+/** 最近失败明细（内存里的，新的在前） */
+export interface PushFailure {
+  time: Instant
+  subject: string
+  message: string
+}
+
+/** 投递日志只有投递不出去落库的：PENDING 待重发、DEAD 死信 */
+export type PushOutboxStatus = 'PENDING' | 'DEAD'
 
 export interface PushOutboxRow {
   id: Id
@@ -196,22 +236,19 @@ export interface PushOutboxRow {
   eventType: string
   mn: string | null
   siteId: Id | null
-  siteName?: string | null
   occurredAt: Instant
   status: PushOutboxStatus
   attempts: number
-  nextAt?: Instant | null
+  nextAttemptAt: Instant | null
   lastError: string | null
   payload: string
   createdAt: Instant
-  updatedAt?: Instant
+  updatedAt: Instant
 }
 
 export interface PushOutboxQuery {
   targetId?: Id | ''
   status?: PushOutboxStatus | ''
-  eventType?: string
-  mn?: string
   from?: string
   to?: string
 }

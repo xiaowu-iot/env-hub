@@ -23,12 +23,14 @@ import type {
   PushTemplate,
   SubscriptionForm,
   SubscriptionView,
+  StatPeriodCode,
   TimeFormat,
 } from '@/types/push'
 import { allScope, scopeText } from '@/utils/push'
 import JsonBlock from '@/components/common/JsonBlock.vue'
 import FactorMultiSelect from '@/components/ledger/FactorMultiSelect.vue'
 import SiteScopeEditor from './SiteScopeEditor.vue'
+import PushReplayDialog from './PushReplayDialog.vue'
 
 /**
  * 推送订阅：数据类型 × 站点范围 × 因子 × 过滤条件 → 推送目标，可选字段模板；
@@ -58,8 +60,21 @@ const TIME_FORMAT_VALUES: TimeFormat[] = [
 ]
 const NAMING_VALUES: Naming[] = ['CAMEL', 'SNAKE', 'PASCAL']
 const TIME_ZONES = ['Asia/Shanghai', 'Asia/Ho_Chi_Minh', 'Asia/Hong_Kong', 'Asia/Singapore', 'UTC']
+/** 统计数据的周期，订阅了 data.stat 才有意义 */
+const STAT_PERIODS: StatPeriodCode[] = ['MINUTE', 'HOUR', 'DAY']
+/** 能按时段补推的数据类型 */
+const REPLAYABLE = ['data.rtd', 'data.stat']
 /** 每条消息都有的字段（data 下面的按数据类型的样例补充） */
-const BASE_FIELDS = ['id', 'type', 'occurredAt', 'mn', 'siteId', 'siteName']
+const BASE_FIELDS = [
+  'id',
+  'type',
+  'occurredAt',
+  'device.mn',
+  'device.dauId',
+  'device.siteId',
+  'device.siteName',
+  'device.orgId',
+]
 
 const standardFormat = (): PushFormat => ({
   numberScale: null,
@@ -91,6 +106,7 @@ const dialog = useFormDialog<SubscriptionForm>({
   eventTypes: [],
   scope: allScope(),
   factorCodes: [],
+  periods: [],
   filters: [],
   template: null,
   enabled: true,
@@ -239,6 +255,7 @@ function edit(row: SubscriptionView) {
     eventTypes: [...row.eventTypes],
     scope: row.scope ?? allScope(),
     factorCodes: [...(row.factorCodes ?? [])],
+    periods: [...(row.periods ?? [])],
     filters: row.filters,
     template: row.template,
     enabled: row.enabled,
@@ -251,8 +268,8 @@ function toggleTemplate(on: boolean) {
   useTemplate.value = on
   if (on && !mappingRows.value.length) {
     mappingRows.value = [
-      { mode: 'field', source: 'mn', value: '', target: 'mn', scale: undefined },
-      { mode: 'field', source: 'siteName', value: '', target: 'site', scale: undefined },
+      { mode: 'field', source: 'device.mn', value: '', target: 'mn', scale: undefined },
+      { mode: 'field', source: 'device.siteName', value: '', target: 'site', scale: undefined },
       { mode: 'field', source: 'occurredAt', value: '', target: 'time', scale: undefined },
     ]
   }
@@ -321,6 +338,12 @@ onMounted(async () => {
   dataTypes.value = await pushApi.dataTypes().catch(() => [])
 })
 
+const statSelected = computed(() => dialog.form.eventTypes.includes('data.stat'))
+const periodText = (row: SubscriptionView) =>
+  row.periods?.length ? row.periods.map((p) => t(`monitor.period.${p}`)).join(t('push.sep')) : ''
+const canReplay = (row: SubscriptionView) => row.eventTypes.some((e) => REPLAYABLE.includes(e))
+const replayDialog = ref<InstanceType<typeof PushReplayDialog>>()
+
 defineExpose({ reload: () => list.load() })
 </script>
 
@@ -364,6 +387,9 @@ defineExpose({ reload: () => list.load() })
           <span class="mono ps-sub">
             {{ row.factorCodes?.length ? row.factorCodes.join(', ') : t('push.sub.all') }}
           </span>
+          <div v-if="periodText(row as SubscriptionView)" class="muted ps-sub">
+            {{ periodText(row as SubscriptionView) }}
+          </div>
         </template>
       </el-table-column>
       <el-table-column :label="t('push.sub.filter')" width="70" align="right">
@@ -382,8 +408,16 @@ defineExpose({ reload: () => list.load() })
           />
         </template>
       </el-table-column>
-      <el-table-column v-if="can('push:manage')" :label="t('common.label.actions')" width="120" fixed="right">
+      <el-table-column v-if="can('push:manage')" :label="t('common.label.actions')" width="170" fixed="right">
         <template #default="{ row }">
+          <el-button
+            v-if="canReplay(row as SubscriptionView)"
+            link
+            type="primary"
+            @click="replayDialog?.open(row as SubscriptionView)"
+          >
+            {{ t('push.replay.action') }}
+          </el-button>
           <el-button link type="primary" @click="edit(row as SubscriptionView)">
             {{ t('common.action.edit') }}
           </el-button>
@@ -396,6 +430,8 @@ defineExpose({ reload: () => list.load() })
         <span class="muted">{{ t('push.sub.empty') }}</span>
       </template>
     </el-table>
+
+    <PushReplayDialog ref="replayDialog" :data-types="dataTypes" />
 
     <el-dialog
       v-model="dialog.visible"
@@ -423,6 +459,14 @@ defineExpose({ reload: () => list.load() })
             <el-checkbox-group v-model="dialog.form.eventTypes" class="ps__events">
               <el-checkbox v-for="e in dataTypes" :key="e.code" :value="e.code">{{ e.label }}</el-checkbox>
             </el-checkbox-group>
+          </el-form-item>
+          <el-form-item v-if="statSelected" :label="t('push.sub.periods')">
+            <el-checkbox-group v-model="dialog.form.periods">
+              <el-checkbox v-for="p in STAT_PERIODS" :key="p" :value="p">
+                {{ t(`monitor.period.${p}`) }}
+              </el-checkbox>
+            </el-checkbox-group>
+            <div class="muted ps-hint">{{ t('push.sub.periodsHint') }}</div>
           </el-form-item>
           <el-form-item :label="t('push.sub.scope')">
             <SiteScopeEditor v-model="dialog.form.scope" />

@@ -10,12 +10,10 @@ export function breakerOf(s: BreakerState | null | undefined): { label: string; 
   return { label: t(`push.breaker.${s}`), type: BREAKER_TAG[s] ?? 'info' }
 }
 
-export const PUSH_OUTBOX_STATUSES: PushOutboxStatus[] = ['PENDING', 'FAILED', 'DEAD', 'SENT']
+export const PUSH_OUTBOX_STATUSES: PushOutboxStatus[] = ['PENDING', 'DEAD']
 
 const OUTBOX_TAG: Record<PushOutboxStatus, Tag> = {
   PENDING: 'warning',
-  SENT: 'success',
-  FAILED: 'danger',
   DEAD: 'danger',
 }
 
