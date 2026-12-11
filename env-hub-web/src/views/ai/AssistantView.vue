@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { onMounted, ref, shallowRef } from 'vue'
+import { onMounted, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRoute } from 'vue-router'
 import { aiApi } from '@/api/ai'
 import { confirmAction } from '@/composables/useConfirm'
 import { useAiStore } from '@/stores/ai'
@@ -9,10 +10,12 @@ import type { ConversationView } from '@/types/ai'
 import { formatRelative } from '@/utils/format'
 import AiChat from '@/components/ai/AiChat.vue'
 import AiStatusAlert from '@/components/ai/AiStatusAlert.vue'
+import ActionListTab from './ActionListTab.vue'
 
 /**
  * AI 助手：左边会话列表（新建、删除），右边对话。用自然语言查站点、数据、报警、设备状态；
  * 下发命令、确认 / 关闭报警会先出确认卡片。没开 AI 或没配模型时顶部给出引导。
+ * 「待确认动作」页签列出所有待人确认的写操作，MCP 客户端提出的也在这里处理；地址带 ?tab=actions 直接打开它。
  */
 const { t } = useI18n()
 const ai = useAiStore()
@@ -20,6 +23,14 @@ const chat = ref<InstanceType<typeof AiChat>>()
 const conversations = shallowRef<ConversationView[]>([])
 const loading = ref(false)
 const activeId = ref<Id>()
+const route = useRoute()
+const tab = ref<'chat' | 'actions'>(route.query.tab === 'actions' ? 'actions' : 'chat')
+watch(
+  () => route.query.tab,
+  (v) => {
+    if (v === 'actions') tab.value = 'actions'
+  },
+)
 
 async function loadConversations() {
   if (!ai.enabled) return
@@ -63,13 +74,26 @@ function onConversation(id: Id) {
 onMounted(async () => {
   await ai.loadStatus(true)
   void loadConversations()
+  void ai.refreshPending()
 })
 </script>
 
 <template>
   <div class="eh-page assistant">
     <AiStatusAlert need-model />
-    <div class="assistant__main">
+    <div class="assistant__switch">
+      <el-radio-group v-model="tab">
+        <el-radio-button value="chat">{{ t('ai.action.chatTab') }}</el-radio-button>
+        <el-radio-button value="actions" :disabled="!ai.enabled">
+          {{ t('ai.action.tab') }}
+          <span v-if="ai.pendingActions" class="assistant__badge">{{ ai.pendingActions }}</span>
+        </el-radio-button>
+      </el-radio-group>
+    </div>
+    <div v-if="tab === 'actions' && ai.enabled" class="eh-card assistant__actions">
+      <ActionListTab />
+    </div>
+    <div v-show="tab === 'chat' || !ai.enabled" class="assistant__main">
       <aside class="eh-card assistant__list">
         <el-button type="primary" class="assistant__new" :disabled="!ai.enabled" @click="newConversation">
           <el-icon><Plus /></el-icon>
@@ -106,6 +130,30 @@ onMounted(async () => {
 <style scoped lang="scss">
 .assistant {
   overflow: hidden;
+}
+
+.assistant__switch {
+  flex: none;
+}
+
+.assistant__badge {
+  display: inline-block;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  margin-left: 4px;
+  font-size: 12px;
+  line-height: 18px;
+  color: #fff;
+  text-align: center;
+  background: var(--el-color-danger);
+  border-radius: 9px;
+}
+
+.assistant__actions {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
 }
 
 .assistant__main {

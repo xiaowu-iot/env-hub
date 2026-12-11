@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import type { RouteRecordRaw } from 'vue-router'
+import { useAiStore } from '@/stores/ai'
 import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
 import { useSettingsStore } from '@/stores/settings'
@@ -13,6 +14,9 @@ const route = useRoute()
 const app = useAppStore()
 const auth = useAuthStore()
 const settings = useSettingsStore()
+const ai = useAiStore()
+/** 菜单角标：AI 助手显示待确认动作个数 */
+const badgeOf = (path: string) => (path === '/ai-assistant' ? ai.pendingActions : 0)
 
 const allowed = (r: RouteRecordRaw) => !r.meta?.hidden && auth.can(r.meta?.permission)
 
@@ -49,6 +53,7 @@ const visibleMenu = computed<MenuEntry[]>(() =>
             </template>
             <el-menu-item v-for="child in entry.children" :key="child.path" :index="child.path">
               {{ child.meta?.title ? t(child.meta.title) : '' }}
+              <span v-if="badgeOf(child.path)" class="side__badge">{{ badgeOf(child.path) }}</span>
             </el-menu-item>
           </el-sub-menu>
           <el-menu-item v-else :index="entry.path">
@@ -101,6 +106,19 @@ const visibleMenu = computed<MenuEntry[]>(() =>
     :deep(.el-sub-menu .el-menu) {
       background: rgba(0, 0, 0, 0.18);
     }
+  }
+
+  &__badge {
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    margin-left: 8px;
+    font-size: 12px;
+    line-height: 18px;
+    color: #fff;
+    text-align: center;
+    background: var(--el-color-danger);
+    border-radius: 9px;
   }
 }
 </style>
