@@ -59,10 +59,30 @@ class AdminTokenFilterTest {
         assertThat(run(null, "/api/v1/push/targets", null).getStatus()).isEqualTo(403);
     }
 
+    /** 监控端点（health 除外）、接口文档也要令牌：里面有连接数、接口路径、JVM 和连接池信息、全部管理接口 */
+    @Test
+    void actuatorAndApiDocsAlsoChecked() throws Exception {
+        assertThat(run("s3cret", "/actuator/metrics/eh.access.connections", null).getStatus()).isEqualTo(401);
+        assertThat(run("s3cret", "/actuator/metrics", "s3cret").getStatus()).isEqualTo(200);
+        assertThat(run("s3cret", "/actuator", null).getStatus()).isEqualTo(401);
+        assertThat(run("s3cret", "/v3/api-docs", null).getStatus()).isEqualTo(401);
+        assertThat(run("s3cret", "/v3/api-docs/swagger-config", null).getStatus()).isEqualTo(401);
+        assertThat(run("s3cret", "/swagger-ui.html", null).getStatus()).isEqualTo(401);
+        assertThat(run("s3cret", "/swagger-ui/index.html", null).getStatus()).isEqualTo(401);
+        assertThat(run(null, "/actuator/info", null).getStatus()).isEqualTo(403);
+        // 负载均衡探活不用令牌
+        assertThat(run(null, "/actuator/health", null).getStatus()).isEqualTo(200);
+        assertThat(run(null, "/actuator/health/liveness", null).getStatus()).isEqualTo(200);
+        assertThat(run("s3cret", "/ACTUATOR/metrics", null).getStatus()).isEqualTo(401);
+        // 开放接口的文档给第三方看
+        assertThat(run(null, "/v3/api-docs/open", null).getStatus()).isEqualTo(200);
+    }
+
     @Test
     void otherPathsUntouched() throws Exception {
         // 开放接口自己校验开放令牌
         assertThat(run(null, "/open/v1/sites", null).getStatus()).isEqualTo(200);
         assertThat(run(null, "/apidocs", null).getStatus()).isEqualTo(200);
+        assertThat(run(null, "/actuatorx", null).getStatus()).isEqualTo(200);
     }
 }

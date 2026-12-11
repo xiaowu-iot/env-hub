@@ -13,6 +13,7 @@ eh:
 
   # 没开 platform 角色的进程（只跑 access）没有登录和权限点：接入管理接口 /api/v1/access/** 要带请求头
   # X-Admin-Token，值等于这里；不配置时这些接口一律拒绝。开了 platform 角色时走平台登录，不用这一项
+  # 同一个令牌也保护这类节点上的监控 /actuator/**（health 除外）和接口文档；短于 32 个字符启动时会打警告
   # access:
   #   admin-token: 换成足够长的随机串
 
