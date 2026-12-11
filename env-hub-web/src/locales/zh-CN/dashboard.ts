@@ -1,0 +1,22 @@
+/** 首页概览 */
+export default {
+  onlineRate: '在线率',
+  onlineSub: '在线 {online} / 共 {total} 台',
+  arrivalRate: '今日数据到达率',
+  arrivalSub: '今天已过去的小时',
+  sites: '站点',
+  sitesSub: '数采仪 {n} 台',
+  keyExpiring: '密钥将到期',
+  keyExpiringSub: '提醒期内的 2025 数采仪',
+  pendingActivation: '待激活',
+  pendingActivationSub: '2025 首次联网，等待核对',
+  unregistered: '未登记',
+  unregisteredSub: '已连上来但 MN 没有登记',
+  siteMap: '站点分布',
+  fullMap: '全屏地图',
+  arrivalByHour: '今日小时数据到达率',
+  arrivalHint: '按小时',
+  arrivalTip: '{hour}:00 到达率 {rate}',
+  recentCommands: '最近命令',
+  commandCenter: '命令中心',
+}

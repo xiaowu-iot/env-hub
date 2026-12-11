@@ -36,16 +36,22 @@ const placeholder = () => import('@/views/common/PlaceholderView.vue')
 
 /** 后台菜单（顺序即菜单顺序），对应详细设计的页面清单 */
 export const menu: MenuEntry[] = [
-  page('/dashboard', 'dashboard', placeholder, 'dashboard:view', 'HomeFilled'),
+  page(
+    '/dashboard',
+    'dashboard',
+    () => import('@/views/dashboard/DashboardView.vue'),
+    'dashboard:view',
+    'HomeFilled',
+  ),
   {
     key: 'monitor',
     title: 'menu.group.monitor',
     icon: 'DataLine',
     children: [
-      page('/site-map', 'site-map', placeholder, 'monitor:view'),
-      page('/realtime', 'realtime', placeholder, 'monitor:view'),
-      page('/history', 'history', placeholder, 'data:view'),
-      page('/validity', 'validity', placeholder, 'validity:view'),
+      page('/site-map', 'site-map', () => import('@/views/monitor/SiteMapView.vue'), 'monitor:view'),
+      page('/realtime', 'realtime', () => import('@/views/monitor/RealtimeView.vue'), 'monitor:view'),
+      page('/history', 'history', () => import('@/views/monitor/HistoryView.vue'), 'data:view'),
+      page('/validity', 'validity', () => import('@/views/monitor/ValidityView.vue'), 'validity:view'),
     ],
   },
   {
@@ -134,7 +140,7 @@ export const hiddenRoutes: RouteRecordRaw[] = [
   {
     path: '/sites/:id',
     name: 'site-detail',
-    component: placeholder,
+    component: () => import('@/views/monitor/SiteDetailView.vue'),
     meta: { title: 'menu.siteDetail', permission: 'monitor:view', hidden: true },
   },
 ]

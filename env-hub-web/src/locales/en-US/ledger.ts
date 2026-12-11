@@ -225,6 +225,26 @@ export default {
     captureActive: 'Capturing until {end}, {n} / {max} frames; captured frames are kept for 24 hours',
     captureDone: 'Capture finished with {n} frames; removed after 24 hours',
     empty: 'No frames yet: shown once the device is online and talking',
+    unauth:
+      'This connection has not been authenticated (wrong password or key, unregistered MN, etc.). Its frames are for reference only and are not treated as data from this DAU.',
+    unauthShort: 'Unauthenticated',
+    unauthNote:
+      '{n} frames come from unauthenticated connections (grayed out) and are for troubleshooting only',
+  },
+  password: {
+    action: 'Change password',
+    title: 'Change field device access password',
+    intro:
+      'The platform sends 1072 with the new password and updates the ledger only after the device replies 9012 with success; on failure the ledger is left unchanged. The device must be online.',
+    new: 'New password',
+    confirm: 'Confirm password',
+    required: 'Enter the new password',
+    pattern: 'Use 1 to 9 letters and digits (at most 6 for HJ 212—2025)',
+    confirmRequired: 'Enter the new password again',
+    mismatch: 'The passwords do not match',
+    submit: 'Send 1072',
+    succeeded: 'Password updated',
+    failed: 'Not successful; the password in the ledger was not changed',
   },
   command: {
     sentAt: 'Sent at',

@@ -1,0 +1,22 @@
+/** Dashboard */
+export default {
+  onlineRate: 'Online rate',
+  onlineSub: '{online} of {total} online',
+  arrivalRate: "Today's data arrival",
+  arrivalSub: 'Hours elapsed today',
+  sites: 'Sites',
+  sitesSub: '{n} DAUs',
+  keyExpiring: 'Keys expiring',
+  keyExpiringSub: '2025 DAUs within the reminder window',
+  pendingActivation: 'Awaiting activation',
+  pendingActivationSub: 'First 2025 connection, to be verified',
+  unregistered: 'Unregistered',
+  unregisteredSub: 'Connected, but the MN is not registered',
+  siteMap: 'Sites',
+  fullMap: 'Full map',
+  arrivalByHour: "Today's hourly data arrival",
+  arrivalHint: 'By hour',
+  arrivalTip: '{hour}:00 arrival {rate}',
+  recentCommands: 'Recent commands',
+  commandCenter: 'Command center',
+}

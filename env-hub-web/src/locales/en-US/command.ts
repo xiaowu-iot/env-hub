@@ -1,0 +1,60 @@
+/** Command center: catalog, form, timeline, command records */
+export default {
+  group: {
+    INIT: 'Initialization',
+    PARAM: 'Parameters',
+    DATA: 'Data',
+    CONTROL: 'Control',
+  },
+  center: {
+    pickDau: 'DAUs',
+    pickDauFirst: 'Select a DAU on the left first',
+    available: '{n} commands available (HJ 212—{version})',
+    unavailable: "Not supported by this DAU's protocol version",
+    dedicated: 'This command has its own workflow and cannot be sent from here',
+    openKey: 'Open key panel',
+    openActivation: 'Go to activation list',
+    timeout: 'Timeout (s)',
+    timeoutDefault: 'Default',
+    timeoutHint: 'Leave empty to use the device profile: {timeout} s / {retries} retries',
+    offline: 'The device is offline; commands cannot be sent',
+    noSend: 'You can view commands but are not allowed to send them',
+    plainNote:
+      'Requests from the platform are not encrypted. QN is generated at send time, and time parameters are converted to the frame format for the protocol version.',
+    sent: 'Sent (command #{id})',
+  },
+  form: {
+    params: 'Parameters',
+    noParams: 'None',
+    required: '{field} is required',
+    pattern: '{field} has an invalid format',
+    dauItself: 'The DAU itself (no PolId)',
+  },
+  timeline: {
+    title: 'Execution',
+    idle: 'Send a command to follow its execution here',
+    empty: 'No events yet',
+    waiting: 'Waiting for the field device…',
+    dataCount: '{n} data records received',
+    note: 'A QnRtn other than 1 means the request was rejected (3, for example, is a wrong password); ExeRtn=100 means no data. Timed-out requests are resent as configured in the device profile and marked as timed out once retries run out.',
+    kind: {
+      SENT: 'Sent',
+      RESENT: 'Resent',
+      QN_RTN: '9011 request reply',
+      DATA: 'Data received',
+      EXE_RTN: '9012 execution result',
+      TIMEOUT: 'Timed out',
+      ERROR: 'Error',
+    },
+  },
+  record: {
+    title: 'Command records',
+    onlyCurrent: 'Current DAU only',
+    device: 'Site / DAU',
+    params: 'Parameters',
+  },
+  detail: {
+    title: 'Command details',
+    finishedAt: 'Finished',
+  },
+}

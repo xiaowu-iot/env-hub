@@ -182,6 +182,8 @@ export interface RecentFrame {
   /** 密文用登记的密钥解不开（密钥不同步）：frame 的 CP 里是十六进制密文 */
   decryptFailed?: boolean
   cn: string | null
+  /** 连接是否已通过鉴权；false 时这条连接上的帧只作参考（灰显），不代表登记设备 */
+  authenticated?: boolean
 }
 
 /** 待激活（2025 MN 为空、发了 1001） */
