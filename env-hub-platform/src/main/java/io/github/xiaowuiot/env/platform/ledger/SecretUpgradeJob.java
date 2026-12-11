@@ -7,6 +7,7 @@ import io.github.xiaowuiot.env.core.crypto.SecretFields;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
+import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
@@ -50,7 +51,12 @@ public class SecretUpgradeJob {
     public int run() {
         int total = 0;
         for (SecretField f : SecretField.values()) {
-            total += upgrade(f);
+            try {
+                total += upgrade(f);
+            } catch (DataAccessException e) {
+                // 表不存在：这一项属于没有部署的模块（比如只装了平台、没有互联模块的转发表）
+                log.debug("跳过 {}.{}：{}", f.table(), f.column(), e.getMessage());
+            }
         }
         if (total > 0) {
             log.info("已把 {} 个旧格式密文重新加密成绑定行的新格式", total);
