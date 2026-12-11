@@ -1,0 +1,74 @@
+name: ci
+
+# 后端测试 + 前端检查和构建，最后把前端打进 jar 再跑一遍完整构建。
+# 协议库 iot-protocols 还没发布到 Maven 中央仓库时，先按根 pom 里 iot-protocols.version 对应的标签取源码装到本地仓库。
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: env-hub-web/package-lock.json
+
+      - name: Read protocol library version
+        id: protocols
+        run: |
+          version=$(mvn -B -q help:evaluate -Dexpression=iot-protocols.version -DforceStdout -N)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "iot-protocols $version"
+
+      - name: Check out protocol library
+        uses: actions/checkout@v4
+        with:
+          repository: xiaowu-iot/iot-protocols
+          ref: v${{ steps.protocols.outputs.version }}
+          path: .deps/iot-protocols
+
+      - name: Install protocol library
+        run: mvn -B -f .deps/iot-protocols/pom.xml -pl protocol-hj212 -am install -DskipTests
+
+      - name: Web lint, type check, i18n check, build
+        working-directory: env-hub-web
+        run: |
+          npm ci --no-audit --no-fund
+          npm run lint
+          npm run type-check
+          npm run i18n:check
+          npm run build
+
+      # Testcontainers 的 MySQL 8 测试在 GitHub 的 Linux runner 上有 Docker，会真正跑
+      - name: Build and test
+        run: mvn -B verify -Pweb
+
+      - name: Upload jars
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: env-hub
+          path: |
+            env-hub-server/target/env-hub.jar
+            env-hub-simulator/target/env-hub-simulator.jar
+          retention-days: 7
