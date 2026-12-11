@@ -70,6 +70,18 @@ public class IntegrationProperties {
         private int recentFailures = 50;
         /** 分钟统计保留天数。 */
         private int statsRetentionDays = 7;
+        /** 多久查一次 outbox 里到期待重发的消息。 */
+        private Duration outboxPollInterval = Duration.ofSeconds(5);
+        /** 每次从 outbox 取多少条。 */
+        private int outboxBatch = 200;
+        /** 取出的 outbox 记录被本节点占用多久（集群下防止多个节点重复发送）。 */
+        private Duration outboxLease = Duration.ofMinutes(2);
+        /** 落 outbox 的异步写队列容量。 */
+        private int outboxWriterCapacity = 50_000;
+        /** 按时段补推一次最长几天。 */
+        private int replayMaxDays = 31;
+        /** 按时段补推一次最多推几条，超过截断。 */
+        private int replayMaxMessages = 50_000;
     }
 
     @Data
