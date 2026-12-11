@@ -32,7 +32,8 @@ class AssistApiTest extends AiIntegrationTestSupport {
         assertThat(r.get("segments").size()).isGreaterThan(5);
         assertThat(r.get("checks").size()).isGreaterThan(2);
         assertThat(r.get("narrative").asString()).isNotBlank();
-        assertThat(r.get("narrativeByModel").asBoolean()).isFalse();
+        // 测试环境配了本地假模型：讲解由模型给出，规则结论照样完整
+        assertThat(r.get("narrativeByModel").asBoolean()).isTrue();
         call(HttpMethod.POST, "/api/v1/ai/explain-frame", admin, Map.of("frame", " "), 400);
     }
 

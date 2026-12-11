@@ -204,4 +204,25 @@ class McpIntegrationTest extends AiIntegrationTestSupport {
         JsonNode refused = call(HttpMethod.DELETE, "/api/v1/orgs/" + empty, admin, null, 409);
         assertThat(refused.get("message").asString()).contains("MCP");
     }
+
+    @Test
+    void assistToolsAvailableAndScoped() throws Exception {
+        String admin = admin();
+        Unit mine = unit(admin, "D");
+        Unit other = unit(admin, "E");
+        String key = createKey(admin, mine.org(), false);
+        List<String> names = toolNames(mcp(key, Map.of("jsonrpc", "2.0", "id", ++rpcId, "method", "tools/list"), 200));
+        assertThat(names).contains("diagnose_access", "explain_frame", "analyze_anomaly");
+        // 接入诊断：自己组织的能诊断（从没上过线），别的组织的拒绝
+        JsonNode diag = tool(key, "diagnose_access", Map.of("dauId", mine.dau()));
+        assertThat(diag.at("/result/isError").asBoolean()).as(diag.toString()).isFalse();
+        assertThat(diag.at("/result/structuredContent/causes").toString()).contains("NEVER_SEEN");
+        assertThat(tool(key, "diagnose_access", Map.of("dauId", other.dau())).at("/result/isError").asBoolean())
+                .isTrue();
+        // 报文解读：不收密钥，照样给出结构和校验
+        JsonNode frame = tool(key, "explain_frame", Map.of("frame",
+                "##0101QN=20160801085857223;ST=32;CN=1062;PW=100000;MN=010000A8900016F000169DC0;Flag=5;CP=&&RtdInterval=30&&1C80\r\n"));
+        assertThat(frame.at("/result/isError").asBoolean()).as(frame.toString()).isFalse();
+        assertThat(frame.at("/result/structuredContent/checks").size()).isGreaterThan(0);
+    }
 }

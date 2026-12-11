@@ -82,10 +82,10 @@ class FrameToolApiTest extends IntegrationTestSupport {
                 "ciphertext", cipher), 400);
         assertThat(bad.toString()).doesNotContain("Zq8Wx3Lm5Np7Rt9");
 
-        // 审计：每种操作都记，只有操作类型，没有报文和密钥
-        List<Map<String, Object>> audits = waitAudits(7);
-        assertThat(audits).extracting(m -> m.get("action")).contains("解析报文", "组包", "计算 CRC", "SM4 加密",
-                "SM4 解密");
+        // 审计：只记组包和 SM4（解析、CRC 是只读的，点得频繁，不记），只有操作类型，没有报文和密钥
+        List<Map<String, Object>> audits = waitAudits(4);
+        assertThat(audits).extracting(m -> m.get("action")).contains("组包", "SM4 加密", "SM4 解密")
+                .doesNotContain("解析报文", "计算 CRC");
         assertThat(audits.toString()).doesNotContain(SECRET_KEY).doesNotContain("Zq8Wx3Lm5Np7Rt9")
                 .doesNotContain("123456");
         assertThat(output.getAll()).doesNotContain(SECRET_KEY).doesNotContain("Zq8Wx3Lm5Np7Rt9");

@@ -58,7 +58,6 @@ public class FrameToolController {
 
     @Operation(summary = "解析报文", description = "整帧或只有数据段都行，容忍前后空白、缺包尾；"
             + "CP 是密文（十六进制或附录 A.2 的 {0x..} 写法）时给 key 解密。逐段给出原文、解释和校验结论")
-    @Audited(module = "tool", action = "解析报文")
     @PostMapping("/parse")
     public ApiResponse<FrameInspector.Result> parse(@Valid @RequestBody ParseForm form) {
         return ApiResponse.ok(tools.parse(form.frame(), form.key()));
@@ -74,7 +73,6 @@ public class FrameToolController {
     }
 
     @Operation(summary = "计算 CRC 和长度", description = "text 是数据段（QN 到 CP 结束）；长度按 UTF-8 字节")
-    @Audited(module = "tool", action = "计算 CRC")
     @PostMapping("/crc")
     public ApiResponse<FrameTools.CrcResult> crc(@Valid @RequestBody CrcForm form) {
         return ApiResponse.ok(tools.crc(form.text()));

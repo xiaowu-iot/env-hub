@@ -67,7 +67,9 @@ class DiagnosisIntegrationTest extends AiIntegrationTestSupport {
         assertThat(codes).contains("OFFLINE", "COMMANDS_TIMEOUT");
         assertThat(r.get("verdict").asString()).isNotBlank();
         assertThat(r.get("narrative").asString()).isNotBlank();
-        assertThat(r.get("narrativeByModel").asBoolean()).isFalse();
+        // 测试环境配了本地假模型：讲解由模型给出；发给模型的内容里同样没有访问密码
+        assertThat(r.get("narrativeByModel").asBoolean()).isTrue();
+        assertThat(MODEL.allBodies()).doesNotContain("Pw7731");
         assertThat(r.get("facts").get("mn").asString()).isEqualTo(x.mn());
         assertThat(r.get("facts").get("passwordRegistered").asBoolean()).isTrue();
         assertThat(r.toString()).doesNotContain("Pw7731");
