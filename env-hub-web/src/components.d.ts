@@ -11,6 +11,8 @@ export {}
 /* prettier-ignore */
 declare module 'vue' {
   export interface GlobalComponents {
+    AlarmDetailDrawer: typeof import('./components/alarm/AlarmDetailDrawer.vue')['default']
+    AlarmMiniTable: typeof import('./components/alarm/AlarmMiniTable.vue')['default']
     AppLogo: typeof import('./components/common/AppLogo.vue')['default']
     BaseMap: typeof import('./components/map/BaseMap.vue')['default']
     CommandDetailDialog: typeof import('./components/command/CommandDetailDialog.vue')['default']
@@ -26,6 +28,7 @@ declare module 'vue' {
     ElButton: typeof import('element-plus/es')['ElButton']
     ElCheckbox: typeof import('element-plus/es')['ElCheckbox']
     ElCheckboxGroup: typeof import('element-plus/es')['ElCheckboxGroup']
+    ElCheckTag: typeof import('element-plus/es')['ElCheckTag']
     ElConfigProvider: typeof import('element-plus/es')['ElConfigProvider']
     ElDatePicker: typeof import('element-plus/es')['ElDatePicker']
     ElDescriptions: typeof import('element-plus/es')['ElDescriptions']
@@ -64,6 +67,7 @@ declare module 'vue' {
     ElTag: typeof import('element-plus/es')['ElTag']
     ElTimeline: typeof import('element-plus/es')['ElTimeline']
     ElTimelineItem: typeof import('element-plus/es')['ElTimelineItem']
+    ElTimePicker: typeof import('element-plus/es')['ElTimePicker']
     ElTooltip: typeof import('element-plus/es')['ElTooltip']
     ElTreeSelect: typeof import('element-plus/es')['ElTreeSelect']
     FactorSelect: typeof import('./components/ledger/FactorSelect.vue')['default']
@@ -72,9 +76,11 @@ declare module 'vue' {
     FrameView: typeof import('./components/hj212/FrameView.vue')['default']
     JsonBlock: typeof import('./components/common/JsonBlock.vue')['default']
     LanguageSwitch: typeof import('./components/common/LanguageSwitch.vue')['default']
+    MultiObjectSelect: typeof import('./components/ledger/MultiObjectSelect.vue')['default']
     OrgTreeSelect: typeof import('./components/common/OrgTreeSelect.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']
+    RuleParamsForm: typeof import('./components/alarm/RuleParamsForm.vue')['default']
     SeriesChart: typeof import('./components/data/SeriesChart.vue')['default']
     SiteLatestCard: typeof import('./components/data/SiteLatestCard.vue')['default']
     SiteMarkers: typeof import('./components/map/SiteMarkers.vue')['default']

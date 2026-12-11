@@ -59,8 +59,13 @@ export const menu: MenuEntry[] = [
     title: 'menu.group.alarm',
     icon: 'Bell',
     children: [
-      page('/alarms', 'alarms', placeholder, 'alarm:view'),
-      page('/alarm-rules', 'alarm-rules', placeholder, 'alarm-rule:manage'),
+      page('/alarms', 'alarms', () => import('@/views/alarm/AlarmListView.vue'), 'alarm:view'),
+      page(
+        '/alarm-rules',
+        'alarm-rules',
+        () => import('@/views/alarm/AlarmRuleView.vue'),
+        'alarm-rule:manage',
+      ),
     ],
   },
   {
@@ -124,7 +129,10 @@ export const menu: MenuEntry[] = [
       page('/orgs', 'orgs', () => import('@/views/system/OrgView.vue'), 'org:view'),
       page('/users', 'users', () => import('@/views/system/UserView.vue'), 'user:view'),
       page('/roles', 'roles', () => import('@/views/system/RoleView.vue'), ['role:manage', 'user:view']),
-      page('/notify', 'notify', placeholder, 'notify:view'),
+      page('/notify', 'notify', () => import('@/views/system/NotifyView.vue'), [
+        'notify:view',
+        'notify:manage',
+      ]),
       page('/settings', 'settings', () => import('@/views/system/SettingView.vue'), 'setting:manage'),
       page(
         '/platform-monitor',
