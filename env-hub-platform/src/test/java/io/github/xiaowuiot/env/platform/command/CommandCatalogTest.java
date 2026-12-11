@@ -15,7 +15,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * 命令目录：按版本开放（详细设计 3.5）、专门流程的命令、参数校验和组包写法。
+ * 命令目录：按版本开放、专门流程的命令、参数校验和组包写法。
  */
 class CommandCatalogTest {
 

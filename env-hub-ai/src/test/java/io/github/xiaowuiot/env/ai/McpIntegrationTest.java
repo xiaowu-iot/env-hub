@@ -187,7 +187,7 @@ class McpIntegrationTest extends AiIntegrationTestSupport {
         String admin = admin();
         Unit mine = unit(admin, "K");
         Unit other = unit(admin, "L");
-        String manager = user(admin, mine.org(), List.of("mcp:manage", "site:view"));
+        String manager = user(admin, mine.org(), List.of("mcp:manage", "site:view", "ai:use"));
         call(HttpMethod.POST, "/api/v1/ai/mcp-keys", manager, Map.of("name", "越权", "orgId", other.org()), 403);
         call(HttpMethod.POST, "/api/v1/ai/mcp-keys", manager, Map.of("name", "全部"), 403);
         String key = createKey(manager, mine.org(), true);
@@ -203,6 +203,35 @@ class McpIntegrationTest extends AiIntegrationTestSupport {
         createKey(admin, empty, false);
         JsonNode refused = call(HttpMethod.DELETE, "/api/v1/orgs/" + empty, admin, null, 409);
         assertThat(refused.get("message").asString()).contains("MCP");
+    }
+
+    @Test
+    void keyFollowsCreatorsCurrentPermissionAndStatus() throws Exception {
+        String admin = admin();
+        Unit mine = unit(admin, "P");
+        String s = suffix();
+        List<String> perms = List.of("mcp:manage", "site:view", "ai:use");
+        long role = createdId(call(HttpMethod.POST, "/api/v1/roles", admin, Map.of("code", "mcp" + s,
+                "name", "MCP" + s, "permissions", perms), 200));
+        call(HttpMethod.POST, "/api/v1/users", admin, Map.of("username", "mcp" + s, "displayName", "MCP 用户" + s,
+                "password", "Passw0rd1", "orgId", mine.org(), "roleIds", List.of(role)), 200);
+        long userId = jdbc.queryForObject("select id from eh_user where username = ?", Long.class, "mcp" + s);
+        String key = createKey(login("mcp" + s, "Passw0rd1"), mine.org(), false);
+        Map<String, Object> ping = Map.of("jsonrpc", "2.0", "id", 1, "method", "ping");
+        mcp(key, ping, 200);
+
+        // 角色里去掉 ai:use：密钥还在，但用不了
+        call(HttpMethod.PUT, "/api/v1/roles/" + role, admin, Map.of("code", "mcp" + s, "name", "MCP" + s,
+                "permissions", List.of("mcp:manage", "site:view")), 200);
+        JsonNode denied = mcp(key, ping, 403);
+        assertThat(denied.at("/error/message").asString()).contains("ai:use");
+        // 加回来又能用
+        call(HttpMethod.PUT, "/api/v1/roles/" + role, admin, Map.of("code", "mcp" + s, "name", "MCP" + s,
+                "permissions", perms), 200);
+        mcp(key, ping, 200);
+        // 创建人停用：密钥无效
+        call(HttpMethod.PUT, "/api/v1/users/" + userId + "/enabled", admin, Map.of("enabled", false), 200);
+        mcp(key, ping, 401);
     }
 
     @Test

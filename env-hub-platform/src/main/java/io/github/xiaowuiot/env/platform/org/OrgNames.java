@@ -20,10 +20,12 @@ public final class OrgNames {
 
     private OrgNames(List<Organization> orgs, DataScope scope) {
         for (Organization o : orgs) {
-            names.put(o.getId(), o.getName());
+            String display = DefaultOrg.displayName(o.getId(), o.getName());
+            names.put(o.getId(), display);
             if (scope.allows(o.getId())) {
-                // 重名时保留第一个（按排序），导入时提示用户改用唯一的名称
+                // 重名时保留第一个（按排序），导入时提示用户改用唯一的名称。内置组织库里的名称和显示的名称都认
                 ids.putIfAbsent(o.getName(), o.getId());
+                ids.putIfAbsent(display, o.getId());
             }
         }
     }

@@ -2,6 +2,7 @@ package io.github.xiaowuiot.env.platform.notify;
 
 import io.github.xiaowuiot.env.core.i18n.Messages;
 import io.github.xiaowuiot.env.core.common.BizException;
+import io.github.xiaowuiot.env.core.common.Ids;
 import io.github.xiaowuiot.env.core.common.PageResult;
 import io.github.xiaowuiot.env.core.config.ConditionalOnHubRole;
 import io.github.xiaowuiot.env.core.config.HubRole;
@@ -22,7 +23,6 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Instant;
 import java.util.List;
@@ -45,7 +45,7 @@ public class NotifyConfigService {
     private final NotifyService notifier;
     private final ChannelDispatcher dispatcher;
     private final DataScopeResolver scopes;
-    private final JsonMapper json;
+    private final NotifyChannelCodec codec;
     private final ApplicationEventPublisher events;
 
     public record ChannelForm(@NotBlank @Size(max = 64) String name, @NotNull ChannelConfig config, Boolean enabled,
@@ -107,6 +107,8 @@ public class NotifyConfigService {
     @Transactional
     public long createChannel(ChannelForm form) {
         NotifyChannel c = new NotifyChannel();
+        // 先定行 ID：秘密字段加密时绑定这一行
+        c.setId(Ids.next());
         applyChannel(c, form, null);
         long id = channels.save(c).getId();
         events.publishEvent(new NotifyChanged());
@@ -208,7 +210,7 @@ public class NotifyConfigService {
         long owner = owner(form.ownerOrgId(), c.getOwnerOrgId());
         c.setName(form.name().trim());
         c.setChannelType(config.channelType());
-        c.setConfig(json.writeValueAsString(config));
+        c.setConfig(codec.write(config, c.getId()));
         c.setEnabled(form.enabled() == null || form.enabled());
         c.setOwnerOrgId(owner);
         c.setRemark(form.remark());
@@ -251,11 +253,7 @@ public class NotifyConfigService {
     }
 
     private ChannelConfig parse(NotifyChannel c) {
-        try {
-            return json.readValue(c.getConfig(), ChannelConfig.class);
-        } catch (RuntimeException e) {
-            throw BizException.i18n(PlatformError.NOTIFY_CHANNEL_INVALID, "platform.notify.configCorrupt");
-        }
+        return codec.read(c);
     }
 
     private NotifyChannel loadChannel(long id) {

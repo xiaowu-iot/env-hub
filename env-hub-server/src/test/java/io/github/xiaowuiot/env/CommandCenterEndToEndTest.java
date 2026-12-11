@@ -214,16 +214,6 @@ class CommandCenterEndToEndTest {
         assertThat(open("GET", "/open/v1/commands/" + openCommand, "eho_not-a-token", null).statusCode())
                 .isEqualTo(401);
 
-        // ---- 1000 / 1062 / 1064：成功后同步档案 ----
-        awaitCommand(commandId(ok(send(dau2017, "1000", Map.of("OverTime", 5, "ReCount", 2)))), "SUCCESS");
-        awaitCommand(commandId(ok(send(dau2017, "1062", Map.of("RtdInterval", "60")))), "SUCCESS");
-        awaitCommand(commandId(ok(send(dau2017, "1064", Map.of("MinInterval", "10")))), "SUCCESS");
-        await().atMost(Duration.ofSeconds(10)).until(() -> {
-            JsonNode d = ok("GET", "/api/v1/daus/" + dau2017, null).get("data");
-            return d.get("timeoutSec").asInt() == 5 && d.get("retries").asInt() == 2
-                    && d.get("rtdInterval").asInt() == 60 && d.get("minInterval").asInt() == 10;
-        });
-
         // ---- 记录筛选 ----
         JsonNode filtered = ok("GET", "/api/v1/commands?siteId=" + siteId + "&cn=1011&status=SUCCESS&source=WEB",
                 null).get("data");
@@ -259,6 +249,19 @@ class CommandCenterEndToEndTest {
                 String.class).containsAll(List.of("下发命令", "修改访问密码")));
         assertThat(jdbc.queryForList("select coalesce(target, '') from eh_audit_log", String.class))
                 .allSatisfy(t -> assertThat(t).doesNotContain("654321"));
+
+        // ---- 1000 / 1062 / 1064：成功后同步档案（放在改密码之后：模拟器收到 1062 后真的改成 60 秒上报一次） ----
+        awaitCommand(commandId(ok(send(dau2017, "1000", Map.of("OverTime", 5, "ReCount", 2)))), "SUCCESS");
+        awaitCommand(commandId(ok(send(dau2017, "1062", Map.of("RtdInterval", "60")))), "SUCCESS");
+        awaitCommand(commandId(ok(send(dau2017, "1064", Map.of("MinInterval", "10")))), "SUCCESS");
+        await().atMost(Duration.ofSeconds(10)).until(() -> {
+            JsonNode d = ok("GET", "/api/v1/daus/" + dau2017, null).get("data");
+            return d.get("timeoutSec").asInt() == 5 && d.get("retries").asInt() == 2
+                    && d.get("rtdInterval").asInt() == 60 && d.get("minInterval").asInt() == 10;
+        });
+
+        assertThat(device.rtdIntervalSeconds()).isEqualTo(60);
+        assertThat(device.minuteIntervalSeconds()).isEqualTo(600);
 
         // 管理员在台账里改了密钥：通知到接入层（以台账为准，放掉接入层没写进库的新密钥、新密码）
         List<String> overridden = new CopyOnWriteArrayList<>();

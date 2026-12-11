@@ -1,4 +1,4 @@
--- 报警：规则和报警记录（详细设计 4.6）。处置只到确认 / 关闭。
+-- 报警：规则和报警记录。处置只到确认 / 关闭。
 -- 兼容 H2（MySQL 模式）和 MySQL 8，时间列 DATETIME(3) 存 UTC
 
 CREATE TABLE eh_alarm_rule (

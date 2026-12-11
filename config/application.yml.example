@@ -70,7 +70,9 @@ eh:
     command-timeout: 30s
     key:
       # 加密保存数采仪密钥、访问密码的主密钥文件，不存在时首次启动生成（只有当前用户可读写）；和数据库分开备份。
-      # 不填时在 {data-dir}/keys/master.key；接入、平台分开部署时各节点要用同一个文件
+      # 不填时在 {data-dir}/keys/master.key；接入、平台分开部署时各节点要用同一个文件。
+      # 推送目标、转发上级、通知渠道、AI 模型里的密码和密钥也用它加密。早期版本推送目标用过单独的 integration.key：
+      # 升级时把它留在主密钥文件所在目录或 {data-dir}/keys/ 下，启动后自动转成主密钥加密，之后就不再需要
       # master-key-file: data/keys/master.key
       # 2025 版密钥有效期（天，1~3650）和到期提醒提前量（天）；超出范围启动失败
       valid-days: 90
@@ -235,6 +237,7 @@ eh:
     #   dead-retention: 30d             # 死信保留多久
     #   replay-max-rows: 50000          # 一次按时间段补发最多多少条
     #   extract-max-rows: 5000          # 上级提取历史数据时一次最多回多少条
+    #   max-upstream-requests: 8        # 一个上级平台同时在处理的请求上限（提取、取时间等），多出来的回 9011 QnRtn=2
     #   previous-key-grace: 24h         # 上级 1014 换钥后旧密钥还留多久
 
   ai:

@@ -6,7 +6,7 @@ import java.time.Duration;
 import java.util.Optional;
 
 /**
- * 文件存储：附录 H 多媒体与谱图文件、导出文件。默认本地目录，可换 S3 / MinIO。
+ * 文件存储：导出文件等。内置的实现是本地目录；要用对象存储时自己实现这个接口并提供 Bean。
  * <p>
  * 键的格式由实现生成：{@code 分类/yyyyMMdd/随机名.扩展名}，只包含安全字符，调用方不要自己拼路径。
  */

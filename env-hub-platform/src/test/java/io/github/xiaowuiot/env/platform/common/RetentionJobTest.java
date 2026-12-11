@@ -116,6 +116,35 @@ class RetentionJobTest extends IntegrationTestSupport {
         jdbc.update("delete from eh_alarm where id = ?", open);
     }
 
+    /** 审计、登录日志、通知记录、过期的登录会话只由这个任务清（没有别的清理入口）。 */
+    @Test
+    void logsAndExpiredSessionsArePurged() {
+        long audit = Ids.next();
+        long login = Ids.next();
+        long notify = Ids.next();
+        long expired = Ids.next();
+        long live = Ids.next();
+        jdbc.update("insert into eh_audit_log (id, module, action, success, created_at, updated_at) "
+                + "values (?, 'test', 'test', true, ?, ?)", audit, ago(400), ago(400));
+        jdbc.update("insert into eh_login_log (id, success, created_at, updated_at) values (?, true, ?, ?)", login,
+                ago(400), ago(400));
+        jdbc.update("insert into eh_notify_record (id, channel_id, channel_type, status, attempts, sent_at, created_at, "
+                + "updated_at) values (?, 1, 'WEBHOOK', 'SUCCESS', 1, ?, ?, ?)", notify, ago(400), ago(400), ago(400));
+        jdbc.update("insert into eh_auth_session (id, user_id, refresh_hash, expires_at, created_at, updated_at) "
+                + "values (?, 1, ?, ?, ?, ?)", expired, "old" + expired, ago(3), ago(10), ago(10));
+        jdbc.update("insert into eh_auth_session (id, user_id, refresh_hash, expires_at, created_at, updated_at) "
+                + "values (?, 1, ?, ?, ?, ?)", live, "new" + live, ago(-3), ago(1), ago(1));
+
+        retention.purgeAll();
+
+        assertThat(exists("eh_audit_log", audit)).isFalse();
+        assertThat(exists("eh_login_log", login)).isFalse();
+        assertThat(exists("eh_notify_record", notify)).isFalse();
+        assertThat(exists("eh_auth_session", expired)).isFalse();
+        assertThat(exists("eh_auth_session", live)).isTrue();
+        jdbc.update("delete from eh_auth_session where id = ?", live);
+    }
+
     @Test
     void batchesUntilDone() {
         long dau = Ids.next();

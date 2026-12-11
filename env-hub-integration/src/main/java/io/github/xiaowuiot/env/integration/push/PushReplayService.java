@@ -64,6 +64,11 @@ public class PushReplayService {
             HubEvent.Period.MINUTE, DataTables.Kind.HOUR, HubEvent.Period.HOUR, DataTables.Kind.DAY,
             HubEvent.Period.DAY);
 
+    /** 补推读库一页多少行 */
+    private int page = 2_000;
+    /** 订阅范围内的数采仪不超过这么多台时，在 SQL 里按数采仪筛 */
+    private int inLimit = 500;
+
     private final PushSubscriptionRepository subscriptions;
     private final ObjectProvider<PushDispatcher> dispatcher;
     private final ObjectProvider<DataTables> tables;
@@ -87,6 +92,12 @@ public class PushReplayService {
         this.props = props;
         this.clock = clock;
         this.scopes = scopes;
+    }
+
+    /** 调整分页大小和「在 SQL 里筛数采仪」的台数上限，测试分页边界用。 */
+    void paging(int page, int inLimit) {
+        this.page = Math.max(1, page);
+        this.inLimit = Math.max(0, inLimit);
     }
 
     /** 补推是往全局目标推数据，只允许不受限用户。 */
@@ -173,79 +184,148 @@ public class PushReplayService {
 
     private void replayRtd(DataTables t, long subscriptionId, Map<Long, DeviceRef> devices, ReplayRequest r,
                            PushDispatcher d, Counter counter) {
+        String inDevices = deviceFilter(devices, inLimit);
         for (String table : t.tablesBetween(DataTables.Kind.RTD, r.begin(), r.end())) {
-            if (counter.full()) {
-                return;
-            }
-            List<Object[]> rows = new ArrayList<>();
-            jdbc.query("select dau_id, data_time, refill, data_json from " + table
-                    + " where data_time >= ? and data_time < ? order by data_time, dau_id limit ?", rs -> {
-                long dauId = rs.getLong("dau_id");
-                if (devices.containsKey(dauId)) {
-                    rows.add(new Object[]{dauId, rs.getObject("data_time", LocalDateTime.class),
-                            rs.getBoolean("refill"), rs.getString("data_json")});
-                }
-            }, ts(r.begin()), ts(r.end()), counter.remaining() * 4L + 1000);
-            Instant now = clock.instant();
-            for (Object[] row : rows) {
+            // 按（时间, 数采仪）分页往后翻：先按订阅范围筛、再计数，不会因为前面一页里别的设备多就少推
+            LocalDateTime lastTime = null;
+            long lastDau = 0;
+            while (true) {
                 if (counter.full()) {
                     return;
                 }
-                HubEvent e = new HubEvent.RtdReported(devices.get((Long) row[0]), null,
-                        ((LocalDateTime) row[1]).toInstant(ZoneOffset.UTC), (Boolean) row[2], values((String) row[3]),
-                        now);
-                counter.add(d.replay(subscriptionId, e));
+                List<Object[]> rows = new ArrayList<>();
+                long[] read = {0};
+                Object[] cursor = {lastTime, lastDau};
+                String sql = "select dau_id, data_time, refill, data_json from " + table + " where data_time < ? and "
+                        + (lastTime == null ? "data_time >= ?" : "(data_time > ? or (data_time = ? and dau_id > ?))")
+                        + inDevices + " order by data_time, dau_id limit " + page;
+                Object[] args = lastTime == null ? new Object[]{ts(r.end()), ts(r.begin())}
+                        : new Object[]{ts(r.end()), lastTime, lastTime, lastDau};
+                jdbc.query(sql, rs -> {
+                    read[0]++;
+                    long dauId = rs.getLong("dau_id");
+                    LocalDateTime time = rs.getObject("data_time", LocalDateTime.class);
+                    cursor[0] = time;
+                    cursor[1] = dauId;
+                    if (devices.containsKey(dauId)) {
+                        rows.add(new Object[]{dauId, time, rs.getBoolean("refill"), rs.getString("data_json")});
+                    }
+                }, args);
+                Instant now = clock.instant();
+                for (Object[] row : rows) {
+                    if (counter.full()) {
+                        return;
+                    }
+                    HubEvent e = new HubEvent.RtdReported(devices.get((Long) row[0]), null,
+                            ((LocalDateTime) row[1]).toInstant(ZoneOffset.UTC), (Boolean) row[2],
+                            values((String) row[3]), now);
+                    counter.add(d.replay(subscriptionId, e));
+                }
+                if (read[0] < page) {
+                    break;
+                }
+                lastTime = (LocalDateTime) cursor[0];
+                lastDau = (Long) cursor[1];
             }
         }
     }
 
     private void replayStat(DataTables t, DataTables.Kind kind, long subscriptionId, Map<Long, DeviceRef> devices,
                             ReplayRequest r, PushDispatcher d, Counter counter) {
+        String inDevices = deviceFilter(devices, inLimit);
         for (String table : t.tablesBetween(kind, r.begin(), r.end())) {
-            if (counter.full()) {
-                return;
-            }
-            // 一个时段一台数采仪的各因子合成一条（和上报的一包对应）
-            Map<String, List<StatRow>> groups = new LinkedHashMap<>();
-            long rowLimit = counter.remaining() * 64L + 1000;
-            long[] read = {0};
-            String[] lastKey = {null};
-            jdbc.query("select * from " + table + " where data_time >= ? and data_time < ? "
-                    + "order by data_time, dau_id, factor_code limit ?", rs -> {
-                read[0]++;
-                long dauId = rs.getLong("dau_id");
-                if (devices.containsKey(dauId)) {
-                    StatRow row = StatStore.read(rs, kind);
-                    lastKey[0] = dauId + "|" + row.dataTime();
-                    groups.computeIfAbsent(lastKey[0], k -> new ArrayList<>()).add(row);
-                }
-            }, ts(r.begin()), ts(r.end()), rowLimit);
-            if (read[0] >= rowLimit && lastKey[0] != null) {
-                // 读到了行数上限：最后一组可能不全，不推，按截断处理
-                groups.remove(lastKey[0]);
-                counter.truncated = true;
-            }
-            Instant now = clock.instant();
-            for (List<StatRow> rows : groups.values()) {
+            // 一个时段一台数采仪的各因子合成一条（和上报的一包对应）。按（时间, 数采仪, 因子）分页往后翻，
+            // 同一组的行是连在一起的：组跨页时留到下一页接着拼，组齐了才推
+            List<StatRow> group = new ArrayList<>();
+            LocalDateTime lastTime = null;
+            long lastDau = 0;
+            String lastFactor = null;
+            while (true) {
                 if (counter.full()) {
                     return;
                 }
-                StatRow first = rows.getFirst();
-                Map<String, Map<String, String>> values = new LinkedHashMap<>();
-                boolean refill = false;
-                boolean fetched = false;
-                Long commandId = null;
+                List<StatRow> rows = new ArrayList<>();
+                long[] read = {0};
+                Object[] cursor = {lastTime, lastDau, lastFactor};
+                String sql = "select * from " + table + " where data_time < ? and "
+                        + (lastTime == null ? "data_time >= ?"
+                        : "(data_time > ? or (data_time = ? and dau_id > ?) "
+                        + "or (data_time = ? and dau_id = ? and factor_code > ?))")
+                        + inDevices + " order by data_time, dau_id, factor_code limit " + page;
+                Object[] args = lastTime == null ? new Object[]{ts(r.end()), ts(r.begin())}
+                        : new Object[]{ts(r.end()), lastTime, lastTime, lastDau, lastTime, lastDau, lastFactor};
+                jdbc.query(sql, rs -> {
+                    read[0]++;
+                    long dauId = rs.getLong("dau_id");
+                    cursor[0] = rs.getObject("data_time", LocalDateTime.class);
+                    cursor[1] = dauId;
+                    cursor[2] = rs.getString("factor_code");
+                    if (devices.containsKey(dauId)) {
+                        rows.add(StatStore.read(rs, kind));
+                    }
+                }, args);
                 for (StatRow row : rows) {
-                    values.put(row.factorCode(), fields(row));
-                    refill |= row.refill();
-                    fetched |= "FETCH".equals(row.source());
-                    commandId = commandId != null ? commandId : row.commandId();
+                    if (!group.isEmpty() && !sameGroup(group.getFirst(), row)) {
+                        if (counter.full()) {
+                            return;
+                        }
+                        pushStat(kind, subscriptionId, devices, group, d, counter);
+                        group = new ArrayList<>();
+                    }
+                    group.add(row);
                 }
-                HubEvent e = new HubEvent.StatReported(devices.get(first.dauId()), null, STAT_CN.get(kind),
-                        STAT_PERIOD.get(kind), first.dataTime(), refill, fetched, commandId, values, now);
-                counter.add(d.replay(subscriptionId, e));
+                if (read[0] < page) {
+                    break;
+                }
+                lastTime = (LocalDateTime) cursor[0];
+                lastDau = (Long) cursor[1];
+                lastFactor = (String) cursor[2];
+            }
+            if (!group.isEmpty()) {
+                if (counter.full()) {
+                    return;
+                }
+                pushStat(kind, subscriptionId, devices, group, d, counter);
             }
         }
+    }
+
+    private static boolean sameGroup(StatRow a, StatRow b) {
+        return a.dauId() == b.dauId() && Objects.equals(a.dataTime(), b.dataTime());
+    }
+
+    private void pushStat(DataTables.Kind kind, long subscriptionId, Map<Long, DeviceRef> devices, List<StatRow> rows,
+                          PushDispatcher d, Counter counter) {
+        StatRow first = rows.getFirst();
+        Map<String, Map<String, String>> values = new LinkedHashMap<>();
+        boolean refill = false;
+        boolean fetched = false;
+        Long commandId = null;
+        for (StatRow row : rows) {
+            values.put(row.factorCode(), fields(row));
+            refill |= row.refill();
+            fetched |= "FETCH".equals(row.source());
+            commandId = commandId != null ? commandId : row.commandId();
+        }
+        HubEvent e = new HubEvent.StatReported(devices.get(first.dauId()), null, STAT_CN.get(kind),
+                STAT_PERIOD.get(kind), first.dataTime(), refill, fetched, commandId, values, clock.instant());
+        counter.add(d.replay(subscriptionId, e));
+    }
+
+    /**
+     * 订阅范围内的数采仪不多时直接在 SQL 里筛（ID 是库里读出来的数字，可以直接拼）；多的时候按页读出来在内存里筛。
+     */
+    private static String deviceFilter(Map<Long, DeviceRef> devices, int inLimit) {
+        if (devices.size() > inLimit) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder(" and dau_id in (");
+        boolean first = true;
+        for (Long id : devices.keySet()) {
+            sb.append(first ? "" : ",").append(id.longValue());
+            first = false;
+        }
+        return sb.append(')').toString();
     }
 
     /** 统计值还原成报文里的写法：Min / Avg / Max / Cou / ZsMin / ZsAvg / ZsMax、Flag、EFlag 和其余字段。 */

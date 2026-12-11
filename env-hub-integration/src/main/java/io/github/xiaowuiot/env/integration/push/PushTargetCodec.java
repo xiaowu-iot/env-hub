@@ -40,7 +40,7 @@ public class PushTargetCodec {
     };
 
     private final JsonMapper json;
-    /** 旧数据（{@code enc:v1:}，互联模块自己的密钥文件）只读不写 */
+    /** 旧数据（{@code enc:v1:}，早期的 integration.key）只读不写 */
     private final SecretCipher legacy;
     private final SecretFields secrets;
     /** 业务时区：模板没指定时区时，按它格式化时间。 */
@@ -52,7 +52,7 @@ public class PushTargetCodec {
                 : secrets.seal(SecretField.PUSH_TARGET_SECRET, targetId, v)));
     }
 
-    /** 读库：秘密字段解密成明文，只给投递器用。早期的 {@code enc:v1:} 用互联模块的密钥文件解，下次保存时换成新格式。 */
+    /** 读库：秘密字段解密成明文，只给投递器用。早期的 {@code enc:v1:} 用旧的 integration.key 解，启动后由 {@link PushSecretUpgrade} 转成新格式。 */
     public PushTargetConfig read(PushTarget target) {
         long id = target.getId();
         return readStored(target.getConfig()).mapSecrets(v -> {

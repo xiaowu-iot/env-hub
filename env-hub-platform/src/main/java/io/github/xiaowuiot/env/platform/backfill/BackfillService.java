@@ -30,7 +30,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * 补采任务的建立和管理（详细设计 3.6）。下发由 {@link BackfillScheduler} 负责。
+ * 补采任务的建立和管理。下发由 {@link BackfillScheduler} 负责。
  * <p>
  * 建任务：选中的小时或时间段对齐、合并、切块（{@link BackfillPlanner}），同一数采仪同一周期已有排队或进行中的任务覆盖了的时段跳过；
  * 按站点建时，站点下几台数采仪的按完整性里缺数的那台建（分不清就每台都建）。

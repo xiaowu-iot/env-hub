@@ -16,7 +16,6 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.transaction.support.TransactionTemplate;
-import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -87,7 +86,7 @@ public class NotifyService implements SmartLifecycle, AlarmRecoveryListener {
     private final NotifyRecordRepository records;
     private final ChannelDispatcher dispatcher;
     private final OrgHierarchy hierarchy;
-    private final JsonMapper json;
+    private final NotifyChannelCodec codec;
     private final PlatformProperties props;
     private final Clock clock;
     private final ZoneId zone;
@@ -101,7 +100,7 @@ public class NotifyService implements SmartLifecycle, AlarmRecoveryListener {
 
     public NotifyService(EventBus bus, NotifyPolicyRepository policies, NotifyChannelRepository channels,
                          NotifyRecordRepository records, ChannelDispatcher dispatcher, OrgHierarchy hierarchy,
-                         JsonMapper json, PlatformProperties props, Clock clock, ZoneId zone,
+                         NotifyChannelCodec codec, PlatformProperties props, Clock clock, ZoneId zone,
                          TransactionTemplate tx) {
         this.bus = bus;
         this.policies = policies;
@@ -109,7 +108,7 @@ public class NotifyService implements SmartLifecycle, AlarmRecoveryListener {
         this.records = records;
         this.dispatcher = dispatcher;
         this.hierarchy = hierarchy;
-        this.json = json;
+        this.codec = codec;
         this.props = props;
         this.clock = clock;
         this.zone = zone;
@@ -260,8 +259,7 @@ public class NotifyService implements SmartLifecycle, AlarmRecoveryListener {
             Map<Long, ChannelEntry> chs = new HashMap<>();
             for (NotifyChannel c : channels.findAll()) {
                 try {
-                    chs.put(c.getId(), new ChannelEntry(c.getId(), c.getName(),
-                            json.readValue(c.getConfig(), ChannelConfig.class), c.isEnabled()));
+                    chs.put(c.getId(), new ChannelEntry(c.getId(), c.getName(), codec.read(c), c.isEnabled()));
                 } catch (RuntimeException ex) {
                     log.warn("通知渠道 {} 配置无法解析，已跳过", c.getName());
                 }

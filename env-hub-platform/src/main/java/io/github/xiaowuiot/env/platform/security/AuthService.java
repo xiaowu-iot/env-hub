@@ -8,8 +8,8 @@ import io.github.xiaowuiot.env.core.config.HubRole;
 import io.github.xiaowuiot.env.platform.PlatformProperties;
 import io.github.xiaowuiot.env.platform.audit.AuditRecorder;
 import io.github.xiaowuiot.env.platform.common.PlatformError;
+import io.github.xiaowuiot.env.platform.org.DefaultOrg;
 import io.github.xiaowuiot.env.platform.org.OrganizationRepository;
-import io.github.xiaowuiot.env.platform.org.Organization;
 import io.github.xiaowuiot.env.platform.user.User;
 import io.github.xiaowuiot.env.platform.user.UserRepository;
 import io.github.xiaowuiot.env.platform.web.ClientInfo;
@@ -203,7 +203,8 @@ public class AuthService {
     public CurrentUserView currentUser(long userId) {
         AuthorityCache.UserAuthority user = authorities.get(userId)
                 .orElseThrow(() -> BizException.notFound(Messages.get("platform.entity.user")));
-        String orgName = orgs.findById(user.orgId()).map(Organization::getName).orElse(null);
+        String orgName = orgs.findById(user.orgId()).map(o -> DefaultOrg.displayName(o.getId(), o.getName()))
+                .orElse(null);
         return new CurrentUserView(user.userId(), user.username(), user.displayName(), user.orgId(), orgName,
                 user.superAdmin(), user.permissions());
     }
