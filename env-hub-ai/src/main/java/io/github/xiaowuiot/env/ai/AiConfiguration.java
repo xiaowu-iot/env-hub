@@ -1,9 +1,12 @@
 package io.github.xiaowuiot.env.ai;
 
+import io.github.xiaowuiot.env.ai.mcp.McpKeyService;
 import io.github.xiaowuiot.env.ai.model.HttpChatClient;
 import io.github.xiaowuiot.env.core.config.ConditionalOnHubRole;
 import io.github.xiaowuiot.env.core.config.HubRole;
+import io.github.xiaowuiot.env.core.i18n.Messages;
 import io.github.xiaowuiot.env.platform.common.OutboundAddressPolicy;
+import io.github.xiaowuiot.env.platform.org.OrgReferenceCheck;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -41,5 +44,21 @@ public class AiConfiguration {
     @Bean(destroyMethod = "close")
     HttpChatClient httpChatClient(AiProperties props, JsonMapper json) {
         return new HttpChatClient(props.getModel(), new OutboundAddressPolicy(props.getOutbound()), json);
+    }
+
+    /** 组织下还有 MCP 密钥时不让删组织。 */
+    @Bean
+    OrgReferenceCheck mcpKeyOrgReference(McpKeyService keys) {
+        return new OrgReferenceCheck() {
+            @Override
+            public String label() {
+                return Messages.get("ai.mcpKey.name");
+            }
+
+            @Override
+            public boolean referenced(long orgId) {
+                return keys.referencesOrg(orgId);
+            }
+        };
     }
 }

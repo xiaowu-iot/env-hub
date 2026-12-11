@@ -128,9 +128,11 @@ class ModelSettingsIntegrationTest extends AiIntegrationTestSupport {
         String admin = admin();
         String user = user(admin, 1, List.of("ai:use"));
         call(HttpMethod.GET, "/api/v1/ai/models", user, null, 403);
+        call(HttpMethod.GET, "/api/v1/ai/mcp-keys", user, null, 403);
         call(HttpMethod.GET, "/api/v1/ai/call-logs", user, null, 403);
-        // 状态接口登录即可
+        // 状态接口登录即可，不带模型细节以外的东西
         JsonNode status = call(HttpMethod.GET, "/api/v1/ai/status", user, null, 200).get("data");
         assertThat(status.get("modelConfigured").asBoolean()).isTrue();
+        assertThat(status.get("tools")).isEmpty();
     }
 }
