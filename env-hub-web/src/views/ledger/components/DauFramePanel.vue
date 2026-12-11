@@ -115,6 +115,9 @@ const shown = computed(() =>
 )
 
 const cnName = (code: string | null) => (code && te(`hj212.cn.${code}`) ? t(`hj212.cn.${code}`) : '')
+/** 未通过鉴权的连接上的帧：灰显，只作参考 */
+const unauthCount = computed(() => shown.value.filter((f) => f.authenticated === false).length)
+const rowClass = ({ row }: { row: RecentFrame }) => (row.authenticated === false ? 'frame-unauth' : '')
 const rowKey = (f: RecentFrame) => `${f.time}|${f.direction}|${f.frame.length}|${f.frame.slice(-8)}`
 </script>
 
@@ -182,10 +185,26 @@ const rowKey = (f: RecentFrame) => `${f.time}|${f.direction}|${f.frame.length}|$
         }}
       </template>
     </div>
-    <el-table v-loading="loading" :data="shown" :row-key="rowKey" size="small">
+    <el-alert
+      v-if="unauthCount"
+      type="warning"
+      :closable="false"
+      show-icon
+      :title="t('ledger.frame.unauthNote', { n: unauthCount })"
+      class="frame-alert"
+    />
+    <el-table v-loading="loading" :data="shown" :row-key="rowKey" :row-class-name="rowClass" size="small">
       <el-table-column type="expand" width="28">
         <template #default="{ row }">
           <div class="frame-expand">
+            <el-alert
+              v-if="row.authenticated === false"
+              type="warning"
+              :closable="false"
+              show-icon
+              :title="t('ledger.frame.unauth')"
+              class="frame-alert"
+            />
             <el-alert
               v-if="row.decrypted"
               type="success"
@@ -217,7 +236,7 @@ const rowKey = (f: RecentFrame) => `${f.time}|${f.direction}|${f.frame.length}|$
           </span>
         </template>
       </el-table-column>
-      <el-table-column label="CN" width="150">
+      <el-table-column label="CN" width="190">
         <template #default="{ row }">
           <span class="mono">{{ row.cn ?? '—' }}</span>
           <span class="muted cn-name">{{ cnName(row.cn) }}</span>
@@ -230,6 +249,15 @@ const rowKey = (f: RecentFrame) => `${f.time}|${f.direction}|${f.frame.length}|$
           >
             <Warning />
           </el-icon>
+          <el-tag
+            v-if="row.authenticated === false"
+            size="small"
+            type="info"
+            class="ml-6"
+            :title="t('ledger.frame.unauth')"
+          >
+            {{ t('ledger.frame.unauthShort') }}
+          </el-tag>
         </template>
       </el-table-column>
       <el-table-column label="CRC" width="52" align="center">
@@ -292,5 +320,10 @@ const rowKey = (f: RecentFrame) => `${f.time}|${f.direction}|${f.frame.length}|$
 
 .dir-down {
   color: var(--el-color-success);
+}
+
+:deep(.frame-unauth > td.el-table__cell) {
+  color: var(--el-text-color-placeholder);
+  background: var(--el-fill-color-lighter);
 }
 </style>

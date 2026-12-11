@@ -1,0 +1,270 @@
+import type { Id, Instant } from './common'
+import type { CommandRecord, LimitType, SiteType } from './ledger'
+
+/** 站点综合状态：正常 / 超标 / 标记异常 / 离线（地图着色、卡片边框） */
+export type SiteState = 'OK' | 'OVER' | 'FLAG' | 'OFFLINE'
+
+/** 数据周期 */
+export type DataPeriod = 'RTD' | 'MINUTE' | 'HOUR' | 'DAY'
+
+/** 统计数据周期（宽表接口路径用小写） */
+export type StatPeriod = 'MINUTE' | 'HOUR' | 'DAY'
+
+export interface LatestQuery {
+  siteIds?: Id[]
+  siteType?: SiteType | ''
+  orgId?: Id | ''
+  keyword?: string
+}
+
+export interface LatestDau {
+  dauId: Id
+  mn: string | null
+  version: string | null
+  encrypted: boolean
+  online: boolean
+}
+
+export interface LatestFactor {
+  factorCode: string
+  name: string | null
+  unit: string | null
+  value: number | null
+  zsValue: number | null
+  flag: string | null
+  overLimit: boolean
+  upperLimit: number | null
+  lowerLimit: number | null
+  limitType: LimitType | null
+  dataTime: Instant | null
+  dauId: Id | null
+}
+
+/** 每站点最新一条数据 */
+export interface LatestSite {
+  siteId: Id
+  siteName: string
+  siteType: SiteType
+  orgName: string | null
+  lng: number | null
+  lat: number | null
+  online: boolean
+  state: SiteState
+  lastDataAt: Instant | null
+  daus: LatestDau[]
+  factors: LatestFactor[]
+}
+
+export interface SeriesQuery {
+  siteId: Id
+  factorCode: string
+  period: DataPeriod
+  begin: string
+  end: string
+  zs?: boolean
+}
+
+export interface SeriesPoint {
+  t: Instant
+  v: number | null
+  min?: number | null
+  max?: number | null
+  flag?: string | null
+  refill?: boolean
+}
+
+export interface SeriesResult {
+  unit: string | null
+  upperLimit: number | null
+  lowerLimit: number | null
+  points: SeriesPoint[]
+  downsampled?: boolean
+}
+
+export interface DataRangeQuery {
+  siteId?: Id
+  dauId?: Id
+  begin: string
+  end: string
+}
+
+/** 实时数据表一行：values 是 {因子: {字段: 值}}，字段如 Rtd、Flag、ZsRtd */
+export interface RtdRow {
+  dataTime: Instant
+  receivedAt: Instant | null
+  dauId: Id
+  mn: string | null
+  refill: boolean
+  values: Record<string, Record<string, string | number | null>>
+}
+
+/** 统计数据来源：上传 / 补采提取 */
+export type StatSource = 'UPLOAD' | 'FETCH' | string
+
+export interface StatFactorValue {
+  min: number | null
+  avg: number | null
+  max: number | null
+  cou: number | null
+  zsMin: number | null
+  zsAvg: number | null
+  zsMax: number | null
+  flag: string | null
+  eflag: string | null
+  refill: boolean
+  source: StatSource | null
+  revisionCount: number
+  /** 站点下有多台数采仪时，这个值来自哪台（后端给了就用，查修改历史要用） */
+  dauId?: Id | null
+}
+
+/** 分钟 / 小时 / 日宽表：按 data_time 一行 */
+export interface StatRow {
+  dataTime: Instant
+  /** 后端给了就用：这一行来自哪台数采仪 */
+  dauId?: Id | null
+  receivedAt?: Instant | null
+  factors: Record<string, StatFactorValue>
+}
+
+export interface StatQuery extends DataRangeQuery {
+  factorCodes?: string[]
+}
+
+/** 统计值的一次修改（旧值） */
+export interface Revision {
+  min: number | null
+  avg: number | null
+  max: number | null
+  cou: number | null
+  flag: string | null
+  source: StatSource | null
+  commandId: Id | null
+  revisedAt: Instant
+}
+
+export interface ExportQuery {
+  period: DataPeriod
+  siteIds: Id[]
+  factorCodes?: string[]
+  begin: string
+  end: string
+  format: 'csv' | 'xlsx'
+}
+
+/** 其他数据（运行状态、运行时间、工况等），values 原样 */
+export interface OtherDataRow {
+  dataTime: Instant
+  receivedAt: Instant | null
+  values: Record<string, unknown>
+}
+
+/** 现场机信息类型（3020 / i 编码分类） */
+export type SiteInfoType = 'LOG' | 'STATE' | 'PARAM'
+
+export interface SiteInfoRow {
+  dataTime: Instant
+  polId: string | null
+  infoId: string
+  infoName: string | null
+  value: string | null
+  unit: string | null
+}
+
+// ---------------- 首页 ----------------
+
+export interface ArrivalHour {
+  hour: number
+  rate: number | null
+}
+
+export interface OverviewSite {
+  id: Id
+  name: string
+  lng: number | null
+  lat: number | null
+  state: SiteState
+}
+
+export interface DashboardOverview {
+  siteCount: number
+  dauCount: number
+  onlineCount: number
+  onlineRate: number | null
+  todayArrivalRate: number | null
+  arrivalByHour: ArrivalHour[]
+  keyExpiringCount: number
+  /** 受限用户（只看部分组织）为 null */
+  pendingActivationCount: number | null
+  unregisteredCount: number | null
+  sites: OverviewSite[]
+  recentCommands: CommandRecord[]
+}
+
+// ---------------- 数据完整性、补采 ----------------
+
+export type ValidityStatus = 'VALID' | 'INVALID' | 'MISSING' | 'STOPPED' | 'PENDING'
+
+export interface ValiditySummary {
+  siteId: Id
+  siteName: string
+  validRate: number | null
+  missingHours: number
+  invalidHours: number
+  stoppedHours: number
+}
+
+export interface ValidityHour {
+  hour: number
+  status: ValidityStatus
+  missingFactors: string[]
+  invalidFactors: string[]
+}
+
+export interface ValidityDay {
+  /** YYYY-MM-DD（平台时区） */
+  date: string
+  hours: ValidityHour[]
+}
+
+export interface ValidityMonth {
+  days: ValidityDay[]
+}
+
+export type BackfillStatus = 'QUEUED' | 'RUNNING' | 'SUCCESS' | 'NO_DATA' | 'FAILED' | 'TIMEOUT' | 'CANCELLED'
+
+export interface BackfillTask {
+  id: Id
+  dauId: Id
+  siteId: Id | null
+  /** 后端给了就显示 */
+  siteName?: string | null
+  mn?: string | null
+  period: StatPeriod
+  beginTime: Instant
+  endTime: Instant
+  status: BackfillStatus
+  commandId: Id | null
+  attempts: number
+  dataCount: number
+  source: 'MANUAL' | 'AUTO'
+  createdBy: string | null
+  createdAt: Instant
+  startedAt: Instant | null
+  finishedAt: Instant | null
+  error: string | null
+}
+
+export interface BackfillQuery {
+  siteId?: Id | ''
+  dauId?: Id | ''
+  status?: BackfillStatus | ''
+}
+
+export interface BackfillRequest {
+  siteId?: Id
+  dauId?: Id
+  period: StatPeriod
+  hours?: string[]
+  ranges?: { begin: string; end: string }[]
+}

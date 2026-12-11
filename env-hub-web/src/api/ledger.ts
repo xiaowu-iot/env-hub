@@ -66,6 +66,9 @@ export const dauApi = {
   rotateKey: async (id: Id) => commandIdOf(await http.post<CommandResult>(`/daus/${id}/keys/rotate`)),
   resetKey: async (id: Id) => commandIdOf(await http.post<CommandResult>(`/daus/${id}/keys/reset`)),
   setInitialKey: (id: Id, key: string) => http.put(`/daus/${id}/keys/initial`, { key }),
+  /** 改访问密码：下发 1072，9012 成功后才更新台账里的密码 */
+  changePassword: async (id: Id, newPassword: string) =>
+    commandIdOf(await http.post<CommandResult>(`/daus/${id}/password`, { newPassword })),
 }
 
 export const activationApi = {
