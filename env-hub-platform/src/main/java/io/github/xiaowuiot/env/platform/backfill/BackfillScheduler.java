@@ -7,6 +7,7 @@ import io.github.xiaowuiot.env.core.config.ProtocolZone;
 import io.github.xiaowuiot.env.core.event.HubEvent;
 import io.github.xiaowuiot.env.platform.common.DbTimes;
 import io.github.xiaowuiot.env.platform.data.DataHook;
+import io.github.xiaowuiot.env.platform.lease.Leases;
 import io.github.xiaowuiot.env.platform.validity.ValidityService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -34,6 +35,7 @@ import java.util.function.Supplier;
  * 用命令网关下发 2051 / 2061 / 2031，结果按命令的最终状态落到任务上；超时的按次数重试；完成后重算那段时间的完整性。
  * <p>
  * 命令网关由接入角色提供；平台单独部署（本进程没有接入角色）时这里什么都不做，任务一直排队。
+ * 多个平台节点时只有持有租约（{@link Leases#BACKFILL}）的节点下发、生成自动补采任务。
  * <p>
  * 补采回包的归属：接入层把平台提取回来的数据标成 fetched，这里按「同一数采仪、正在跑（或刚结束）的任务、周期一致、
  * DataTime 落在任务时段内」认出是哪条命令（{@link DataHook#attribute}），入库时记上命令 ID。
@@ -56,6 +58,7 @@ public class BackfillScheduler implements DataHook, AutoCloseable {
     private final ProtocolZone protocolZone;
     private final ZoneId zone;
     private final Clock clock;
+    private final Leases leases;
     private final Map<Long, Running> running = new ConcurrentHashMap<>();
     /** 回包归属用：进行中的和刚结束不久的任务 */
     private final Map<Long, Running> attributions = new ConcurrentHashMap<>();
@@ -65,7 +68,8 @@ public class BackfillScheduler implements DataHook, AutoCloseable {
 
     public BackfillScheduler(JdbcTemplate jdbc, Supplier<CommandGateway> gateway, ValidityService validity,
                              BackfillService service,
-                             BackfillProperties props, ProtocolZone protocolZone, ZoneId zone, Clock clock) {
+                             BackfillProperties props, ProtocolZone protocolZone, ZoneId zone, Clock clock,
+                             Leases leases) {
         this.jdbc = jdbc;
         this.gateway = gateway;
         this.validity = validity;
@@ -74,9 +78,23 @@ public class BackfillScheduler implements DataHook, AutoCloseable {
         this.protocolZone = protocolZone;
         this.zone = zone;
         this.clock = clock;
-        // 上次没跑完的（进程重启）重新排队
+        this.leases = leases;
+        // 拿到租约时把上一任（进程重启前的自己，或者失联的别的节点）没跑完的任务重新排队
+        leases.register(Leases.BACKFILL, held -> {
+            if (held) {
+                requeueRunning();
+            }
+        });
+    }
+
+    /** 库里是进行中、本节点却没在跑的任务：重新排队（本节点手上正在跑的不动）。 */
+    private void requeueRunning() {
         try {
-            jdbc.update("update eh_backfill_task set status = 'QUEUED', started_at = null where status = 'RUNNING'");
+            List<Long> mine = running.values().stream().map(Running::taskId).toList();
+            String notMine = mine.isEmpty() ? "" : " and id not in ("
+                    + String.join(", ", java.util.Collections.nCopies(mine.size(), "?")) + ")";
+            jdbc.update("update eh_backfill_task set status = 'QUEUED', started_at = null where status = 'RUNNING'"
+                    + notMine, mine.toArray());
         } catch (RuntimeException e) {
             log.warn("恢复补采任务失败：{}", e.toString());
         }
@@ -84,6 +102,9 @@ public class BackfillScheduler implements DataHook, AutoCloseable {
 
     @Scheduled(fixedDelay = 5_000, initialDelay = 10_000)
     public void scheduled() {
+        if (!leases.holds(Leases.BACKFILL)) {
+            return;
+        }
         try {
             dispatch();
         } catch (RuntimeException e) {
@@ -239,6 +260,9 @@ public class BackfillScheduler implements DataHook, AutoCloseable {
 
     @Scheduled(fixedDelay = 60_000, initialDelay = 30_000)
     public void auto() {
+        if (!leases.holds(Leases.BACKFILL)) {
+            return;
+        }
         BackfillProperties.Auto a = props.getAuto();
         if (!a.isEnabled()) {
             return;

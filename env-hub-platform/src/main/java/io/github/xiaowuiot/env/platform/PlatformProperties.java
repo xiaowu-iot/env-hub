@@ -19,6 +19,7 @@ public class PlatformProperties {
     private Web web = new Web();
     private Retention retention = new Retention();
     private Notify notify = new Notify();
+    private Lease lease = new Lease();
 
     @Data
     public static class Security {
@@ -69,5 +70,21 @@ public class PlatformProperties {
         private int recordRetentionDays = 90;
         /** 渠道地址的出站检查：默认不允许 Webhook 指向本机和内网（防 SSRF），内网部署的接收端加白名单 */
         private OutboundAddressPolicy.Settings outbound = new OutboundAddressPolicy.Settings();
+    }
+
+    /**
+     * 多个平台节点之间的租约（报警引擎、定时任务只让一个节点跑），见 {@link io.github.xiaowuiot.env.platform.lease.Leases}。
+     * 单节点部署不用改。
+     */
+    @Data
+    public static class Lease {
+        /** 关掉时不查库、每个节点都当自己持有（只在确定只有一个平台节点时关） */
+        private boolean enabled = true;
+        /** 一次续约管多久：持有者失联后最多这么久别的节点接管 */
+        private Duration ttl = Duration.ofSeconds(30);
+        /** 多久续一次 */
+        private Duration renewInterval = Duration.ofSeconds(10);
+        /** 本节点的标识，空时用「主机名#节点号」；同一台机器上开多个平台节点时节点号（eh.node-id）要不同 */
+        private String holder;
     }
 }

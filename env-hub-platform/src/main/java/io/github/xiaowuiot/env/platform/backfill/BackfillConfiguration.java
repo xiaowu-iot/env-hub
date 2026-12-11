@@ -6,6 +6,7 @@ import io.github.xiaowuiot.env.core.config.HubRole;
 import io.github.xiaowuiot.env.core.config.ProtocolZone;
 import io.github.xiaowuiot.env.platform.data.DataScopes;
 import io.github.xiaowuiot.env.platform.data.DauCatalog;
+import io.github.xiaowuiot.env.platform.lease.Leases;
 import io.github.xiaowuiot.env.platform.validity.ValidityService;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -31,8 +32,8 @@ class BackfillConfiguration {
     @Bean(destroyMethod = "close")
     BackfillScheduler backfillScheduler(JdbcTemplate jdbc, ObjectProvider<CommandGateway> gateway,
                                         ValidityService validity, BackfillService service, BackfillProperties props,
-                                        ProtocolZone protocolZone, ZoneId zone, Clock clock) {
+                                        ProtocolZone protocolZone, ZoneId zone, Clock clock, Leases leases) {
         return new BackfillScheduler(jdbc, gateway::getIfAvailable, validity, service, props, protocolZone, zone,
-                clock);
+                clock, leases);
     }
 }

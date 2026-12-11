@@ -15,6 +15,7 @@ import io.github.xiaowuiot.env.platform.data.SiteFactors;
 import io.github.xiaowuiot.env.platform.data.store.DataTables;
 import io.github.xiaowuiot.env.platform.data.store.RecordStore;
 import io.github.xiaowuiot.env.platform.data.store.StatRow;
+import io.github.xiaowuiot.env.platform.lease.Leases;
 import io.github.xiaowuiot.env.platform.ledger.DauStatusLog;
 import io.github.xiaowuiot.env.platform.ledger.Site;
 import io.github.xiaowuiot.env.platform.ledger.SiteRepository;
@@ -99,6 +100,7 @@ public class ValidityService implements DataHook {
     private final FactorCatalog factors;
     private final RecordStore records;
     private final Supplier<List<ValidityListener>> listeners;
+    private final Leases leases;
     private final HourJudge judge;
     private final HourJudge enrichedJudge;
     /** 等着增量重算的：站点 → [最早小时, 最晚小时] */
@@ -108,7 +110,8 @@ public class ValidityService implements DataHook {
     public ValidityService(JdbcTemplate jdbc, DataTables tables, DauCatalog daus, SiteFactors siteFactors,
                            DataScopes scopes, SiteRepository sites, ValidityProperties props, Clock clock, ZoneId zone,
                            TransactionTemplate tx, FactorCatalog factors, RecordStore records,
-                           Supplier<List<ValidityListener>> listeners) {
+                           Supplier<List<ValidityListener>> listeners, Leases leases) {
+        this.leases = leases;
         this.jdbc = jdbc;
         this.tables = tables;
         this.daus = daus;
@@ -508,9 +511,12 @@ public class ValidityService implements DataHook {
         }
     }
 
-    /** 后台补算：最近 recalc-hours 小时，所有有在用数采仪的站点。 */
+    /** 后台补算：最近 recalc-hours 小时，所有有在用数采仪的站点。多个平台节点时只有持有租约的节点算。 */
     @Scheduled(fixedDelay = 600_000, initialDelay = 60_000)
     public void recomputeRecent() {
+        if (!leases.holds(Leases.VALIDITY)) {
+            return;
+        }
         Instant now = clock.instant();
         Instant from = now.minus(Duration.ofHours(props.getRecalcHours()));
         Set<Long> siteIds = daus.active().stream().map(DauCatalog.DauInfo::siteId).filter(Objects::nonNull)

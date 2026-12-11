@@ -2,6 +2,7 @@ package io.github.xiaowuiot.env.platform.data;
 
 import io.github.xiaowuiot.env.platform.common.DbTimes;
 import io.github.xiaowuiot.env.platform.data.store.DataTables;
+import io.github.xiaowuiot.env.platform.lease.Leases;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -21,19 +22,25 @@ public class DataRetentionJob {
     private final DataProperties props;
     private final Clock clock;
     private final JdbcTemplate jdbc;
+    private final Leases leases;
 
     /** 每批删多少行，避免一次删太多长时间锁表 */
     static final int BATCH = 5_000;
 
-    public DataRetentionJob(DataTables tables, DataProperties props, Clock clock, JdbcTemplate jdbc) {
+    public DataRetentionJob(DataTables tables, DataProperties props, Clock clock, JdbcTemplate jdbc, Leases leases) {
+        this.leases = leases;
         this.tables = tables;
         this.props = props;
         this.clock = clock;
         this.jdbc = jdbc;
     }
 
+    /** 多个平台节点时只有持有租约的节点清理。 */
     @Scheduled(cron = "0 40 3 * * *")
     public void purge() {
+        if (!leases.holds(Leases.RETENTION)) {
+            return;
+        }
         purge(DataTables.Kind.RTD, props.getRtdRetentionDays());
         purge(DataTables.Kind.MINUTE, props.getMinuteRetentionDays());
         purgeRows("eh_other_data", props.getOtherRetentionDays());
