@@ -278,6 +278,8 @@ class Hj212EndToEndTest {
         JsonNode frames = ok("GET", "/api/v1/daus/" + dau2017 + "/frames?limit=200", null).get("data");
         assertThat(frames.toString()).contains("\"direction\":\"UP\"").contains("\"direction\":\"DOWN\"")
                 .contains("CN=9014").contains("CN=1011");
+        // 都来自通过了密码校验的连接
+        assertThat(frames.toString()).contains("\"authenticated\":true").doesNotContain("\"authenticated\":false");
         JsonNode frames2025 = ok("GET", "/api/v1/daus/" + dau2025Id + "/frames?limit=200", null).get("data");
         assertThat(frames2025.toString()).contains("\"decrypted\":true").contains("CN=1014")
                 .doesNotContain(KEY);
@@ -333,7 +335,8 @@ class Hj212EndToEndTest {
         accessWriter.flush();
         assertThat(jdbc.queryForObject("select count(*) from eh_device_state where dau_id = ?", Integer.class, dau))
                 .isEqualTo(1);
-        recentFrames.add(GONE_MN, new FrameMonitor.Frame(Instant.now(), "UP", "##0001x", true, false, false, "2011"));
+        recentFrames.add(GONE_MN, new FrameMonitor.Frame(Instant.now(), "UP", "##0001x", true, false, false, "2011",
+                true));
         assertThat(recentFrames.recent(GONE_MN, 10)).hasSize(1);
 
         long capture = id(ok("POST", "/api/v1/raw-captures", Map.of("dauId", dau)));

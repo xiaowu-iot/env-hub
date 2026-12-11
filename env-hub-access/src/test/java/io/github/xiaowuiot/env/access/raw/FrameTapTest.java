@@ -7,7 +7,9 @@ import io.github.xiaowuiot.env.core.event.EventBus;
 import io.github.xiaowuiot.env.core.event.HubEvent;
 import io.github.xiaowuiot.env.core.event.LocalEventBus;
 import io.github.xiaowuiot.protocol.hj212.Hj212Crypto;
+import io.github.xiaowuiot.protocol.codec.session.Session;
 import io.github.xiaowuiot.protocol.hj212.Hj212Format;
+import io.github.xiaowuiot.protocol.hj212.Hj212Packet;
 import io.github.xiaowuiot.protocol.hj212.codec.Hj212Codecs;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.ChannelHandlerContext;
@@ -42,6 +44,13 @@ class FrameTapTest {
     }
 
     private EmbeddedChannel channel(FrameTap tap, String registeredKey) {
+        return channel(tap, registeredKey, true);
+    }
+
+    /**
+     * @param passwordOk 业务处理器是否让这帧通过密码校验（协议库通过时建会话）
+     */
+    private EmbeddedChannel channel(FrameTap tap, String registeredKey, boolean passwordOk) {
         Hj212Codecs.KeyLookup keys = new Hj212Codecs.KeyLookup() {
             @Override
             public List<byte[]> keys(String mn) {
@@ -58,7 +67,10 @@ class FrameTapTest {
         ch.pipeline().addLast("handler", new ChannelInboundHandlerAdapter() {
             @Override
             public void channelRead(ChannelHandlerContext ctx, Object msg) {
-                // 业务处理不在这里测
+                // 业务处理不在这里测，只模拟协议库校验密码：通过时在连接上建会话
+                if (passwordOk && msg instanceof Hj212Packet p && ctx.channel().attr(Session.KEY).get() == null) {
+                    ctx.channel().attr(Session.KEY).set(new Session(p.getMn(), "hj212", ctx.channel()));
+                }
             }
         });
         tap.install(ch);
@@ -81,6 +93,7 @@ class FrameTapTest {
         assertThat(decrypted.decrypted()).isTrue();
         assertThat(decrypted.decryptFailed()).isFalse();
         assertThat(decrypted.frame()).contains("a21026-Rtd=27.80");
+        assertThat(decrypted.authenticated()).isTrue();
         // 最近帧保留原文（接口按权限打码），推送出去的访问密码一律打码
         assertThat(decrypted.frame()).contains("PW=123456");
         await().atMost(Duration.ofSeconds(5)).until(() -> events.stream().anyMatch(e -> e instanceof HubEvent.RawFrame));
@@ -98,6 +111,8 @@ class FrameTapTest {
         assertThat(failed.decrypted()).isFalse();
         assertThat(failed.crcOk()).isFalse();
         assertThat(failed.cn()).isEqualTo("2011");
+        // 这条连接一帧都没解开、没有会话：报文里写的 MN 只用来显示，不算这台的报文
+        assertThat(failed.authenticated()).isFalse();
         assertThat(failed.frame()).startsWith("##").contains("MN=" + MN + ";Flag=9;CP=&&")
                 .endsWith(new String(frame, frame.length - 6, 4, StandardCharsets.US_ASCII))
                 .doesNotContain("a21026")
@@ -106,6 +121,41 @@ class FrameTapTest {
                 e -> e instanceof HubEvent.KeyEvent k && k.action() == HubEvent.KeyAction.DECRYPT_FAILED));
         // 每分钟最多报一次
         assertThat(events.stream().filter(e -> e instanceof HubEvent.KeyEvent).count()).isEqualTo(1);
+    }
+
+    /**
+     * 没通过密码校验的连接冒用登记过的 MN：帧不进这台的最近报文（只单独留少量、标 authenticated=false），
+     * 事件里不挂到这台数采仪名下
+     */
+    @Test
+    void unauthenticatedFramesKeptApart() {
+        DeviceRegistry registry = new DeviceRegistry(Clock.systemUTC());
+        registry.register(MN, "123456", EncryptMode.NONE, null, false);
+        RecentFrames recent = new RecentFrames(200);
+        FrameTap tap = new FrameTap(recent, registry, bus, Clock.systemUTC());
+        List<HubEvent> events = new CopyOnWriteArrayList<>();
+        bus.subscribe(EventBus.Spec.of("test"), events::add);
+
+        EmbeddedChannel real = channel(tap, "1234567890abcdef", true);
+        // 登记为必须加密：两边都发密文
+        real.writeInbound(Unpooled.wrappedBuffer(Hj212Format.frameBytes(DATA, Hj212Crypto.key("1234567890abcdef"))));
+        EmbeddedChannel fake = channel(tap, "1234567890abcdef", false);
+        String forged = DATA.replace("PW=123456", "PW=000000").replace("27.80", "99.99");
+        for (int i = 0; i < 30; i++) {
+            fake.writeInbound(Unpooled.wrappedBuffer(Hj212Format.frameBytes(forged, Hj212Crypto.key("1234567890abcdef"))));
+        }
+        List<FrameMonitor.Frame> frames = recent.recent(MN, 200);
+        // 真设备那一帧还在，冒用的最多留 10 帧
+        assertThat(frames).filteredOn(FrameMonitor.Frame::authenticated).hasSize(1)
+                .allSatisfy(f -> assertThat(f.frame()).contains("27.80"));
+        assertThat(frames).filteredOn(f -> !f.authenticated()).hasSize(RecentFrames.UNTRUSTED_PER_DEVICE)
+                .allSatisfy(f -> assertThat(f.frame()).contains("99.99"));
+        await().atMost(Duration.ofSeconds(5)).until(() -> events.stream()
+                .filter(e -> e instanceof HubEvent.RawFrame r && !r.authenticated()).count() == 30);
+        assertThat(events).filteredOn(e -> e instanceof HubEvent.RawFrame r && !r.authenticated())
+                .allSatisfy(e -> assertThat(((HubEvent.RawFrame) e).device().dauId()).isNull());
+        assertThat(events).filteredOn(e -> e instanceof HubEvent.RawFrame r && r.authenticated())
+                .allSatisfy(e -> assertThat(((HubEvent.RawFrame) e).device().dauId()).isNotNull());
     }
 
     @Test

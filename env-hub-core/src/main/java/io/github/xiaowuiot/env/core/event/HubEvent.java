@@ -205,12 +205,19 @@ public sealed interface HubEvent {
      * 用 {@link EventBus#hasSubscribers(EventType)} 判断，避免无谓的拷贝。
      *
      * @param crcOk     CRC 是否正确
-     * @param decrypted 这一帧是不是解密后的明文（原帧是 SM4 密文）
+     * @param decrypted     这一帧是不是解密后的明文（原帧是 SM4 密文）
+     * @param authenticated 来自已通过密码校验、MN 一致的连接；false 时 device 是未登记的（只有报文里写的 MN），
+     *                      不能当成这台数采仪发的
      */
     record RawFrame(DeviceRef device, String connectionId, Direction direction, String frame, boolean crcOk,
-                    boolean decrypted, Instant occurredAt) implements DeviceEvent {
+                    boolean decrypted, Instant occurredAt, boolean authenticated) implements DeviceEvent {
         public RawFrame {
             Objects.requireNonNull(frame, "frame");
+        }
+
+        public RawFrame(DeviceRef device, String connectionId, Direction direction, String frame, boolean crcOk,
+                        boolean decrypted, Instant occurredAt) {
+            this(device, connectionId, direction, frame, crcOk, decrypted, occurredAt, true);
         }
 
         public EventType type() {

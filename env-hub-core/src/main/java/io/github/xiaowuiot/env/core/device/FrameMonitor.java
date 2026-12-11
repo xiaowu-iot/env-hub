@@ -25,8 +25,10 @@ public interface FrameMonitor {
      * @param decrypted     原帧是 SM4 密文、这里是解密后的明文
      * @param decryptFailed 这一帧是密文、用登记的密钥都解不开（密钥不同步）：frame 里的密文段用十六进制表示
      * @param cn            命令编码，解析不出来为空
+     * @param authenticated 来自已通过密码校验、MN 一致的连接（平台下发的也算）。false 的是别的连接冒这个 MN 发来的
+     *                      （密码错误、还没通过校验），只单独留少量供排查，页面上灰显
      */
     record Frame(Instant time, String direction, String frame, boolean crcOk, boolean decrypted, boolean decryptFailed,
-                 String cn) {
+                 String cn, boolean authenticated) {
     }
 }
