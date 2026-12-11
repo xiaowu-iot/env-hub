@@ -50,6 +50,8 @@ public final class FakeUpstream implements AutoCloseable {
                     return CompletableFuture.completedFuture(null);
                 })
                 .build();
+        // 测试要看收到的原始字节（协议库 0.2.0 起 212 接入服务默认不记原始报文）
+        server.getTcpServer().setRawRecording(true);
         server.start();
         return this;
     }
