@@ -7,11 +7,12 @@ import type { Id } from '@/types/common'
 import type { AnomalyResult } from '@/types/ai'
 import { rangeShortcuts } from '@/utils/dates'
 import EvidenceList from './EvidenceList.vue'
-import MarkdownText from './MarkdownText.vue'
+import NarrativeBlock from './NarrativeBlock.vue'
+import { formatTime } from '@/utils/format'
 
 /**
  * 数据异常研判：选一个因子和时间段，后端看恒值、突变、标记、和同站其他因子的相关性、校准 / 维护记录，
- * 判断更像仪器问题还是工艺（排放）变化；配了模型时再附讲解。
+ * 判断更像仪器问题还是真实排放（工况）变化，列出理由、依据和异常段，最后是讲解（模型讲的或规则小结）。
  */
 const props = defineProps<{
   siteId: Id
@@ -62,6 +63,13 @@ const TENDENCY_TYPE: Record<string, 'danger' | 'warning' | 'info'> = {
   UNCERTAIN: 'info',
 }
 const tendencyText = (v: string) => (te(`ai.tendency.${v}`) ? t(`ai.tendency.${v}`) : v)
+const SIDE_TYPE: Record<string, 'danger' | 'warning' | 'info'> = {
+  INSTRUMENT: 'danger',
+  PROCESS: 'warning',
+  NEUTRAL: 'info',
+}
+const sideText = (v: string) => (te(`ai.side.${v}`) ? t(`ai.side.${v}`) : v)
+const episodeText = (v: string) => (te(`ai.episode.${v}`) ? t(`ai.episode.${v}`) : v)
 </script>
 
 <template>
@@ -90,16 +98,38 @@ const tendencyText = (v: string) => (te(`ai.tendency.${v}`) ? t(`ai.tendency.${v
           <el-tag :type="TENDENCY_TYPE[result.tendency] ?? 'info'" effect="dark">
             {{ tendencyText(result.tendency) }}
           </el-tag>
+          <span class="tendency__verdict">{{ result.verdict }}</span>
         </div>
         <div class="assist__t">{{ t('ai.assist.reasons') }}</div>
-        <EvidenceList :items="result.reasons" />
+        <div v-for="(r, i) in result.reasons" :key="i" class="reason">
+          <el-tag size="small" :type="SIDE_TYPE[r.side] ?? 'info'">{{ sideText(r.side) }}</el-tag>
+          <span>{{ r.message }}</span>
+        </div>
         <div v-if="!result.reasons?.length" class="muted">—</div>
         <div class="assist__t">{{ t('ai.assist.evidence') }}</div>
         <EvidenceList :items="result.evidence" />
         <div v-if="!result.evidence?.length" class="muted">—</div>
-        <div class="assist__t">{{ t('ai.assist.narrative') }}</div>
-        <MarkdownText v-if="result.narrative" :text="result.narrative" />
-        <div v-else class="muted">{{ t('ai.assist.noNarrative') }}</div>
+        <template v-if="result.episodes?.length">
+          <div class="assist__t">{{ t('ai.assist.episodes') }}</div>
+          <el-table :data="result.episodes" size="small">
+            <el-table-column :label="t('common.label.type')" width="110">
+              <template #default="{ row }">{{ episodeText(row.kind) }}</template>
+            </el-table-column>
+            <el-table-column :label="t('common.label.time')" min-width="240">
+              <template #default="{ row }">
+                {{ formatTime(row.from, 'MM-DD HH:mm') }} ~ {{ formatTime(row.to, 'MM-DD HH:mm') }}
+              </template>
+            </el-table-column>
+            <el-table-column :label="t('ai.assist.points')" width="80" align="right" prop="points" />
+            <el-table-column :label="t('ai.assist.value')" width="120" align="right">
+              <template #default="{ row }">
+                {{ row.value ?? '—' }}
+                <span v-if="result.unit" class="muted">{{ result.unit }}</span>
+              </template>
+            </el-table-column>
+          </el-table>
+        </template>
+        <NarrativeBlock :text="result.narrative" :by-model="result.narrativeByModel" />
       </template>
       <div v-else-if="!loading" class="muted assist__hint">{{ t('ai.assist.anomalyHint') }}</div>
     </div>
@@ -134,6 +164,19 @@ const tendencyText = (v: string) => (te(`ai.tendency.${v}`) ? t(`ai.tendency.${v
   padding: 24px 0;
   font-size: 13px;
   text-align: center;
+}
+
+.tendency__verdict {
+  font-weight: 600;
+}
+
+.reason {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 3px 0;
+  font-size: 13px;
+  line-height: 1.6;
 }
 
 .tendency {

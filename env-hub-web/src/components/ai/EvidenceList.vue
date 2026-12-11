@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import type { Evidence } from '@/types/ai'
 import { prettyJson } from '@/utils/format'
+
+/** 文字，或带 message / text 的对象 */
+type Evidence = string | Record<string, unknown>
 
 /** 证据 / 原因列表：文字直接显示，对象有 message / text 字段就取它，否则按 JSON 显示 */
 defineProps<{ items: Evidence[] | null | undefined }>()

@@ -80,7 +80,7 @@ function openPage() {
         <el-empty v-if="!history.length" :description="t('ai.chat.noHistory')" :image-size="56" />
         <div v-for="c in history" :key="c.id" class="history" @click="pick(c)">
           <span class="ellipsis flex-1">{{ c.title || t('ai.chat.untitled') }}</span>
-          <span class="muted">{{ formatRelative(c.lastActiveAt ?? c.updatedAt ?? c.createdAt) }}</span>
+          <span class="muted">{{ formatRelative(c.lastActiveAt ?? c.createdAt) }}</span>
         </div>
       </el-dialog>
     </el-drawer>

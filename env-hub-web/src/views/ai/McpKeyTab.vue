@@ -6,6 +6,8 @@ import { aiApi } from '@/api/ai'
 import { useList } from '@/composables/useTable'
 import { confirmAction } from '@/composables/useConfirm'
 import { useOrgStore } from '@/stores/org'
+import { useAiStore } from '@/stores/ai'
+import { useAuthStore } from '@/stores/auth'
 import type { Id } from '@/types/common'
 import type { McpKeyView } from '@/types/ai'
 import { formatRelative, formatTime } from '@/utils/format'
@@ -19,6 +21,9 @@ import OrgTreeSelect from '@/components/common/OrgTreeSelect.vue'
 const { t } = useI18n()
 const org = useOrgStore()
 void org.load()
+const ai = useAiStore()
+const auth = useAuthStore()
+void ai.loadStatus()
 const list = useList(() => aiApi.mcpKeys())
 const endpoint = `${window.location.origin}${backendUrl('/mcp')}`
 
@@ -54,6 +59,10 @@ function openCreate() {
 }
 
 async function create() {
+  if (!form.orgId && !auth.user?.superAdmin) {
+    ElMessage.warning(t('ai.mcp.scopeRequired'))
+    return
+  }
   if (!form.name.trim()) {
     ElMessage.warning(t('ai.mcp.nameRequired'))
     return
@@ -66,7 +75,7 @@ async function create() {
       allowWrite: form.allowWrite,
       expiresAt: form.expiresAt,
     })
-    created.value = r.key ?? r.secret ?? ''
+    created.value = r.key
     form.visible = false
     void list.load()
   } catch {
@@ -90,13 +99,20 @@ function copy(text: string) {
   ElMessage.success(t('common.message.copied'))
 }
 
-const orgText = (row: McpKeyView) =>
-  row.orgName || (row.orgId ? org.nameOf(row.orgId) : '') || t('ai.mcp.creatorScope')
+const orgText = (row: McpKeyView) => (row.orgId ? row.orgName || org.nameOf(row.orgId) : t('ai.mcp.allOrgs'))
 const expired = (row: McpKeyView) => !!row.expiresAt && Date.parse(row.expiresAt) < Date.now()
 </script>
 
 <template>
   <div class="mcp">
+    <el-alert
+      v-if="ai.status?.enabled && !ai.status.mcpEnabled"
+      type="warning"
+      :closable="false"
+      show-icon
+      :title="t('ai.mcp.disabled')"
+      class="mcp__alert"
+    />
     <div class="mcp__guide">
       <div class="mcp__row">
         <span class="mcp__label">{{ t('ai.mcp.endpoint') }}</span>
@@ -109,7 +125,12 @@ const expired = (row: McpKeyView) => !!row.expiresAt && Date.parse(row.expiresAt
         <span class="mcp__label">{{ t('ai.mcp.header') }}</span>
         <span class="mono">Authorization: Bearer ehm_…</span>
       </div>
-      <div class="muted mcp__note">{{ t('ai.mcp.guide') }}</div>
+      <div class="muted mcp__note">
+        {{ t('ai.mcp.guide') }}
+        <template v-if="ai.status?.mcpEnabled">
+          {{ t('ai.mcp.toolsLine', { version: ai.status.mcpVersion, n: ai.status.tools.length }) }}
+        </template>
+      </div>
     </div>
 
     <div class="eh-toolbar">
@@ -172,7 +193,10 @@ const expired = (row: McpKeyView) => !!row.expiresAt && Date.parse(row.expiresAt
           <el-input v-model="form.name" maxlength="64" :placeholder="t('ai.mcp.namePlaceholder')" />
         </el-form-item>
         <el-form-item :label="t('ai.mcp.scope')">
-          <OrgTreeSelect v-model="form.orgId" :placeholder="t('ai.mcp.scopePlaceholder')" />
+          <OrgTreeSelect
+            v-model="form.orgId"
+            :placeholder="auth.user?.superAdmin ? t('ai.mcp.scopeAll') : t('ai.mcp.scopeRequired')"
+          />
         </el-form-item>
         <el-form-item :label="t('ai.mcp.write')">
           <el-switch v-model="form.allowWrite" />
@@ -219,6 +243,10 @@ const expired = (row: McpKeyView) => !!row.expiresAt && Date.parse(row.expiresAt
 </template>
 
 <style scoped lang="scss">
+.mcp__alert {
+  margin-bottom: 10px;
+}
+
 .mcp__guide {
   padding: 10px 14px;
   margin-bottom: 12px;

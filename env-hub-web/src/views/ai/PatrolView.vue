@@ -8,20 +8,21 @@ import { useInterval } from '@/composables/useInterval'
 import { usePermission } from '@/composables/usePermission'
 import { useTable } from '@/composables/useTable'
 import type { Id } from '@/types/common'
-import type { PatrolFinding, PatrolReport, PatrolTarget } from '@/types/ai'
-import { formatTime } from '@/utils/format'
+import type { PatrolFinding, PatrolReport, PatrolReportItem, PatrolSummary } from '@/types/ai'
+import { formatNumber, formatTime } from '@/utils/format'
 import LevelIcon from '@/components/common/LevelIcon.vue'
-import MarkdownText from '@/components/ai/MarkdownText.vue'
+import NarrativeBlock from '@/components/ai/NarrativeBlock.vue'
 import DauDrawer from '@/views/ledger/components/DauDrawer.vue'
 
 /**
- * 运维值守：定时（默认每天 8:30）巡检在线率、离线设备、密钥到期、转发链路、缺数、未处理报警、待激活，
- * 每条发现给处置建议，等人确认或忽略。左边报告列表，右边报告详情；「立即巡检」后在跑完之前每 3 秒刷新一次。
+ * 运维值守：定时（默认每天 8:30）巡检在线率、离线、密钥、时钟、缺数、转发链路和积压、未处理报警、待激活和未登记设备，
+ * 每条发现给处置建议（文字后端已按当前语言给出），等人确认或忽略。左边报告列表，右边报告详情。
+ * 「立即巡检」跑完直接返回报告；看到还没跑完的报告（定时巡检进行中）时每 3 秒刷新一次。
  */
 const { t, te } = useI18n()
 const { can } = usePermission()
 const router = useRouter()
-const canHandle = computed(() => can(['patrol:handle', 'patrol:manage']))
+const canHandle = computed(() => can('patrol:manage'))
 
 const table = useTable((q) => aiApi.patrolReports(q), {}, { pageSize: 20 })
 const current = shallowRef<PatrolReport | null>(null)
@@ -32,7 +33,7 @@ const busyFinding = ref<Id | null>(null)
 async function open(id: Id, quiet = false) {
   detailLoading.value = !quiet
   try {
-    current.value = await aiApi.patrolReport(id, quiet)
+    current.value = await aiApi.patrolReport(id)
   } catch {
     if (!quiet) current.value = null
   } finally {
@@ -43,12 +44,9 @@ async function open(id: Id, quiet = false) {
 async function run() {
   running.value = true
   try {
-    const r = await aiApi.runPatrol()
-    ElMessage.success(t('ai.patrol.started'))
-    await table.search()
-    const id = r && typeof r === 'object' ? r.id : r
-    if (id) await open(String(id))
-    else if (table.rows[0]) await open(table.rows[0].id)
+    current.value = await aiApi.runPatrol()
+    ElMessage.success(t('ai.patrol.done'))
+    void table.search()
   } catch {
     // 已提示
   } finally {
@@ -71,9 +69,17 @@ onMounted(async () => {
 })
 
 const findings = computed(() => current.value?.findings ?? [])
-const openCount = (r: PatrolReport): number | null =>
-  r.openCount ?? r.findings?.filter((f) => f.status === 'OPEN').length ?? null
-const findingCount = (r: PatrolReport) => r.findingCount ?? r.findings?.length ?? null
+
+/** 汇总一句话：在线 x / y（z%），发现 n 项、待处理 m 项 */
+function summaryText(s: PatrolSummary | null | undefined): string {
+  if (!s) return '—'
+  return t('ai.patrol.summaryLine', {
+    online: s.onlineCount,
+    total: s.dauCount,
+    rate: s.onlineRate == null ? '—' : formatNumber(s.onlineRate, 1),
+    findings: s.findingCount,
+  })
+}
 
 const levelText = (l: string) => (te(`ai.level.${l}`) ? t(`ai.level.${l}`) : l)
 const kindText = (k: string) => (te(`ai.patrol.kind.${k}`) ? t(`ai.patrol.kind.${k}`) : k)
@@ -117,27 +123,36 @@ async function handle(f: PatrolFinding, action: 'confirm' | 'ignore') {
 const dauDrawer = ref(false)
 const dauId = ref<Id | null>(null)
 
-/** 目标类型 → 跳转方式；数采仪直接在本页打开详情抽屉 */
-function targetAction(target: PatrolTarget | null): (() => void) | null {
+/**
+ * 目标链接：DAU 在本页打开数采仪抽屉；FORWARD 去转发页；PENDING 去数采仪台账的待激活 / 未登记页签；
+ * ORG 只有「未处理报警」能跳（去报警列表），其他按组织汇总的发现不跳。
+ */
+function targetAction(f: PatrolFinding): (() => void) | null {
+  const target = f.target
   if (!target) return null
-  const type = target.type.toUpperCase()
-  if (type === 'DAU' && target.id && can('dau:view'))
-    return () => {
-      dauId.value = target.id
-      dauDrawer.value = true
+  switch (target.type) {
+    case 'DAU':
+      return target.id && can('dau:view')
+        ? () => {
+            dauId.value = target.id
+            dauDrawer.value = true
+          }
+        : null
+    case 'FORWARD':
+      return can(['forward:view', 'forward:manage']) ? () => void router.push('/forward') : null
+    case 'PENDING': {
+      const tab = f.kind === 'PENDING_ACTIVATION' ? 'activation' : 'unknown'
+      return () => void router.push({ path: '/daus', query: { tab } })
     }
-  if (type === 'SITE' && target.id)
-    return () => void router.push({ name: 'site-detail', query: { id: target.id } })
-  if (type === 'ALARM') return () => void router.push({ path: '/alarms', query: { status: 'OPEN' } })
-  if (type.startsWith('FORWARD') || type === 'LINK') return () => void router.push('/forward')
-  if (type.startsWith('PUSH')) return () => void router.push('/push')
-  if (type === 'ACTIVATION') return () => void router.push({ path: '/daus', query: { tab: 'activation' } })
-  if (type === 'PENDING_DEVICE' || type === 'UNKNOWN_DEVICE')
-    return () => void router.push({ path: '/daus', query: { tab: 'unknown' } })
-  return null
+    case 'ORG':
+      return f.kind === 'OPEN_ALARMS' && can('alarm:view')
+        ? () => void router.push({ path: '/alarms', query: { status: 'OPEN' } })
+        : null
+    default:
+      return null
+  }
 }
-const targetType = (type: string) =>
-  te(`ai.patrol.target.${type.toUpperCase()}`) ? t(`ai.patrol.target.${type.toUpperCase()}`) : type
+const targetType = (type: string) => (te(`ai.patrol.target.${type}`) ? t(`ai.patrol.target.${type}`) : type)
 </script>
 
 <template>
@@ -163,14 +178,17 @@ const targetType = (type: string) =>
           :current-row-key="current?.id"
           size="small"
           class="patrol__table"
-          @row-click="(row: PatrolReport) => open(row.id)"
+          @row-click="(row: PatrolReportItem) => open(row.id)"
         >
           <el-table-column :label="t('ai.patrol.startedAt')" width="150">
             <template #default="{ row }">{{ formatTime(row.startedAt, 'MM-DD HH:mm') }}</template>
           </el-table-column>
-          <el-table-column :label="t('ai.patrol.summary')" min-width="160" show-overflow-tooltip>
+          <el-table-column :label="t('ai.patrol.summary')" min-width="170" show-overflow-tooltip>
             <template #default="{ row }">
-              <span v-if="row.finishedAt">{{ row.summary || '—' }}</span>
+              <span v-if="row.finishedAt" class="patrol__line">
+                <LevelIcon :level="row.level" />
+                {{ summaryText(row.summary) }}
+              </span>
               <span v-else class="muted">
                 <el-icon class="is-loading"><Loading /></el-icon>
                 {{ t('ai.patrol.running') }}
@@ -179,13 +197,8 @@ const targetType = (type: string) =>
           </el-table-column>
           <el-table-column :label="t('ai.patrol.open')" width="70" align="right">
             <template #default="{ row }">
-              <b v-if="openCount(row as PatrolReport)" class="text-danger">
-                {{ openCount(row as PatrolReport) }}
-              </b>
-              <span v-else class="muted">{{ openCount(row as PatrolReport) ?? '—' }}</span>
-              <span v-if="findingCount(row as PatrolReport) != null" class="muted">
-                /{{ findingCount(row as PatrolReport) }}
-              </span>
+              <b v-if="row.summary?.openCount" class="text-danger">{{ row.summary.openCount }}</b>
+              <span v-else class="muted">{{ row.summary?.openCount ?? '—' }}</span>
             </template>
           </el-table-column>
           <template #empty>
@@ -219,11 +232,37 @@ const targetType = (type: string) =>
               }}
             </span>
           </h3>
-          <p v-if="current.summary" class="patrol__summary">{{ current.summary }}</p>
-          <div v-if="current.narrative" class="patrol__narrative">
-            <div class="muted patrol__label">{{ t('ai.patrol.narrative') }}</div>
-            <MarkdownText :text="current.narrative" />
+          <div v-if="current.summary" class="patrol__stats">
+            <span>
+              {{
+                t('ai.patrol.stat.online', {
+                  online: current.summary.onlineCount,
+                  total: current.summary.dauCount,
+                })
+              }}
+            </span>
+            <span>
+              {{
+                t('ai.patrol.stat.rate', {
+                  rate:
+                    current.summary.onlineRate == null ? '—' : formatNumber(current.summary.onlineRate, 1),
+                })
+              }}
+            </span>
+            <span :class="{ 'text-danger': current.summary.errorCount > 0 }">
+              {{ t('ai.patrol.stat.error', { n: current.summary.errorCount }) }}
+            </span>
+            <span>{{ t('ai.patrol.stat.warn', { n: current.summary.warnCount }) }}</span>
+            <span>{{ t('ai.patrol.stat.open', { n: current.summary.openCount }) }}</span>
+            <span v-if="current.triggeredBy || current.trigger" class="muted">
+              {{
+                t(current.trigger === 'MANUAL' ? 'ai.patrol.manual' : 'ai.patrol.auto', {
+                  user: current.triggeredBy ?? '',
+                })
+              }}
+            </span>
           </div>
+          <NarrativeBlock :text="current.narrative" :by-model="current.narrativeByModel" />
 
           <div class="patrol__label patrol__label--t">
             {{ t('ai.patrol.findings', { n: findings.length }) }}
@@ -255,10 +294,10 @@ const targetType = (type: string) =>
                     {{ t('ai.patrol.targetLabel', { type: targetType(f.target.type) }) }}
                   </span>
                   <el-link
-                    v-if="targetAction(f.target)"
+                    v-if="targetAction(f)"
                     type="primary"
                     underline="never"
-                    @click="targetAction(f.target)?.()"
+                    @click="targetAction(f)?.()"
                   >
                     {{ f.target.name || f.target.id }}
                   </el-link>
@@ -322,16 +361,17 @@ const targetType = (type: string) =>
   font-weight: 400;
 }
 
-.patrol__summary {
-  margin: 0 0 10px;
-  font-size: 14px;
+.patrol__stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  font-size: 13.5px;
 }
 
-.patrol__narrative {
-  padding: 10px 12px;
-  margin-bottom: 10px;
-  background: var(--el-fill-color-lighter);
-  border-radius: 6px;
+.patrol__line {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
 }
 
 .patrol__label {

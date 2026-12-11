@@ -5,11 +5,11 @@ import { aiApi } from '@/api/ai'
 import type { FrameExplanation } from '@/types/ai'
 import FrameView from '@/components/hj212/FrameView.vue'
 import LevelIcon from '@/components/common/LevelIcon.vue'
-import MarkdownText from './MarkdownText.vue'
+import NarrativeBlock from './NarrativeBlock.vue'
 
 /**
  * 报文解读：规则和协议库逐条检查（版本位、长度、CRC、分隔符、DataTime、ST / CN、加密、版本差异），
- * 配了模型时再附一段讲解。密钥只用于解密，不进日志、不发给模型。
+ * 再附一段讲解（配了模型是模型讲的，否则是规则小结）。密钥只用于解密，不进日志、不发给模型。
  */
 const props = defineProps<{ frame: string; version?: string | null; secret?: string | null }>()
 const visible = defineModel<boolean>({ required: true })
@@ -49,9 +49,7 @@ watch(visible, (v) => {
           <span>{{ c.message }}</span>
         </div>
         <div v-if="!result.checks?.length" class="muted">{{ t('ai.assist.noChecks') }}</div>
-        <div class="assist__t">{{ t('ai.assist.narrative') }}</div>
-        <MarkdownText v-if="result.narrative" :text="result.narrative" />
-        <div v-else class="muted">{{ t('ai.assist.noNarrative') }}</div>
+        <NarrativeBlock :text="result.narrative" :by-model="result.narrativeByModel" />
       </template>
     </div>
     <template #footer>

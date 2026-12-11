@@ -12,15 +12,17 @@ import type { ModelForm, ModelProvider, ModelView } from '@/types/ai'
 import { formatTime } from '@/utils/format'
 import AiStatusAlert from '@/components/ai/AiStatusAlert.vue'
 import McpKeyTab from './McpKeyTab.vue'
+import CallLogTab from './CallLogTab.vue'
+import ToolLogTab from './ToolLogTab.vue'
 
 /**
  * 模型设置：OpenAI 兼容接口（含 Ollama 和各家兼容端点）和 Claude，可以配多个、选一个默认。
  * key 加密存库、只写不读，列表只显示指纹；模型地址默认不允许本机和内网，要用本地模型需在配置里放行。
- * MCP 密钥放在第二个页签。
+ * 另有 MCP 密钥、模型调用日志、工具调用日志三个页签。
  */
 const { t } = useI18n()
 const ai = useAiStore()
-const tab = ref<'models' | 'mcp'>('models')
+const tab = ref<'models' | 'mcp' | 'calls' | 'tools'>('models')
 const list = useList(() => aiApi.models())
 
 const BASE_URL_HINT: Record<ModelProvider, string> = {
@@ -44,20 +46,28 @@ const rules = computed<FormRules>(() => ({
   name: [{ required: true, message: t('ai.model.nameRequired') }],
   model: [{ required: true, message: t('ai.model.modelRequired') }],
 }))
-/** 编辑时：原来的 key 指纹；勾了「清除」就把 key 置空 */
+/** 编辑时原来的 key 指纹、接口地址和类型：换了地址或类型必须重新填 key（后端会拒绝沿用旧 key） */
 const editingFingerprint = ref<string | null>(null)
-const clearKey = ref(false)
+const original = ref<{ baseUrl: string; provider: ModelProvider } | null>(null)
+const keyAgain = computed(
+  () =>
+    !!editingFingerprint.value &&
+    !!original.value &&
+    !dialog.form.apiKey?.trim() &&
+    (original.value.baseUrl !== dialog.form.baseUrl.trim() ||
+      original.value.provider !== dialog.form.provider),
+)
 const testing = ref<string | null>(null)
 
 function create() {
   editingFingerprint.value = null
-  clearKey.value = false
+  original.value = null
   dialog.open()
 }
 
 function edit(row: ModelView) {
   editingFingerprint.value = row.apiKeyFingerprint
-  clearKey.value = false
+  original.value = { baseUrl: row.baseUrl ?? '', provider: row.provider }
   dialog.open(row.id, {
     name: row.name,
     provider: row.provider,
@@ -65,8 +75,8 @@ function edit(row: ModelView) {
     model: row.model,
     apiKey: null,
     temperature: row.temperature ?? 0.2,
-    maxTokens: row.maxTokens ?? 4096,
-    timeoutSec: row.timeoutSec ?? 60,
+    maxTokens: row.maxTokens,
+    timeoutSec: row.timeoutSec,
     enabled: row.enabled,
     remark: row.remark ?? '',
   })
@@ -74,9 +84,8 @@ function edit(row: ModelView) {
 
 async function save() {
   const ok = await dialog.submit((f, id) => {
-    // key 只写：没填不改（null），勾了清除传空串
-    const apiKey = clearKey.value ? '' : f.apiKey ? f.apiKey : id ? null : ''
-    const body = { ...f, apiKey, baseUrl: f.baseUrl.trim() }
+    // key 只写：留空表示不改
+    const body = { ...f, apiKey: f.apiKey?.trim() || null, baseUrl: f.baseUrl.trim() }
     return id ? aiApi.updateModel(id, body) : aiApi.createModel(body)
   })
   if (ok) {
@@ -89,10 +98,9 @@ async function test(row: ModelView) {
   testing.value = row.id
   try {
     const r = await aiApi.testModel(row.id)
-    const success = r.success ?? r.ok ?? false
-    if (success)
-      ElMessage.success(t('ai.model.testOk', { ms: r.latencyMs ?? '—', reply: (r.reply ?? '').slice(0, 80) }))
-    else ElMessage.error(t('ai.model.testFailed', { error: r.error ?? r.message ?? '' }))
+    if (r.success)
+      ElMessage.success(t('ai.model.testOk', { ms: r.latencyMs, reply: (r.reply ?? '').slice(0, 80) }))
+    else ElMessage.error(t('ai.model.testFailed', { error: r.error ?? '' }))
   } catch {
     // 已提示
   } finally {
@@ -222,6 +230,12 @@ const providerLabel = (p: string) => (p === 'CLAUDE' ? 'Claude' : t('ai.model.op
         <el-tab-pane :label="t('ai.mcp.tab')" name="mcp" lazy>
           <McpKeyTab />
         </el-tab-pane>
+        <el-tab-pane :label="t('ai.log.callsTab')" name="calls" lazy>
+          <CallLogTab />
+        </el-tab-pane>
+        <el-tab-pane :label="t('ai.log.toolsTab')" name="tools" lazy>
+          <ToolLogTab />
+        </el-tab-pane>
       </el-tabs>
     </div>
 
@@ -254,16 +268,14 @@ const providerLabel = (p: string) => (p === 'CLAUDE' ? 'Claude' : t('ai.model.op
             type="password"
             show-password
             autocomplete="new-password"
-            :disabled="clearKey"
             :placeholder="
               editingFingerprint
                 ? t('ai.model.keyKeep', { fingerprint: editingFingerprint })
                 : t('ai.model.keyOptional')
             "
           />
-          <el-checkbox v-if="editingFingerprint" v-model="clearKey" class="form-note">
-            {{ t('ai.model.keyClear') }}
-          </el-checkbox>
+          <div v-if="keyAgain" class="form-note text-danger">{{ t('ai.model.keyAgain') }}</div>
+          <div v-else-if="editingFingerprint" class="muted form-note">{{ t('ai.model.keyNote') }}</div>
         </el-form-item>
         <el-form-item :label="t('ai.model.model')" prop="model">
           <el-input
@@ -283,7 +295,7 @@ const providerLabel = (p: string) => (p === 'CLAUDE' ? 'Claude' : t('ai.model.op
           />
         </el-form-item>
         <el-form-item :label="t('ai.model.maxTokens')">
-          <el-input-number v-model="dialog.form.maxTokens" :min="64" :max="200000" :step="512" />
+          <el-input-number v-model="dialog.form.maxTokens" :min="64" :max="128000" :step="512" />
         </el-form-item>
         <el-form-item :label="t('ai.model.timeoutSec')">
           <el-input-number v-model="dialog.form.timeoutSec" :min="5" :max="600" />

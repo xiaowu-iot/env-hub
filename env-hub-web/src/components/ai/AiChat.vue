@@ -55,8 +55,18 @@ function scrollDown() {
   void nextTick(() => scroller.value?.scrollTo({ top: scroller.value.scrollHeight }))
 }
 
-function onEvent(item: ChatItem, e: ChatEvent) {
+/** 一轮没有正常结束的原因，文案在 ai.chat.stop.<原因> */
+const STOP_REASONS = ['STEP_LIMIT', 'TOKEN_BUDGET', 'TIMEOUT', 'TRUNCATED', 'REFUSED', 'FAILED']
+
+function onEvent(item: ChatItem, e: ChatEvent, signal: AbortSignal) {
   switch (e.type) {
+    case 'start': {
+      if (signal.aborted) break
+      const first = conversationId.value !== e.conversationId
+      conversationId.value = e.conversationId
+      if (first) emit('conversation', e.conversationId, e.title)
+      break
+    }
     case 'text':
       item.text += e.text
       break
@@ -64,18 +74,10 @@ function onEvent(item: ChatItem, e: ChatEvent) {
       item.tools.push({ callId: e.callId, tool: e.tool, arguments: e.arguments, done: false })
       break
     case 'tool_result': {
+      const result = { done: true, ok: e.outcome !== 'ERROR', summary: e.summary, durationMs: e.durationMs }
       const step = item.tools.find((s) => s.callId === e.callId)
-      if (step) Object.assign(step, { done: true, ok: e.ok, summary: e.summary, durationMs: e.durationMs })
-      else
-        item.tools.push({
-          callId: e.callId,
-          tool: e.tool ?? '',
-          arguments: null,
-          done: true,
-          ok: e.ok,
-          summary: e.summary,
-          durationMs: e.durationMs,
-        })
+      if (step) Object.assign(step, result)
+      else item.tools.push({ callId: e.callId, tool: e.tool, arguments: null, ...result })
       break
     }
     case 'confirm':
@@ -85,7 +87,11 @@ function onEvent(item: ChatItem, e: ChatEvent) {
       item.error = e.message || t('ai.chat.failed')
       break
     case 'done':
-      if (conversationId.value) emit('conversation', conversationId.value, e.title ?? null)
+      // 流式片段可能不全，以 done 里的全文为准
+      if (e.text) item.text = e.text
+      if (e.stop !== 'FINISHED' && !item.error)
+        item.error = STOP_REASONS.includes(e.stop) ? t(`ai.chat.stop.${e.stop}`) : e.stop
+      if (!signal.aborted) emit('conversation', e.conversationId, null)
       break
   }
   scrollDown()
@@ -106,13 +112,7 @@ async function send(text = input.value) {
   try {
     await aiApi.chat(
       { conversationId: conversationId.value, message },
-      (e) => onEvent(item, e),
-      (id) => {
-        if (controller.signal.aborted) return
-        const first = !conversationId.value
-        conversationId.value = id
-        if (first) emit('conversation', id, null)
-      },
+      (e) => onEvent(item, e, controller.signal),
       controller.signal,
     )
   } catch (e) {
@@ -141,7 +141,7 @@ function newConversation() {
   input.value = ''
 }
 
-/** 把存档的消息还原成界面上的对话（工具结果挂到上一条助手消息下） */
+/** 把存档的消息还原成界面上的对话：工具结果挂到上一条助手消息下，确认卡片用消息里带的当前状态 */
 async function load(c: ConversationView) {
   stop()
   loadingHistory.value = true
@@ -150,15 +150,12 @@ async function load(c: ConversationView) {
   try {
     const messages: MessageView[] = await aiApi.messages(c.id)
     const restored: ChatItem[] = []
-    /** 动作 ID → 所在助手消息的下标 */
-    const actionIds = new Map<Id, number>()
     let current: ChatItem | null = null
     for (const m of messages) {
-      const role = String(m.role ?? '').toUpperCase()
-      if (role === 'USER') {
+      if (m.role === 'USER') {
         current = null
         restored.push({ role: 'user', text: m.content ?? '', tools: [], actions: [] })
-      } else if (role === 'ASSISTANT') {
+      } else if (m.role === 'ASSISTANT') {
         if (!current) {
           current = { role: 'assistant', text: '', tools: [], actions: [] }
           restored.push(current)
@@ -170,28 +167,16 @@ async function load(c: ConversationView) {
       } else if (current) {
         const step = current.tools.find((s) => s.callId === m.toolCallId)
         if (step) Object.assign(step, { ok: !m.error, summary: m.content?.slice(0, 300) ?? null })
-        if (m.actionId) actionIds.set(m.actionId, restored.length - 1)
+        if (m.action && !current.actions.some((a) => a.id === m.action!.id)) current.actions.push(m.action)
       }
     }
     if (conversationId.value !== c.id) return
     items.value = restored
     scrollDown()
-    if (actionIds.size) await restoreActions(c.id, actionIds)
   } catch {
     // 已提示
   } finally {
     loadingHistory.value = false
-  }
-}
-
-/** 存档里只有动作 ID：从待确认动作列表里找回卡片（只找最近 100 条） */
-async function restoreActions(id: Id, wanted: Map<Id, number>) {
-  const page = await aiApi.actions({ page: 1, size: 100 }).catch(() => null)
-  if (!page || conversationId.value !== id) return
-  for (const a of page.items) {
-    const index = wanted.get(a.id)
-    const item = index == null ? undefined : items.value[index]
-    if (item && !item.actions.some((x) => x.id === a.id)) item.actions.push(a)
   }
 }
 
@@ -284,7 +269,7 @@ defineExpose({ newConversation, load, stop, conversationId })
       />
       <el-button v-if="busy" type="danger" plain @click="stop">
         <el-icon><VideoPause /></el-icon>
-        {{ t('ai.chat.stop') }}
+        {{ t('ai.chat.stopButton') }}
       </el-button>
       <el-button v-else type="primary" :disabled="!input.trim() || !ready" @click="send()">
         <el-icon><Promotion /></el-icon>

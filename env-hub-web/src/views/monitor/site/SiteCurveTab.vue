@@ -207,7 +207,11 @@ async function exportData(format: 'csv' | 'xlsx') {
           </el-dropdown-menu>
         </template>
       </el-dropdown>
-      <el-button v-if="aiAvailable" :disabled="!options.length" @click="anomalyOpen = true">
+      <el-button
+        v-if="aiAvailable && can('data:view')"
+        :disabled="!options.length"
+        @click="anomalyOpen = true"
+      >
         <el-icon><MagicStick /></el-icon>
         {{ t('monitor.data.anomaly') }}
       </el-button>

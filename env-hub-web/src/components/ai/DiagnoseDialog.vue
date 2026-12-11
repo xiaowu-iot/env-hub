@@ -3,19 +3,19 @@ import { ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { aiApi } from '@/api/ai'
 import type { Id } from '@/types/common'
-import type { DiagnosisCause, DiagnosisResult } from '@/types/ai'
+import type { DiagnosisResult } from '@/types/ai'
 import JsonBlock from '@/components/common/JsonBlock.vue'
 import LevelIcon from '@/components/common/LevelIcon.vue'
 import EvidenceList from './EvidenceList.vue'
-import MarkdownText from './MarkdownText.vue'
+import NarrativeBlock from './NarrativeBlock.vue'
 
 /**
  * 接入诊断：后端按设备状态、最近报文、上下线、命令、密钥事件、未登记 / 未鉴权帧给出结论和可能原因，
- * 每个原因带证据和处理建议；配了模型时再附讲解。
+ * 每个原因带依据和处理建议（文字已按当前语言），最后是讲解（模型讲的或规则小结）。
  */
 const props = defineProps<{ dauId: Id | null; title?: string | null }>()
 const visible = defineModel<boolean>({ required: true })
-const { t, te } = useI18n()
+const { t } = useI18n()
 const loading = ref(false)
 const result = shallowRef<DiagnosisResult | null>(null)
 
@@ -36,13 +36,11 @@ watch(visible, (v) => {
   if (v) void load()
 })
 
-/** 原因名称：后端给了文字就用，没有就按代码查文案，再没有显示代码 */
-function causeTitle(c: DiagnosisCause): string {
-  if (c.title) return c.title
-  if (te(`ai.cause.${c.code}`)) return t(`ai.cause.${c.code}`)
-  return c.message || c.code
+const ALERT_TYPE: Record<string, 'success' | 'warning' | 'error'> = {
+  OK: 'success',
+  WARN: 'warning',
+  ERROR: 'error',
 }
-const verdictText = (v: string) => (te(`ai.cause.${v}`) ? t(`ai.cause.${v}`) : v)
 </script>
 
 <template>
@@ -54,13 +52,18 @@ const verdictText = (v: string) => (te(`ai.cause.${v}`) ? t(`ai.cause.${v}`) : v
   >
     <div v-loading="loading" class="assist">
       <template v-if="result">
-        <el-alert type="info" :closable="false" show-icon :title="verdictText(result.verdict)" />
+        <el-alert
+          :type="ALERT_TYPE[result.level] ?? 'info'"
+          :closable="false"
+          show-icon
+          :title="result.verdict"
+        />
         <div class="assist__t">{{ t('ai.assist.causes') }}</div>
         <div v-if="!result.causes?.length" class="muted">{{ t('ai.assist.noCauses') }}</div>
         <div v-for="(c, i) in result.causes" :key="i" class="cause">
           <div class="cause__head">
             <LevelIcon :level="c.level" :size="18" />
-            <b>{{ causeTitle(c) }}</b>
+            <b>{{ c.title || c.code }}</b>
             <span class="muted mono">{{ c.code }}</span>
           </div>
           <div class="cause__body">
@@ -74,9 +77,7 @@ const verdictText = (v: string) => (te(`ai.cause.${v}`) ? t(`ai.cause.${v}`) : v
             </div>
           </div>
         </div>
-        <div class="assist__t">{{ t('ai.assist.narrative') }}</div>
-        <MarkdownText v-if="result.narrative" :text="result.narrative" />
-        <div v-else class="muted">{{ t('ai.assist.noNarrative') }}</div>
+        <NarrativeBlock :text="result.narrative" :by-model="result.narrativeByModel" />
         <el-collapse v-if="result.facts" class="assist__facts">
           <el-collapse-item :title="t('ai.assist.facts')">
             <JsonBlock :value="result.facts" max-height="240px" />

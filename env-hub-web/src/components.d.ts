@@ -94,6 +94,7 @@ declare module 'vue' {
     LevelIcon: typeof import('./components/common/LevelIcon.vue')['default']
     MarkdownText: typeof import('./components/ai/MarkdownText.vue')['default']
     MultiObjectSelect: typeof import('./components/ledger/MultiObjectSelect.vue')['default']
+    NarrativeBlock: typeof import('./components/ai/NarrativeBlock.vue')['default']
     OrgTreeSelect: typeof import('./components/common/OrgTreeSelect.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']

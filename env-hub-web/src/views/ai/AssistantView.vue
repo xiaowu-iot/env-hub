@@ -85,7 +85,7 @@ onMounted(async () => {
           >
             <div class="conv__title ellipsis">{{ c.title || t('ai.chat.untitled') }}</div>
             <div class="conv__meta muted">
-              <span>{{ formatRelative(c.lastActiveAt ?? c.updatedAt ?? c.createdAt) }}</span>
+              <span>{{ formatRelative(c.lastActiveAt ?? c.createdAt) }}</span>
               <el-button link type="danger" size="small" class="conv__del" @click.stop="remove(c)">
                 <el-icon><Delete /></el-icon>
               </el-button>

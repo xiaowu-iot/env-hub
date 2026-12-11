@@ -13,14 +13,11 @@ export const useAiStore = defineStore('ai', () => {
   let loading: Promise<void> | null = null
 
   const enabled = computed(() => !!status.value?.enabled)
-  /** 开着而且有可用模型，对话才能用 */
-  const ready = computed(
-    () => enabled.value && !!(status.value?.modelConfigured ?? status.value?.chatReady ?? false),
-  )
+  /** 开着而且有生效的默认模型，对话才能用 */
+  const ready = computed(() => enabled.value && !!status.value?.modelConfigured)
   const defaultModelName = computed(() => {
     const m = status.value?.defaultModel
-    if (!m) return ''
-    return typeof m === 'string' ? m : (m.name ?? m.model ?? '')
+    return m ? `${m.name} (${m.model})` : ''
   })
 
   function loadStatus(force = false): Promise<void> {
