@@ -61,7 +61,7 @@ const selected = computed(() => sites.value.find((s) => s.siteId === selectedId.
 const stateLabel = (s: SiteState) => t(`monitor.state.${s}`)
 
 function openDetail(id: Id) {
-  void router.push({ name: 'site-detail', params: { id } })
+  void router.push({ name: 'site-detail', query: { id } })
 }
 </script>
 

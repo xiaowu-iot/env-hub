@@ -20,7 +20,7 @@ import type {
   ValiditySummary,
 } from '@/types/data'
 import type { SiteType } from '@/types/ledger'
-import { formatRate, hourIso, VALIDITY_COLOR, VALIDITY_STATUSES } from '@/utils/data'
+import { formatRate, VALIDITY_COLOR, VALIDITY_STATUSES } from '@/utils/data'
 import { formatTime } from '@/utils/format'
 import { SITE_TYPES } from '@/utils/hj212'
 import OrgTreeSelect from '@/components/common/OrgTreeSelect.vue'
@@ -98,14 +98,21 @@ onMounted(() => {
 const site = computed(() => summary.value.find((s) => s.siteId === siteId.value) ?? null)
 
 const counts = computed(() => {
-  const out: Record<ValidityStatus, number> = { VALID: 0, INVALID: 0, MISSING: 0, STOPPED: 0, PENDING: 0 }
+  const out: Record<ValidityStatus, number> = {
+    VALID: 0,
+    INVALID: 0,
+    MISSING: 0,
+    STOPPED: 0,
+    PENDING: 0,
+    NONE: 0,
+  }
   for (const d of days.value) for (const h of d.hours) out[h.status]++
   return out
 })
 const rate = computed(() => {
   const c = counts.value
   const base = c.VALID + c.INVALID + c.MISSING
-  return base ? c.VALID / base : null
+  return base ? (c.VALID * 100) / base : null
 })
 
 // ---------------- 补采 ----------------
@@ -120,11 +127,13 @@ function selectAllMissing() {
 async function backfill() {
   const id = siteId.value
   if (!id || !selected.value.length) return
+  // 用后端给的小时时刻，不按浏览器时区换算（浏览器和平台可能不在一个时区）
+  const atOf = new Map<string, string>(
+    days.value.flatMap((d) => d.hours.map((h) => [`${d.date}|${h.hour}`, h.at])),
+  )
   const hours = selected.value
-    .map((k) => {
-      const [date, h] = k.split('|')
-      return hourIso(date ?? '', Number(h))
-    })
+    .map((k) => atOf.get(k))
+    .filter((x): x is string => !!x)
     .sort()
   submitting.value = true
   try {
@@ -266,7 +275,7 @@ const siteTypes: SiteType[] = SITE_TYPES
             @click="siteId = s.siteId"
           >
             <span class="ellipsis" :title="s.siteName">{{ s.siteName }}</span>
-            <span class="mono" :class="{ 'text-danger': (s.validRate ?? 1) < 0.9 }">
+            <span class="mono" :class="{ 'text-danger': (s.validRate ?? 100) < 90 }">
               {{ formatRate(s.validRate) }}%
             </span>
             <span class="mono" :class="{ 'text-danger': s.missingHours > 0 }">{{ s.missingHours }}</span>
@@ -373,7 +382,7 @@ const siteTypes: SiteType[] = SITE_TYPES
         </el-table-column>
         <el-table-column :label="t('monitor.backfill.periodCol')" width="130">
           <template #default="{ row }">
-            {{ t(`monitor.period.${row.period}`) }}
+            {{ row.period ? t(`monitor.period.${row.period}`) : '' }}
             <span class="mono muted">{{ cnOf(row.period) }}</span>
           </template>
         </el-table-column>
@@ -394,7 +403,9 @@ const siteTypes: SiteType[] = SITE_TYPES
         <el-table-column :label="t('monitor.backfill.attempts')" width="80" align="right" prop="attempts" />
         <el-table-column :label="t('ledger.command.dataCount')" width="80" align="right" prop="dataCount" />
         <el-table-column :label="t('ledger.command.sourceLabel')" width="80">
-          <template #default="{ row }">{{ t(`monitor.backfill.source.${row.source}`) }}</template>
+          <template #default="{ row }">
+            {{ row.source ? t(`monitor.backfill.source.${row.source}`) : '' }}
+          </template>
         </el-table-column>
         <el-table-column :label="t('common.label.createdAt')" width="150">
           <template #default="{ row }">

@@ -57,6 +57,8 @@ export interface CommandEvent {
   at: Instant
   kind: CommandEventKind
   summary: string | null
+  /** 按请求语言生成的说明，有就优先显示 */
+  text?: string | null
   data?: unknown
 }
 

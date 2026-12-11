@@ -159,6 +159,7 @@ export default {
       MISSING: 'Missing',
       STOPPED: 'Stopped',
       PENDING: 'Not yet due',
+      NONE: 'Not evaluated',
     },
     sites: 'Sites',
     validRate: 'Valid',

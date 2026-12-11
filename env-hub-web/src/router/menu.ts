@@ -141,7 +141,8 @@ export const menu: MenuEntry[] = [
 /** 不在菜单里、从别的页面进入的路由 */
 export const hiddenRoutes: RouteRecordRaw[] = [
   {
-    path: '/sites/:id',
+    // 只用一级路径（打包后资源走相对路径，二级路径刷新会找不到资源），站点 ID 放查询参数
+    path: '/site-detail',
     name: 'site-detail',
     component: () => import('@/views/monitor/SiteDetailView.vue'),
     meta: { title: 'menu.siteDetail', permission: 'monitor:view', hidden: true },

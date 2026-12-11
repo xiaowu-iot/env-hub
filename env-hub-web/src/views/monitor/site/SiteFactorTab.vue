@@ -72,7 +72,9 @@ const range = (i: Instrument) =>
         <template #default="{ row }">{{ row.lowerLimit ?? '—' }}</template>
       </el-table-column>
       <el-table-column :label="t('ledger.siteFactor.limitType')" width="90">
-        <template #default="{ row }">{{ t(`ledger.limitType.${row.limitType}`) }}</template>
+        <template #default="{ row }">
+          {{ row.limitType ? t(`ledger.limitType.${row.limitType}`) : '—' }}
+        </template>
       </el-table-column>
       <el-table-column :label="t('ledger.siteFactor.consecutiveN')" width="90" align="right">
         <template #default="{ row }">{{ row.consecutiveN ?? '—' }}</template>

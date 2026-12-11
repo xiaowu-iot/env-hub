@@ -18,6 +18,7 @@ export const VALIDITY_COLOR: Record<ValidityStatus, string> = {
   MISSING: '#e5484d',
   STOPPED: '#a3a7ae',
   PENDING: 'transparent',
+  NONE: 'var(--el-fill-color-light)',
 }
 
 export const VALIDITY_STATUSES: ValidityStatus[] = ['VALID', 'INVALID', 'MISSING', 'STOPPED', 'PENDING']
@@ -81,13 +82,8 @@ export function flagLevel(flag: string | null | undefined): 'ok' | 'warn' | 'bad
   return 'info'
 }
 
-/** 小时格子 → ISO：date 是平台时区的 YYYY-MM-DD，浏览器按本地时区解释 */
-export function hourIso(date: string, hour: number): string {
-  return dayjs(`${date} ${String(hour).padStart(2, '0')}:00:00`).toISOString()
-}
-
-/** 百分比显示：后端给 0~1 的比例 */
+/** 百分比显示：后端给 0~100 的百分数 */
 export function formatRate(rate: number | null | undefined, digits = 1): string {
   if (rate == null || !Number.isFinite(rate)) return '—'
-  return (rate * 100).toFixed(digits)
+  return rate.toFixed(digits)
 }

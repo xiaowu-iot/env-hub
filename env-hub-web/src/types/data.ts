@@ -29,8 +29,8 @@ export interface LatestFactor {
   factorCode: string
   name: string | null
   unit: string | null
-  value: number | null
-  zsValue: number | null
+  value: string | null
+  zsValue: string | null
   flag: string | null
   overLimit: boolean
   upperLimit: number | null
@@ -203,7 +203,8 @@ export interface DashboardOverview {
 
 // ---------------- 数据完整性、补采 ----------------
 
-export type ValidityStatus = 'VALID' | 'INVALID' | 'MISSING' | 'STOPPED' | 'PENDING'
+/** NONE：已经过去但不用判定的小时（登记之前、停用、没配置因子），后端给 null，接口层转成 NONE */
+export type ValidityStatus = 'VALID' | 'INVALID' | 'MISSING' | 'STOPPED' | 'PENDING' | 'NONE'
 
 export interface ValiditySummary {
   siteId: Id
@@ -216,6 +217,8 @@ export interface ValiditySummary {
 
 export interface ValidityHour {
   hour: number
+  /** 这一小时开始的时刻（平台时区换算好的），补采用它 */
+  at: Instant
   status: ValidityStatus
   missingFactors: string[]
   invalidFactors: string[]

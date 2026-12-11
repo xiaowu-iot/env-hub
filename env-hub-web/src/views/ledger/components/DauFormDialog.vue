@@ -34,6 +34,7 @@ const dialog = useFormDialog<DauForm>({
   password: '',
   initialKey: '',
   remark: '',
+  unknownFactorPolicy: 'KEEP',
 })
 const { can } = usePermission()
 /** 编辑时显示「已登记密码，留空不修改」 */
@@ -99,6 +100,7 @@ function open(dau?: Dau) {
     password: '',
     initialKey: '',
     remark: dau.remark ?? '',
+    unknownFactorPolicy: dau.unknownFactorPolicy ?? 'KEEP',
   })
 }
 
@@ -242,6 +244,12 @@ defineExpose({ open })
       </el-form-item>
       <el-form-item label="MAC">
         <el-input v-model="dialog.form.mac" maxlength="32" class="mono" />
+      </el-form-item>
+      <el-form-item :label="t('ledger.dau.unknownFactorPolicy')" class="full">
+        <el-radio-group v-model="dialog.form.unknownFactorPolicy">
+          <el-radio value="KEEP">{{ t('ledger.dau.unknownFactor.KEEP') }}</el-radio>
+          <el-radio value="DROP">{{ t('ledger.dau.unknownFactor.DROP') }}</el-radio>
+        </el-radio-group>
       </el-form-item>
       <el-form-item :label="t('common.label.remark')" class="full">
         <el-input v-model="dialog.form.remark" type="textarea" maxlength="255" />

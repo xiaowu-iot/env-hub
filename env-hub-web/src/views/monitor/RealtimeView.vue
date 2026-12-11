@@ -81,7 +81,7 @@ const shown = computed(() =>
 const FLAGS = ['N', 'C', 'M', 'D', 'T', 'F']
 
 function open(id: Id) {
-  void router.push({ name: 'site-detail', params: { id } })
+  void router.push({ name: 'site-detail', query: { id } })
 }
 
 const versionOf = (s: LatestSite, f: LatestFactor) =>

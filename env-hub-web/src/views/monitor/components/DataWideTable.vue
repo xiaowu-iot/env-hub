@@ -220,7 +220,7 @@ defineExpose({ reload: () => table.load() })
           <span v-else class="muted">—</span>
         </template>
       </el-table-column>
-      <el-table-column :label="t('monitor.data.receivedAt')" width="140">
+      <el-table-column v-if="period === 'RTD'" :label="t('monitor.data.receivedAt')" width="140">
         <template #default="{ row }">
           <span class="mono muted">{{ formatTime(row.receivedAt, 'MM-DD HH:mm:ss') }}</span>
         </template>

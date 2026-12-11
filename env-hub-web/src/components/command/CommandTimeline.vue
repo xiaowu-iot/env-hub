@@ -54,6 +54,14 @@ function typeOf(e: CommandEvent) {
 const kindLabel = (k: CommandEventKind) =>
   te(`command.timeline.kind.${k}`) ? t(`command.timeline.kind.${k}`) : k
 const running = computed(() => !!props.detail && !isFinal(props.detail.status))
+
+/** 回传数据的字段（如 1011 的 SystemTime），最多列 8 个 */
+function dataText(e: CommandEvent): string {
+  if (e.kind !== 'DATA' || !e.data || typeof e.data !== 'object') return ''
+  const entries = Object.entries(e.data as Record<string, unknown>)
+  const shown = entries.slice(0, 8).map(([k, v]) => `${k}=${String(v)}`)
+  return shown.join('; ') + (entries.length > 8 ? ' …' : '')
+}
 </script>
 
 <template>
@@ -73,7 +81,8 @@ const running = computed(() => !!props.detail && !isFinal(props.detail.status))
         placement="top"
       >
         <div class="tl-kind">{{ kindLabel(e.kind) }}</div>
-        <div v-if="e.summary" class="muted tl-summary">{{ e.summary }}</div>
+        <div v-if="e.text || e.summary" class="muted tl-summary">{{ e.text || e.summary }}</div>
+        <div v-if="dataText(e)" class="mono tl-summary">{{ dataText(e) }}</div>
       </el-timeline-item>
       <el-timeline-item v-if="running" type="info" hollow>
         <span class="muted">{{ t('command.timeline.waiting') }}</span>

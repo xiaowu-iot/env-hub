@@ -156,6 +156,7 @@ export default {
       MISSING: '缺数',
       STOPPED: '停运',
       PENDING: '未到',
+      NONE: '不判定',
     },
     sites: '站点',
     validRate: '有效率',

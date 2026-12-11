@@ -50,7 +50,11 @@ export const dashboardApi = {
 export const validityApi = {
   summary: (query: { month: string; siteType?: SiteType | ''; orgId?: Id | '' }) =>
     http.get<ValiditySummary[]>('/validity/summary', query),
-  month: (siteId: Id, month: string) => http.get<ValidityMonth>('/validity', { siteId, month }),
+  month: async (siteId: Id, month: string) => {
+    const m = await http.get<ValidityMonth>('/validity', { siteId, month })
+    for (const d of m.days) for (const h of d.hours) h.status = h.status ?? 'NONE'
+    return m
+  },
   recalc: (siteId: Id, begin: string, end: string) => http.post('/validity/recalc', { siteId, begin, end }),
 }
 

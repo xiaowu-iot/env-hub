@@ -122,6 +122,8 @@ export default {
     keepUnchanged: '留空不修改',
     commSection: '通信',
     commType: '通信方式',
+    unknownFactorPolicy: '未知因子',
+    unknownFactor: { KEEP: '保留入库并提示', DROP: '丢弃' },
     timeout: '超时（秒）',
     timeoutRetries: '超时（秒）/ 重发',
     retries: '重发次数',

@@ -143,7 +143,7 @@ function onKeyChanged() {
               <span :class="['status-dot', online ? 'online' : 'offline']" />
               {{ online ? t('common.state.online') : t('common.state.offline') }}
               <span v-if="state?.connections && state.connections > 1" class="muted ml-6">
-                {{ t('ledger.dau.connections', { n: state.connections }) }}
+                {{ t('ledger.dau.connections', { n: state.connections }, state.connections) }}
               </span>
             </el-descriptions-item>
             <el-descriptions-item :label="t('ledger.dau.lastSeen')">

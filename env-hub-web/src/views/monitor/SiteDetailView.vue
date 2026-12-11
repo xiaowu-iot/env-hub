@@ -36,7 +36,7 @@ const router = useRouter()
 const { can } = usePermission()
 const factorStore = useFactorStore()
 
-const siteId = computed<Id>(() => String(route.params.id ?? ''))
+const siteId = computed<Id>(() => String(route.query.id ?? ''))
 const tab = computed<Tab>({
   get: () => {
     const q = String(route.query.tab ?? '') as Tab
@@ -127,7 +127,7 @@ const stText = computed(() => {
 
 function switchSite(id: Id | '' | null | undefined) {
   if (id && id !== siteId.value)
-    void router.push({ name: 'site-detail', params: { id }, query: { tab: route.query.tab } })
+    void router.push({ name: 'site-detail', query: { id, tab: route.query.tab } })
 }
 
 function goCommand() {
@@ -214,7 +214,7 @@ function goCommand() {
               <template v-if="online">
                 <span class="text-success">{{ t('common.state.online') }}</span>
                 <span v-if="state?.connections" class="muted">
-                  · {{ t('ledger.dau.connections', { n: state.connections }) }}
+                  · {{ t('ledger.dau.connections', { n: state.connections }, state.connections) }}
                 </span>
               </template>
               <span v-else class="text-danger">

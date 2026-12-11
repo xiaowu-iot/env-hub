@@ -57,7 +57,7 @@ const pct = (rate: number | null | undefined) => {
 }
 
 const barColor = (rate: number | null) =>
-  rate == null ? '#cbd5e1' : rate >= 0.95 ? '#4cb782' : rate >= 0.85 ? '#f0a030' : '#e5484d'
+  rate == null ? '#cbd5e1' : rate >= 95 ? '#4cb782' : rate >= 85 ? '#f0a030' : '#e5484d'
 
 const arrivalOption = computed<ChartOption>(() => {
   const hours = d.value?.arrivalByHour ?? []
@@ -87,7 +87,7 @@ const arrivalOption = computed<ChartOption>(() => {
         type: 'bar',
         barMaxWidth: 16,
         data: hours.map((h) => ({
-          value: h.rate == null ? null : Math.round(h.rate * 1000) / 10,
+          value: h.rate,
           itemStyle: { color: barColor(h.rate), borderRadius: [2, 2, 0, 0] },
         })),
       },
@@ -96,7 +96,7 @@ const arrivalOption = computed<ChartOption>(() => {
 })
 
 function openSite(id: Id) {
-  void router.push({ name: 'site-detail', params: { id } })
+  void router.push({ name: 'site-detail', query: { id } })
 }
 
 const detailVisible = ref(false)

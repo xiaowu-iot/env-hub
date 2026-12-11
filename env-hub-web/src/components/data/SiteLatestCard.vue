@@ -32,8 +32,9 @@ const encrypted = computed(() => props.site.daus.some((d) => d.encrypted))
 /** 超限时显示被越过的那条限值 */
 function limitOf(f: LatestFactor): number | null {
   if (!f.overLimit || f.value == null) return null
-  if (f.upperLimit != null && f.value > f.upperLimit) return f.upperLimit
-  if (f.lowerLimit != null && f.value < f.lowerLimit) return f.lowerLimit
+  const v = Number(f.value)
+  if (f.upperLimit != null && v > f.upperLimit) return f.upperLimit
+  if (f.lowerLimit != null && v < f.lowerLimit) return f.lowerLimit
   return f.upperLimit ?? f.lowerLimit
 }
 </script>

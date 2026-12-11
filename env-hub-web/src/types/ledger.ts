@@ -110,8 +110,12 @@ export interface Dau {
   autoCreated?: boolean
   activatedAt?: Instant | null
   remark?: string | null
+  /** 报文里出现字典之外的因子时：KEEP 保留入库并提示 / DROP 丢弃 */
+  unknownFactorPolicy?: UnknownFactorPolicy
   createdAt?: Instant | null
 }
+
+export type UnknownFactorPolicy = 'KEEP' | 'DROP'
 
 export interface DauForm {
   siteId: Id | ''
@@ -132,6 +136,7 @@ export interface DauForm {
   /** 只写：只在新建时提交（编辑时为 null），之后走登记初始密钥接口 */
   initialKey: string | null
   remark: string
+  unknownFactorPolicy: UnknownFactorPolicy
 }
 
 export type DauKeyKind = 'INITIAL' | 'CURRENT' | 'PREVIOUS'
