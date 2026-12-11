@@ -46,7 +46,13 @@ public final class SimulatedDevice {
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
     private static final DateTimeFormatter QN = DateTimeFormatter.ofPattern("yyyyMMddHHmmssSSS");
     private static final int MAX_BACKLOG = 10_000;
-    private static final int MAX_FETCH = 100;
+    /**
+     * 一条提取历史数据命令最多回多少条。平台补采一条命令最多 2 小时分钟数据（120 条）、24 条小时数据、31 条日数据，
+     * 这里留足余量；超过的不回数据，9012 回 ExeRtn=3（命令请求条件错误）。
+     */
+    static final int MAX_FETCH = 1500;
+    /** 1064 允许的分钟数据间隔（分钟），HJ 212—2017 / 2025 的 MinInterval 取值 */
+    private static final java.util.Set<Integer> MIN_INTERVALS = java.util.Set.of(1, 2, 3, 4, 5, 6, 10, 12, 15, 20, 30);
 
     private final SimulatorOptions opt;
     private final EventLoop loop;
@@ -73,6 +79,8 @@ public final class SimulatedDevice {
     private volatile boolean forcedOffline;
     private int rtdInterval;
     private int minuteInterval;
+    private ScheduledFuture<?> rtdTask;
+    private ScheduledFuture<?> minuteTask;
     private long lastQn;
     private LocalDateTime lastHour;
     private LocalDateTime lastDay;
@@ -142,14 +150,24 @@ public final class SimulatedDevice {
         return refilled.get();
     }
 
+    /** 现在的实时数据上报间隔（秒），平台下发 1062 后会变。 */
+    public int rtdIntervalSeconds() {
+        return rtdInterval;
+    }
+
+    /** 现在的分钟数据上报间隔（秒），平台下发 1064 后会变。 */
+    public int minuteIntervalSeconds() {
+        return minuteInterval;
+    }
+
     // ---------------- 生命周期 ----------------
 
     void start() {
         loop.execute(() -> {
             running = true;
             connect();
-            schedule(this::rtdTick, rtdInterval);
-            schedule(this::minuteTick, minuteInterval);
+            rtdTask = schedule(this::rtdTick, rtdInterval);
+            minuteTask = schedule(this::minuteTick, minuteInterval);
             if (versionCode == 2 && opt.heartbeatSeconds() > 0) {
                 schedule(this::heartbeat, opt.heartbeatSeconds());
             }
@@ -174,14 +192,16 @@ public final class SimulatedDevice {
         });
     }
 
-    private void schedule(Runnable task, int seconds) {
-        tasks.add(loop.scheduleAtFixedRate(() -> {
+    private ScheduledFuture<?> schedule(Runnable task, int seconds) {
+        ScheduledFuture<?> f = loop.scheduleAtFixedRate(() -> {
             try {
                 task.run();
             } catch (RuntimeException e) {
                 log.warn("{} task failed", name(), e);
             }
-        }, seconds, seconds, TimeUnit.SECONDS));
+        }, seconds, seconds, TimeUnit.SECONDS);
+        tasks.add(f);
+        return f;
     }
 
     private void connect() {
@@ -422,9 +442,30 @@ public final class SimulatedDevice {
                 replyExe(req, 1);
             }
             case Hj212Commands.SET_RTD_INTERVAL -> {
+                // 1062：秒，2017 是 30~3600，2025 放宽到 1~3600；改完马上按新间隔上报
                 replyQn(req, 1);
-                rtdInterval = parseInt(req.getParam("RtdInterval"), rtdInterval);
+                int seconds = parseInt(req.getParam("RtdInterval"), -1);
+                if (seconds < (versionCode == 2 ? 1 : 30) || seconds > 3600) {
+                    replyExe(req, 3);
+                    return;
+                }
+                rtdInterval = seconds;
+                rtdTask = reschedule(rtdTask, this::rtdTick, rtdInterval);
                 replyExe(req, 1);
+                log.info("{} real-time data interval set to {}s", name(), rtdInterval);
+            }
+            case Hj212Commands.SET_MIN_INTERVAL -> {
+                // 1064：分钟，只能取标准列出的几个值；改完马上按新间隔上报
+                replyQn(req, 1);
+                int minutes = parseInt(req.getParam("MinInterval"), -1);
+                if (!MIN_INTERVALS.contains(minutes)) {
+                    replyExe(req, 3);
+                    return;
+                }
+                minuteInterval = minutes * 60;
+                minuteTask = reschedule(minuteTask, this::minuteTick, minuteInterval);
+                replyExe(req, 1);
+                log.info("{} minute data interval set to {} min", name(), minutes);
             }
             case Hj212Commands.SET_PASSWORD -> {
                 // 1072：回 9011、9012 之后改用新密码上报（9011、9012 还带着原来的密码）
@@ -460,7 +501,19 @@ public final class SimulatedDevice {
         }
     }
 
-    /** 提取历史数据：BeginTime~EndTime 内每个时段一条（每条新 QN），最后 9012。 */
+    /** 换掉一个定时上报任务的间隔：取消旧的，按新间隔重新排（停止后不再排）。 */
+    private ScheduledFuture<?> reschedule(ScheduledFuture<?> old, Runnable task, int seconds) {
+        if (old != null) {
+            old.cancel(false);
+            tasks.remove(old);
+        }
+        return running ? schedule(task, seconds) : null;
+    }
+
+    /**
+     * 提取历史数据：BeginTime~EndTime 内每个时段一条（每条新 QN），最后 9012。时段数超过 {@value #MAX_FETCH} 的
+     * 不回数据，9012 回 ExeRtn=3，让平台缩小时间段再取。
+     */
     private void fetch(Hj212Packet req) {
         LocalDateTime begin = parseTime(req.getParam("BeginTime"));
         LocalDateTime end = parseTime(req.getParam("EndTime"));
@@ -474,8 +527,14 @@ public final class SimulatedDevice {
             case Hj212Commands.DAY -> Duration.ofDays(1);
             default -> Duration.ofMinutes(1);
         };
+        long periods = Duration.between(begin, end).toSeconds() / step.toSeconds() + 1;
+        if (periods > MAX_FETCH) {
+            log.info("{} {} asks for {} periods, more than {}: rejected", name(), req.getCn(), periods, MAX_FETCH);
+            replyExe(req, 3);
+            return;
+        }
         int n = 0;
-        for (LocalDateTime t = begin; !t.isAfter(end) && n < MAX_FETCH; t = t.plus(step), n++) {
+        for (LocalDateTime t = begin; !t.isAfter(end); t = t.plus(step), n++) {
             write(statistics(req.getCn(), t, step.toSeconds()));
         }
         replyExe(req, n > 0 ? 1 : 100);
