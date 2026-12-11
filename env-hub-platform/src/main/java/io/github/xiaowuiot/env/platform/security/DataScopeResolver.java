@@ -37,6 +37,16 @@ public class DataScopeResolver {
         return principal.superAdmin() ? DataScope.ALL : DataScope.of(hierarchy.subtree(principal.orgId()));
     }
 
+    /**
+     * 全平台共用的配置（系统设置、角色、全局报警规则等）只允许不受限的用户改：受限用户（包括拿到内置「管理员」角色的
+     * 子组织管理员）改了会影响别的组织。不受限时什么都不做，否则抛 403。
+     */
+    public void requireUnrestricted() {
+        if (!current().unrestricted()) {
+            throw new BizException(CommonError.FORBIDDEN, Messages.get("platform.scope.unrestrictedOnly"));
+        }
+    }
+
     /** 组织不在当前用户范围内时抛 403。 */
     public void checkOrg(Long orgId) {
         if (!current().allows(orgId)) {

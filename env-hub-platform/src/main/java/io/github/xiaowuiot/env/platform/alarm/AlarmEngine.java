@@ -113,6 +113,7 @@ public class AlarmEngine implements SmartLifecycle {
         this.store = new AlarmStore(jdbc, tx, props.getWriteQueueCapacity());
         this.leases = leases;
         this.recoveryListeners = recoveryListeners;
+        store.onClosedElsewhere(this::closedElsewhere);
     }
 
     /** 本节点现在是不是在跑报警判断（多个平台节点时只有持有租约的那个跑）。 */
@@ -285,6 +286,11 @@ public class AlarmEngine implements SmartLifecycle {
         if (!active()) {
             return;
         }
+        try {
+            reconcile();
+        } catch (RuntimeException e) {
+            log.warn("核对报警状态失败：{}", e.toString());
+        }
         Instant now = clock.instant();
         List<CompiledRule> offline = ruleBook.rules(RuleType.OFFLINE);
         List<CompiledRule> key = ruleBook.rules(RuleType.KEY_EXPIRING);
@@ -334,8 +340,9 @@ public class AlarmEngine implements SmartLifecycle {
     }
 
     private void checkForward(Instant now) {
-        List<CompiledRule> rules = ruleBook.rules(RuleType.FORWARD_DOWN).stream().filter(CompiledRule::global)
-                .toList();
+        // 转发链路是全平台的：只认顶级组织的规则（orgs 为空），子组织的规则不判断，免得链路名称和错误信息报到子组织下
+        List<CompiledRule> rules = ruleBook.rules(RuleType.FORWARD_DOWN).stream()
+                .filter(r -> r.global() && r.orgs() == null).toList();
         Set<String> seen = new HashSet<>();
         List<LinkStatus> all = new ArrayList<>();
         links.orderedStream().forEach(p -> {
@@ -551,6 +558,41 @@ public class AlarmEngine implements SmartLifecycle {
             return a;
         });
         return Optional.ofNullable(out[0]);
+    }
+
+    /**
+     * 库里这条已经关闭了，内存里却还当它没关（处置接口的请求落到了别的平台节点上）：从内存里拿掉，
+     * 同一对象再触发时新建一条、照常通知。报警状态以库为准。
+     */
+    void closedElsewhere(long id) {
+        String key = keysById.remove(id);
+        if (key == null) {
+            return;
+        }
+        open.computeIfPresent(key, (k, a) -> a.getId() == id ? null : a);
+        log.info("报警 {} 已在库里关闭，从内存里移除", id);
+    }
+
+    /** 内存里没关闭的报警和库里的状态对一遍（定时检查时）：库里关了的拿掉，库里确认了的标确认。 */
+    void reconcile() {
+        List<Long> ids = new ArrayList<>(keysById.keySet());
+        for (int i = 0; i < ids.size(); i += 500) {
+            List<Long> chunk = ids.subList(i, Math.min(ids.size(), i + 500));
+            Map<Long, String> statuses = new HashMap<>();
+            jdbc.query("select id, status from eh_alarm where id in ("
+                            + String.join(", ", java.util.Collections.nCopies(chunk.size(), "?")) + ")",
+                    rs -> {
+                        statuses.put(rs.getLong("id"), rs.getString("status"));
+                    }, chunk.toArray());
+            for (Long id : chunk) {
+                String status = statuses.get(id);
+                if ("CLOSED".equals(status)) {
+                    closedElsewhere(id);
+                } else if ("ACKED".equals(status)) {
+                    acked(id);
+                }
+            }
+        }
     }
 
     /** 处置接口关闭了：从内存里拿掉，同一对象再触发时新建一条。 @return 内存里有这条时它的快照 */

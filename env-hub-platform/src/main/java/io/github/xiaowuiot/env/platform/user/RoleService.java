@@ -8,6 +8,7 @@ import io.github.xiaowuiot.env.core.config.HubRole;
 import io.github.xiaowuiot.env.platform.common.PlatformError;
 import io.github.xiaowuiot.env.platform.security.AuthPrincipal;
 import io.github.xiaowuiot.env.platform.security.AuthorityCache;
+import io.github.xiaowuiot.env.platform.security.DataScopeResolver;
 import io.github.xiaowuiot.env.platform.security.SecurityContexts;
 import jakarta.persistence.EntityManager;
 import jakarta.validation.constraints.NotBlank;
@@ -24,6 +25,7 @@ import java.util.stream.Collectors;
 
 /**
  * 角色和权限点。内置角色可以改权限，不能删；管理员角色固定拥有全部权限，不能改。
+ * 角色是全平台共用的（各组织的用户共用同一套角色），增删改只允许不受限的用户。
  */
 @Service
 @ConditionalOnHubRole(HubRole.PLATFORM)
@@ -35,6 +37,7 @@ public class RoleService {
     private final UserRepository users;
     private final AuthorityCache authorities;
     private final EntityManager em;
+    private final DataScopeResolver scopes;
 
     public record RoleForm(@NotBlank @Size(max = 64) @Pattern(regexp = "[a-z0-9_-]+", message = "{platform.validation.roleCode}") String code,
                            @NotBlank @Size(max = 64) String name,
@@ -61,6 +64,7 @@ public class RoleService {
 
     @Transactional
     public long create(RoleForm form) {
+        scopes.requireUnrestricted();
         if (roles.existsByCode(form.code())) {
             throw new BizException(PlatformError.ROLE_CODE_EXISTS);
         }
@@ -72,6 +76,7 @@ public class RoleService {
 
     @Transactional
     public void update(long id, RoleForm form) {
+        scopes.requireUnrestricted();
         Role r = roles.findById(id).orElseThrow(() -> BizException.notFound(Messages.get("platform.entity.role")));
         if (r.getId() == Role.ADMIN_ID) {
             throw BizException.i18n(CommonError.BAD_REQUEST, "platform.role.adminFixed");
@@ -82,6 +87,7 @@ public class RoleService {
 
     @Transactional
     public void delete(long id) {
+        scopes.requireUnrestricted();
         Role r = roles.findById(id).orElseThrow(() -> BizException.notFound(Messages.get("platform.entity.role")));
         if (r.isBuiltin()) {
             throw new BizException(PlatformError.ROLE_BUILTIN);

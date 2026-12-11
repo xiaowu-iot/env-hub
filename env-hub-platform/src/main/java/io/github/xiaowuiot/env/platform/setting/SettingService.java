@@ -5,6 +5,7 @@ import io.github.xiaowuiot.env.core.common.BizException;
 import io.github.xiaowuiot.env.core.config.ConditionalOnHubRole;
 import io.github.xiaowuiot.env.core.config.HubRole;
 import io.github.xiaowuiot.env.core.config.RuntimeSettings;
+import io.github.xiaowuiot.env.platform.security.DataScopeResolver;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import jakarta.annotation.PostConstruct;
@@ -31,6 +32,7 @@ import java.util.Optional;
 public class SettingService implements RuntimeSettings {
 
     private final SettingRepository repository;
+    private final DataScopeResolver scopes;
     private volatile Map<SettingKey, String> snapshot;
 
     public String get(SettingKey key) {
@@ -56,8 +58,10 @@ public class SettingService implements RuntimeSettings {
         return out;
     }
 
+    /** 系统设置是全平台共用的（未登记设备策略、联网激活权限等），只有不受限的用户能改。 */
     @Transactional
     public void update(Map<String, String> changes) {
+        scopes.requireUnrestricted();
         Map<SettingKey, String> validated = new EnumMap<>(SettingKey.class);
         changes.forEach((code, value) -> {
             SettingKey key = SettingKey.ofCode(code).orElseThrow(() -> BizException.i18n(CommonError.BAD_REQUEST, "platform.setting.unknown", code));
