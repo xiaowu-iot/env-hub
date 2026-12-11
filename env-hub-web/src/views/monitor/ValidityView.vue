@@ -402,7 +402,7 @@ const siteTypes: SiteType[] = SITE_TYPES
           <div class="val__rate-box" @click="siteRate && (rateVisible = true)">
             <span>
               {{ t('monitor.validity.transmissionRate') }}
-              <el-link v-if="siteRate" type="primary" :underline="false" class="val__rate-more">
+              <el-link v-if="siteRate" type="primary" underline="never" class="val__rate-more">
                 {{ t('monitor.validity.rateDetail') }}
               </el-link>
             </span>

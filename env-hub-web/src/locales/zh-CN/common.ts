@@ -70,7 +70,7 @@ export default {
     network: '网络连接失败，请检查网络或服务是否启动',
     httpStatus: '请求失败（HTTP {status}）',
     loginExpired: '登录已过期',
-    aiDisabled: 'AI 功能未启用：在配置文件里打开 vh.ai.enabled 并重启后，到「智能助手 → 模型设置」填写模型',
+    aiDisabled: 'AI 功能未启用：在配置文件里打开 eh.ai.enabled 并重启后，到「智能助手 → 模型设置」填写模型',
     mseUnsupported: '浏览器不支持 MSE，无法播放 FLV',
     streamInvalid: '流不存在或令牌失效',
     playFailed: '播放出错：{detail}',

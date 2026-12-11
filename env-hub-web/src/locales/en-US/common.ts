@@ -71,7 +71,7 @@ export default {
     httpStatus: 'Request failed (HTTP {status})',
     loginExpired: 'Your session has expired',
     aiDisabled:
-      'AI is not enabled: turn on vh.ai.enabled in the configuration file and restart, then set up a model under AI assistant → Model settings',
+      'AI is not enabled: turn on eh.ai.enabled in the configuration file and restart, then set up a model under AI assistant → Model settings',
     mseUnsupported: 'This browser does not support MSE, so FLV cannot be played',
     streamInvalid: 'The stream does not exist or the token is invalid',
     playFailed: 'Playback error: {detail}',
