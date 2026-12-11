@@ -112,8 +112,15 @@ public class BackfillScheduler implements DataHook, AutoCloseable {
         }
     }
 
-    /** 下发一轮：每台没有进行中任务的数采仪取最早排队的一个。返回这一轮发出去的任务数。 */
+    /** 一轮最多看多少台数采仪 */
+    static final int DISPATCH_BATCH = 500;
+
+    /**
+     * 下发一轮：每台在线、启用、没有进行中任务的数采仪取最早排队的一个。返回这一轮发出去的任务数。
+     * 发不了的设备（离线、停用、正在跑）在 SQL 里就筛掉，每台只取一条：离线设备排了再多任务也堵不住别的设备。
+     */
     int dispatch() {
+        expire();
         CommandGateway g = gateway.get();
         if (g == null) {
             return 0;
@@ -123,24 +130,23 @@ public class BackfillScheduler implements DataHook, AutoCloseable {
             return 0;
         }
         List<Object[]> queued = jdbc.query("select t.id, t.dau_id, t.site_id, t.period, t.begin_time, t.end_time, "
-                + "t.source, t.created_by, d.mn, d.status dau_status, s.online from eh_backfill_task t "
-                + "join eh_dau d on d.id = t.dau_id left join eh_device_state s on s.dau_id = t.dau_id "
-                + "where t.status = 'QUEUED' order by t.created_at, t.id limit 500", (rs, n) -> new Object[]{
+                + "t.source, t.created_by, d.mn from eh_backfill_task t "
+                + "join eh_dau d on d.id = t.dau_id join eh_device_state s on s.dau_id = t.dau_id "
+                + "where t.status = 'QUEUED' and d.status = 'ACTIVE' and d.mn is not null and s.online = true "
+                + "and not exists (select 1 from eh_backfill_task r where r.dau_id = t.dau_id and r.status = 'RUNNING') "
+                + "and not exists (select 1 from eh_backfill_task e where e.dau_id = t.dau_id and e.status = 'QUEUED' "
+                + "and (e.created_at < t.created_at or e.created_at = t.created_at and e.id < t.id)) "
+                + "order by t.created_at, t.id limit " + DISPATCH_BATCH, (rs, n) -> new Object[]{
                 rs.getLong("id"), rs.getLong("dau_id"), rs.getObject("site_id", Long.class), rs.getString("period"),
                 DbTimes.get(rs, "begin_time"), DbTimes.get(rs, "end_time"), rs.getString("source"),
-                rs.getString("created_by"), rs.getString("mn"), rs.getString("dau_status"), rs.getBoolean("online")});
+                rs.getString("created_by"), rs.getString("mn")});
         Map<Long, Object[]> firstPerDau = new LinkedHashMap<>();
         for (Object[] q : queued) {
             firstPerDau.putIfAbsent((Long) q[1], q);
         }
         int sent = 0;
         for (Object[] q : firstPerDau.values()) {
-            long dauId = (Long) q[1];
-            if (running.containsKey(dauId) || jdbc.queryForObject("select count(*) from eh_backfill_task where "
-                    + "dau_id = ? and status = 'RUNNING'", Long.class, dauId) > 0) {
-                continue;
-            }
-            if (q[8] == null || !"ACTIVE".equals(q[9]) || !(Boolean) q[10]) {
+            if (running.containsKey((Long) q[1])) {
                 continue;
             }
             if (start(g, q)) {
@@ -148,6 +154,22 @@ public class BackfillScheduler implements DataHook, AutoCloseable {
             }
         }
         return sent;
+    }
+
+    /** 排队太久（设备一直离线、停用）的任务标成 EXPIRED，可以在页面上重试。 */
+    int expire() {
+        Duration timeout = props.getQueueTimeout();
+        if (timeout == null || timeout.isZero() || timeout.isNegative()) {
+            return 0;
+        }
+        Instant now = clock.instant();
+        int n = jdbc.update("update eh_backfill_task set status = 'EXPIRED', finished_at = ?, error = ? "
+                + "where status = 'QUEUED' and created_at < ?", DbTimes.toDb(now), "QUEUE_TIMEOUT",
+                DbTimes.toDb(now.minus(timeout)));
+        if (n > 0) {
+            log.info("补采任务排队超过 {}，{} 个标为过期", timeout, n);
+        }
+        return n;
     }
 
     private boolean start(CommandGateway g, Object[] q) {

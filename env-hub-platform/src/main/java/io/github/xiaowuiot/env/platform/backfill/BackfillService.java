@@ -11,9 +11,11 @@ import io.github.xiaowuiot.env.platform.common.DbTimes;
 import io.github.xiaowuiot.env.platform.common.PageQuery;
 import io.github.xiaowuiot.env.platform.common.SqlConditions;
 import io.github.xiaowuiot.env.platform.data.DataScopes;
+import io.github.xiaowuiot.env.platform.data.Periods;
 import io.github.xiaowuiot.env.platform.data.DauCatalog;
 import io.github.xiaowuiot.env.platform.security.SecurityContexts;
 import io.github.xiaowuiot.env.platform.validity.ValidityService;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 
@@ -21,6 +23,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -32,10 +35,8 @@ import java.util.Set;
  * 建任务：选中的小时或时间段对齐、合并、切块（{@link BackfillPlanner}），同一数采仪同一周期已有排队或进行中的任务覆盖了的时段跳过；
  * 按站点建时，站点下几台数采仪的按完整性里缺数的那台建（分不清就每台都建）。
  */
+@Slf4j
 public class BackfillService {
-
-    /** 一次最多建多少个任务，防止误操作把几年的数据都排进来 */
-    static final int MAX_TASKS_PER_REQUEST = 500;
 
     private final JdbcTemplate jdbc;
     private final DauCatalog daus;
@@ -43,15 +44,17 @@ public class BackfillService {
     private final ValidityService validity;
     private final ProtocolZone zone;
     private final Clock clock;
+    private final BackfillProperties props;
 
     public BackfillService(JdbcTemplate jdbc, DauCatalog daus, DataScopes scopes, ValidityService validity,
-                           ProtocolZone zone, Clock clock) {
+                           ProtocolZone zone, Clock clock, BackfillProperties props) {
         this.jdbc = jdbc;
         this.daus = daus;
         this.scopes = scopes;
         this.validity = validity;
         this.zone = zone;
         this.clock = clock;
+        this.props = props;
     }
 
     /**
@@ -63,7 +66,7 @@ public class BackfillService {
     }
 
     /**
-     * @param status QUEUED / RUNNING / SUCCESS / NO_DATA / FAILED / TIMEOUT / CANCELLED
+     * @param status QUEUED / RUNNING / SUCCESS / NO_DATA / FAILED / TIMEOUT / CANCELLED / EXPIRED（排队太久没发出去）
      * @param source MANUAL / AUTO
      */
     public record TaskView(long id, long dauId, String mn, Long siteId, String period, Instant beginTime,
@@ -71,7 +74,7 @@ public class BackfillService {
                            String createdBy, Instant createdAt, Instant startedAt, Instant finishedAt, String error) {
     }
 
-    /** 页面手动建任务（要求数据范围）。 */
+    /** 页面手动建任务（要求数据范围）。超过一次的任务上限返回 400，先估算再切块。 */
     public List<Long> create(CreateForm form) {
         BackfillPlanner.Period period = BackfillPlanner.Period.parse(form.period());
         boolean byHours = form.hours() != null && !form.hours().isEmpty();
@@ -79,10 +82,11 @@ public class BackfillService {
         if (!byHours && !byRanges) {
             throw BizException.i18n(CommonError.BAD_REQUEST, "platform.backfill.rangeRequired");
         }
+        validate(period, form);
         Map<DauCatalog.DauInfo, List<BackfillPlanner.Range>> plan = new LinkedHashMap<>();
         if (form.dauId() != null) {
             DauCatalog.DauInfo d = scopes.dau(form.dauId());
-            plan.put(d, ranges(period, form, form.hours()));
+            plan.put(d, merged(period, form, form.hours()));
         } else if (form.siteId() != null) {
             scopes.site(form.siteId());
             List<DauCatalog.DauInfo> ds = daus.bySites(List.of(form.siteId())).stream()
@@ -92,49 +96,104 @@ public class BackfillService {
                     .map(h -> h.truncatedTo(java.time.temporal.ChronoUnit.HOURS)).toList()) : Map.of();
             for (DauCatalog.DauInfo d : ds) {
                 if (missing.isEmpty()) {
-                    plan.put(d, ranges(period, form, form.hours()));
+                    plan.put(d, merged(period, form, form.hours()));
                 } else if (missing.containsKey(d.id())) {
-                    plan.put(d, ranges(period, form, missing.get(d.id())));
+                    plan.put(d, merged(period, form, missing.get(d.id())));
                 }
             }
         } else {
             throw BizException.i18n(CommonError.BAD_REQUEST, "platform.data.targetRequired");
         }
-        return insert(period, plan, "MANUAL", SecurityContexts.operatorName());
+        // 先估算块数再切：超大时间段直接 400，不在切块上耗内存和 CPU
+        long estimated = plan.values().stream().mapToLong(r -> BackfillPlanner.estimate(period, r)).sum();
+        int max = props.getMaxTasksPerRequest();
+        if (estimated > max) {
+            throw BizException.i18n(CommonError.BAD_REQUEST, "platform.backfill.tooMany", estimated, max);
+        }
+        Map<DauCatalog.DauInfo, List<BackfillPlanner.Range>> chunks = new LinkedHashMap<>();
+        plan.forEach((d, ranges) -> chunks.put(d, BackfillPlanner.chunk(period, ranges)));
+        return insert(period, chunks, "MANUAL", SecurityContexts.operatorName());
     }
 
-    private List<BackfillPlanner.Range> ranges(BackfillPlanner.Period p, CreateForm form, Collection<Instant> hours) {
+    /** 小时、时间段的条数，每段的时间范围和跨度。 */
+    private void validate(BackfillPlanner.Period period, CreateForm form) {
+        if (form.hours() != null && form.hours().size() > props.getMaxHours()) {
+            throw BizException.i18n(CommonError.BAD_REQUEST, "platform.backfill.tooManyHours", props.getMaxHours());
+        }
+        if (form.ranges() != null && form.ranges().size() > props.getMaxRanges()) {
+            throw BizException.i18n(CommonError.BAD_REQUEST, "platform.backfill.tooManyRanges", props.getMaxRanges());
+        }
+        if (form.hours() != null) {
+            for (Instant h : form.hours()) {
+                Periods.check(h, h, null);
+            }
+        }
+        if (form.ranges() != null && (form.hours() == null || form.hours().isEmpty())) {
+            for (BackfillPlanner.Range r : form.ranges()) {
+                if (r == null) {
+                    throw BizException.i18n(CommonError.BAD_REQUEST, "platform.data.rangeRequired");
+                }
+                Periods.check(r.begin(), r.end(), props.getMaxSpan().of(period));
+            }
+        }
+    }
+
+    /** 对齐、合并（还没切块）。 */
+    private List<BackfillPlanner.Range> merged(BackfillPlanner.Period p, CreateForm form, Collection<Instant> hours) {
         List<BackfillPlanner.Range> raw = hours != null && !hours.isEmpty()
                 ? BackfillPlanner.fromHours(p, hours, zone.zone()) : BackfillPlanner.align(p, form.ranges(), zone.zone());
-        return BackfillPlanner.chunk(p, BackfillPlanner.merge(p, raw));
+        return BackfillPlanner.merge(p, raw);
     }
 
-    /** 自动补采：按缺数的小时给每台数采仪建小时数据的任务。 */
+    /**
+     * 自动补采：按缺数的小时给每台数采仪建小时数据的任务。不搞「全有或全无」：先去掉已有排队 / 进行中任务覆盖的时段，
+     * 再按时间从近到远取，最多建一次的上限个（片区停电、运营商故障后缺数的设备很多，最需要补采的时候不能一个都不建）。
+     */
     public List<Long> createAuto(Map<Long, ? extends Collection<Instant>> missing) {
-        Map<DauCatalog.DauInfo, List<BackfillPlanner.Range>> plan = new LinkedHashMap<>();
         BackfillPlanner.Period p = BackfillPlanner.Period.HOUR;
-        missing.forEach((dauId, hours) -> daus.load(dauId).filter(DauCatalog.DauInfo::active).ifPresent(d ->
-                plan.put(d, BackfillPlanner.chunk(p, BackfillPlanner.merge(p,
-                        BackfillPlanner.fromHours(p, hours, zone.zone()))))));
+        record Candidate(DauCatalog.DauInfo dau, BackfillPlanner.Range range) {
+        }
+        List<Candidate> candidates = new ArrayList<>();
+        missing.forEach((dauId, hours) -> daus.load(dauId).filter(DauCatalog.DauInfo::active).ifPresent(d -> {
+            List<Instant[]> active = active(d.id(), p);
+            for (BackfillPlanner.Range r : BackfillPlanner.chunk(p, BackfillPlanner.merge(p,
+                    BackfillPlanner.fromHours(p, hours, zone.zone())))) {
+                if (!covered(active, r)) {
+                    candidates.add(new Candidate(d, r));
+                }
+            }
+        }));
+        int max = props.getMaxTasksPerRequest();
+        if (candidates.size() > max) {
+            log.warn("自动补采：要建 {} 个任务，超过一次最多 {} 个，只建最近的 {} 个，其余的下次再建", candidates.size(), max,
+                    max);
+        }
+        Map<DauCatalog.DauInfo, List<BackfillPlanner.Range>> plan = new LinkedHashMap<>();
+        candidates.stream().sorted(Comparator.comparing((Candidate c) -> c.range().begin()).reversed()).limit(max)
+                .forEach(c -> plan.computeIfAbsent(c.dau(), k -> new ArrayList<>()).add(c.range()));
         return insert(p, plan, "AUTO", "system");
     }
 
+    /** 同一数采仪同一周期排队中、进行中的任务的时段。 */
+    private List<Instant[]> active(long dauId, BackfillPlanner.Period period) {
+        return jdbc.query("select begin_time, end_time from eh_backfill_task where dau_id = ? and period = ? "
+                        + "and status in ('QUEUED', 'RUNNING')", (rs, n) -> new Instant[]{
+                DbTimes.get(rs, "begin_time"), DbTimes.get(rs, "end_time")}, dauId, period.name());
+    }
+
+    private static boolean covered(List<Instant[]> active, BackfillPlanner.Range r) {
+        return active.stream().anyMatch(a -> !a[0].isAfter(r.begin()) && !a[1].isBefore(r.end()));
+    }
+
+    /** 插入已经切好块、数量在上限内的任务；已有排队 / 进行中任务覆盖了的时段跳过。 */
     private List<Long> insert(BackfillPlanner.Period period, Map<DauCatalog.DauInfo, List<BackfillPlanner.Range>> plan,
                               String source, String operator) {
-        int total = plan.values().stream().mapToInt(List::size).sum();
-        if (total > MAX_TASKS_PER_REQUEST) {
-            throw BizException.i18n(CommonError.BAD_REQUEST, "platform.backfill.tooMany", total,
-                    MAX_TASKS_PER_REQUEST);
-        }
         Instant now = clock.instant();
         List<Long> ids = new ArrayList<>();
         plan.forEach((d, ranges) -> {
-            List<Instant[]> active = jdbc.query("select begin_time, end_time from eh_backfill_task where dau_id = ? "
-                    + "and period = ? and status in ('QUEUED', 'RUNNING')", (rs, n) -> new Instant[]{
-                    DbTimes.get(rs, "begin_time"), DbTimes.get(rs, "end_time")}, d.id(), period.name());
+            List<Instant[]> active = active(d.id(), period);
             for (BackfillPlanner.Range r : ranges) {
-                boolean covered = active.stream().anyMatch(a -> !a[0].isAfter(r.begin()) && !a[1].isBefore(r.end()));
-                if (covered) {
+                if (covered(active, r)) {
                     continue;
                 }
                 long id = Ids.next();
@@ -196,12 +255,13 @@ public class BackfillService {
         }
     }
 
-    /** 重试已结束（成功的除外）的任务：重新排队，次数清零。 */
+    /** 重试已结束（成功的除外）的任务：重新排队（排到队尾，排队时间从现在算），次数清零。 */
     public void retry(long id) {
         load(id);
         int n = jdbc.update("update eh_backfill_task set status = 'QUEUED', attempts = 0, error = null, "
-                + "command_id = null, started_at = null, finished_at = null where id = ? "
-                + "and status in ('FAILED', 'TIMEOUT', 'NO_DATA', 'CANCELLED')", id);
+                + "command_id = null, started_at = null, finished_at = null, created_at = ? where id = ? "
+                + "and status in ('FAILED', 'TIMEOUT', 'NO_DATA', 'CANCELLED', 'EXPIRED')",
+                DbTimes.toDb(clock.instant()), id);
         if (n == 0) {
             throw BizException.i18n(CommonError.CONFLICT, "platform.backfill.notRetryable");
         }

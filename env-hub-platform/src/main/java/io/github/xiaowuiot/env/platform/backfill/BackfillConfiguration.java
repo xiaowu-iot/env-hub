@@ -24,8 +24,9 @@ class BackfillConfiguration {
 
     @Bean
     BackfillService backfillService(JdbcTemplate jdbc, DauCatalog daus, DataScopes scopes, ValidityService validity,
+                                    BackfillProperties props,
                                     ProtocolZone zone, Clock clock) {
-        return new BackfillService(jdbc, daus, scopes, validity, zone, clock);
+        return new BackfillService(jdbc, daus, scopes, validity, zone, clock, props);
     }
 
     /** 命令网关由接入角色提供，没有时（平台单独部署）任务只排队不下发。 */
