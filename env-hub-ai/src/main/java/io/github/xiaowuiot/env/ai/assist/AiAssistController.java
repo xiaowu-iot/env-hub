@@ -1,13 +1,19 @@
 package io.github.xiaowuiot.env.ai.assist;
 
+import io.github.xiaowuiot.env.ai.assist.diagnosis.DiagnosisService;
 import io.github.xiaowuiot.env.ai.assist.frame.FrameExplainService;
 import io.github.xiaowuiot.env.core.common.ApiResponse;
+import io.github.xiaowuiot.env.core.common.PageResult;
 import io.github.xiaowuiot.env.core.config.ConditionalOnHubRole;
 import io.github.xiaowuiot.env.core.config.HubRole;
+import io.github.xiaowuiot.env.platform.common.PageQuery;
+import io.github.xiaowuiot.env.platform.data.DataScopes;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -26,6 +32,9 @@ public class AiAssistController {
 
     private final AssistGate gate;
     private final FrameExplainService frames;
+    private final DiagnosisService diagnosis;
+    private final DiagnosisStore store;
+    private final DataScopes scopes;
 
     /**
      * 报文和密钥都不加校验注解：校验失败的提示会把原值带进日志。
@@ -49,5 +58,26 @@ public class AiAssistController {
     public ApiResponse<FrameExplainService.Explanation> explain(@RequestBody ExplainForm form) {
         gate.requireEnabled();
         return ApiResponse.ok(frames.explain(form.frame(), form.version(), form.key()));
+    }
+
+    @Operation(summary = "接入诊断", description = "为什么不在线 / 解不开密文 / 分包丢了 / 时间偏 / 数据断续 / 标记长期异常："
+            + "看设备状态、最近报文、上下线记录、命令记录、密钥、未登记列表，给结论、依据和处理建议；结果存档")
+    @PreAuthorize("hasAuthority('ai:use') and hasAuthority('dau:view')")
+    @PostMapping("/diagnose/{dauId}")
+    public ApiResponse<DiagnosisService.Result> diagnose(@PathVariable long dauId) {
+        gate.requireEnabled();
+        return ApiResponse.ok(diagnosis.diagnose(dauId));
+    }
+
+    /**
+     * @param kind ACCESS 接入诊断 / ANOMALY 数据异常研判，空为全部
+     */
+    @Operation(summary = "诊断、研判记录", description = "按数据范围，新的在前")
+    @PreAuthorize("hasAuthority('ai:use')")
+    @GetMapping("/diagnoses")
+    public ApiResponse<PageResult<DiagnosisStore.Record>> diagnoses(String kind, Long dauId, Long siteId,
+                                                                     PageQuery page) {
+        gate.requireEnabled();
+        return ApiResponse.ok(store.page(scopes.current(), kind, dauId, siteId, page));
     }
 }

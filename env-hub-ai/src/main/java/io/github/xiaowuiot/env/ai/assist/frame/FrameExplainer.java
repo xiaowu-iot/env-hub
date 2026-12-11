@@ -762,15 +762,20 @@ public final class FrameExplainer {
             out.write(bytes, bodyEnd, bytes.length - bodyEnd);
             return out.toByteArray();
         }
+    }
 
-        String flagName(String flag, int v, Hj212Flags.Medium medium) {
-            String zh = Hj212Flags.name(flag, v, medium);
-            if (Messages.isChinese()) {
-                return zh;
-            }
-            String ver = v >= Hj212Packet.VERSION_2025 ? "2025" : "2017";
-            return Messages.getOrDefault("ai.frame.flag" + ver + "." + flag, zh);
+    /**
+     * 数据标记按版本的名称（B 在 2017 是通讯异常、在 2025 是闷炉；F 在废气是停运、在废水是停排）。
+     *
+     * @param version 协议库的版本号
+     */
+    public static String flagName(String flag, int version, Hj212Flags.Medium medium) {
+        String zh = Hj212Flags.name(flag, version, medium);
+        if (Messages.isChinese()) {
+            return zh;
         }
+        String ver = version >= Hj212Packet.VERSION_2025 ? "2025" : "2017";
+        return Messages.getOrDefault("ai.frame.flag" + ver + "." + flag, zh);
     }
 
     /**
