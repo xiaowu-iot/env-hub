@@ -94,6 +94,10 @@ public class DataQueryService {
     public record LatestFactor(String factorCode, String name, String unit, String value, String zsValue, String flag,
                                boolean overLimit, BigDecimal upperLimit, BigDecimal lowerLimit, String limitType,
                                Instant dataTime, long dauId) {
+
+        public LatestFactor {
+            flag = DataFlags.safe(flag);
+        }
     }
 
     public List<LatestSite> latest(LatestQuery q) {
@@ -215,6 +219,10 @@ public class DataQueryService {
     // ======================= 曲线 =======================
 
     public record SeriesPoint(Instant t, BigDecimal v, BigDecimal min, BigDecimal max, String flag, boolean refill) {
+
+        public SeriesPoint {
+            flag = DataFlags.safe(flag);
+        }
     }
 
     /**
