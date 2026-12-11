@@ -13,6 +13,8 @@ import { rangeShortcuts } from '@/utils/dates'
 import DataWideTable from '../components/DataWideTable.vue'
 import { siteFactorOptions } from './siteFactors'
 import SiteEmissionTable from './SiteEmissionTable.vue'
+import AnomalyDialog from '@/components/ai/AnomalyDialog.vue'
+import { useAiAvailable } from '@/composables/useAiAvailable'
 
 /** 站点详情「数据表」：监测数据（实时 / 分钟 / 小时 / 日宽表、只看非 N 标记、导出）和排放量两个子页 */
 const props = defineProps<{
@@ -43,6 +45,10 @@ watch(range, (r) => {
   }
   applied.value = { period: period.value, range: r }
 })
+
+// 异常研判：选因子和时间段，默认当前查询的时间段
+const aiAvailable = useAiAvailable()
+const anomalyOpen = ref(false)
 
 const exporting = ref(false)
 async function exportData(format: 'csv' | 'xlsx') {
@@ -98,6 +104,10 @@ async function exportData(format: 'csv' | 'xlsx') {
             </el-dropdown-menu>
           </template>
         </el-dropdown>
+        <el-button v-if="aiAvailable" :disabled="!options.length" @click="anomalyOpen = true">
+          <el-icon><MagicStick /></el-icon>
+          {{ t('monitor.data.anomaly') }}
+        </el-button>
       </div>
       <DataWideTable
         :site-id="siteId"
@@ -111,6 +121,13 @@ async function exportData(format: 'csv' | 'xlsx') {
       <div class="muted stab__note">{{ t('monitor.data.tableNote') }}</div>
     </template>
     <SiteEmissionTable v-else :site-id="siteId" />
+    <AnomalyDialog
+      v-if="aiAvailable"
+      v-model="anomalyOpen"
+      :site-id="siteId"
+      :factors="options"
+      :range="applied.range"
+    />
   </div>
 </template>
 

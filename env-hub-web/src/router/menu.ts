@@ -31,9 +31,6 @@ const page = (
   meta: { title: `menu.${camel(name)}`, permission, icon },
 })
 
-/** 还没实现的页面：占位页，显示页面名称和计划内容 */
-const placeholder = () => import('@/views/common/PlaceholderView.vue')
-
 /** 后台菜单（顺序即菜单顺序），对应详细设计的页面清单 */
 export const menu: MenuEntry[] = [
   page(
@@ -93,7 +90,7 @@ export const menu: MenuEntry[] = [
         'command:view',
         'command:send',
       ]),
-      page('/frame-tools', 'frame-tools', placeholder, 'tool:use'),
+      page('/frame-tools', 'frame-tools', () => import('@/views/tools/FrameToolsView.vue'), 'tool:use'),
     ],
   },
   {
@@ -117,9 +114,9 @@ export const menu: MenuEntry[] = [
     title: 'menu.group.ai',
     icon: 'MagicStick',
     children: [
-      page('/ai-assistant', 'ai-assistant', placeholder, 'ai:use'),
-      page('/ai-patrol', 'ai-patrol', placeholder, 'patrol:view'),
-      page('/ai-models', 'ai-models', placeholder, 'ai:manage'),
+      page('/ai-assistant', 'ai-assistant', () => import('@/views/ai/AssistantView.vue'), 'ai:use'),
+      page('/ai-patrol', 'ai-patrol', () => import('@/views/ai/PatrolView.vue'), 'patrol:view'),
+      page('/ai-models', 'ai-models', () => import('@/views/ai/ModelSettingView.vue'), 'ai:manage'),
     ],
   },
   {

@@ -475,6 +475,22 @@ const charts = computed(() => [
             <span>{{ t('platformMonitor.counters.db') }}</span>
             <b>{{ o.traffic.dbActive }} / {{ o.traffic.dbIdle }} / {{ o.traffic.dbMax }}</b>
           </div>
+          <div class="pm__kv">
+            <span>{{ t('platformMonitor.counters.pendingWrites') }}</span>
+            <b
+              :class="{
+                'is-bad': (o.traffic.pendingKeyWrites ?? 0) + (o.traffic.pendingPasswordWrites ?? 0) > 0,
+              }"
+            >
+              {{ o.traffic.pendingKeyWrites ?? 0 }} / {{ o.traffic.pendingPasswordWrites ?? 0 }}
+            </b>
+          </div>
+          <div class="pm__kv">
+            <span>{{ t('platformMonitor.counters.accessWriteFailures') }}</span>
+            <b :class="{ 'is-bad': (o.traffic.accessWriteFailures ?? 0) > 0 }">
+              {{ o.traffic.accessWriteFailures ?? 0 }}
+            </b>
+          </div>
         </template>
       </div>
     </div>

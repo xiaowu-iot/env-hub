@@ -66,6 +66,12 @@ export interface MonitorOverview {
     dbActive: number
     dbIdle: number
     dbMax: number
+    /** 接入层已换上、还没写进库的新密钥台数（持续大于 0 要查数据库） */
+    pendingKeyWrites: number
+    /** 接入层已换上、还没写进库的新访问密码台数 */
+    pendingPasswordWrites: number
+    /** 这两类写库累计失败次数（含重试） */
+    accessWriteFailures: number
   }
   links: LinkStatus[]
   nodes: MonitorNode[]

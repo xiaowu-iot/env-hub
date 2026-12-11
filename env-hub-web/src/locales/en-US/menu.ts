@@ -31,7 +31,7 @@ export default {
   openTokens: 'Open API',
   aiAssistant: 'AI assistant',
   aiPatrol: 'Ops patrol',
-  aiModels: 'Model access',
+  aiModels: 'Model settings',
   orgs: 'Organizations',
   users: 'Users',
   roles: 'Roles & permissions',

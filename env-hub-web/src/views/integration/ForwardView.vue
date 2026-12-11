@@ -182,9 +182,30 @@ const factorText = (b: ForwardBinding) =>
 
 // ---------------- 队列 ----------------
 const outboxStatus = ref<ForwardOutboxStatus | ''>('')
-const outbox = useTable((q) => forwardApi.outbox({ ...q, status: outboxStatus.value }), {
-  targetId: '' as Id | '',
-  dauId: '' as Id | '',
+/** 各状态的条数（页签上的数字）：每次查列表时按同样的筛选条件一起刷新 */
+const outboxCounts = shallowRef<Partial<Record<ForwardOutboxStatus, number>> | null>(null)
+let countsSeq = 0
+
+async function loadCounts(q: { targetId?: Id | ''; dauId?: Id | '' }) {
+  const current = ++countsSeq
+  const counts = await forwardApi.outboxCounts({ targetId: q.targetId, dauId: q.dauId }).catch(() => null)
+  if (current === countsSeq) outboxCounts.value = counts
+}
+
+const outbox = useTable(
+  (q) => {
+    void loadCounts(q)
+    return forwardApi.outbox({ ...q, status: outboxStatus.value })
+  },
+  {
+    targetId: '' as Id | '',
+    dauId: '' as Id | '',
+  },
+)
+
+const outboxCountAll = computed(() => {
+  const c = outboxCounts.value
+  return c ? OUTBOX_STATUSES.reduce((sum, s) => sum + (c[s] ?? 0), 0) : null
 })
 
 function switchOutboxStatus(s: ForwardOutboxStatus | '') {
@@ -516,9 +537,19 @@ onMounted(() => {
         class="fw-seg"
         @change="(v) => switchOutboxStatus(v as ForwardOutboxStatus | '')"
       >
-        <el-radio-button value="">{{ t('common.label.all') }}</el-radio-button>
+        <el-radio-button value="">
+          {{ t('common.label.all') }}
+          <span v-if="outboxCountAll != null" class="fw-count">{{ formatNumber(outboxCountAll, 0) }}</span>
+        </el-radio-button>
         <el-radio-button v-for="s in OUTBOX_STATUSES" :key="s" :value="s">
           {{ outboxStatusOf(s).label }}
+          <span
+            v-if="outboxCounts && outboxCounts[s] != null"
+            class="fw-count"
+            :class="{ 'fw-count--warn': (s === 'FAILED' || s === 'DEAD') && outboxCounts[s]! > 0 }"
+          >
+            {{ formatNumber(outboxCounts[s], 0) }}
+          </span>
         </el-radio-button>
       </el-radio-group>
       <span class="muted fw-total">
@@ -843,6 +874,21 @@ onMounted(() => {
 
 .fw-seg {
   margin-bottom: 10px;
+}
+
+.fw-count {
+  margin-left: 4px;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.75;
+
+  &--warn {
+    color: var(--el-color-danger);
+    opacity: 1;
+  }
+}
+
+.is-active .fw-count--warn {
+  color: inherit;
 }
 
 .fw-total {

@@ -2,12 +2,15 @@
 import { defineComponent, markRaw, type Component as VueComponent } from 'vue'
 import { useAppStore } from '@/stores/app'
 import { useTabsStore } from '@/stores/tabs'
+import { useAuthStore } from '@/stores/auth'
+import AiFloatEntry from '@/components/ai/AiFloatEntry.vue'
 import SideMenu from './components/SideMenu.vue'
 import TopBar from './components/TopBar.vue'
 import TabsBar from './components/TabsBar.vue'
 
 const app = useAppStore()
 const tabs = useTabsStore()
+const auth = useAuthStore()
 
 /**
  * keep-alive 按组件名缓存，而 `<script setup>` 组件名是文件名、和路由名对不上。
@@ -50,6 +53,7 @@ function wrapperOf(name: string): VueComponent {
         </router-view>
       </main>
     </section>
+    <AiFloatEntry v-if="auth.can('ai:use')" />
   </div>
 </template>
 
