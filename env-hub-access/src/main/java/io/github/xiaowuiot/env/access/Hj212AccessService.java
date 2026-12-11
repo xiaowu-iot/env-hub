@@ -9,6 +9,7 @@ import io.github.xiaowuiot.env.access.registry.DeviceProfile;
 import io.github.xiaowuiot.env.access.raw.FrameTap;
 import io.github.xiaowuiot.env.access.registry.DeviceStore;
 import io.github.xiaowuiot.env.access.registry.ProfileGate;
+import io.github.xiaowuiot.env.access.session.ConnectionGuard;
 import io.github.xiaowuiot.env.access.session.MultiSessionManager;
 import io.github.xiaowuiot.env.core.common.Addresses;
 import io.github.xiaowuiot.env.core.config.RuntimeSettings;
@@ -64,7 +65,8 @@ public final class Hj212AccessService implements SmartLifecycle {
     private final ActivationService activation;
     private final Optional<RuntimeSettings> settings;
     private final Clock clock;
-    private final MultiSessionManager sessions = new MultiSessionManager();
+    private final MultiSessionManager sessions;
+    private final ConnectionGuard guard;
     private final UplinkPublisher uplink;
     private final Hj212Server server;
     private volatile boolean running;
@@ -92,6 +94,8 @@ public final class Hj212AccessService implements SmartLifecycle {
         this.settings = settings;
         this.clock = clock;
         this.uplink = new UplinkPublisher(bus, registry, zone, clock, meters);
+        this.sessions = new MultiSessionManager(props.getMaxConnectionsPerMn());
+        this.guard = new ConnectionGuard(props.getAuthTimeout());
         this.server = Hj212Server.builder()
                 .port(props.getPort())
                 .idleSeconds((int) Math.max(30, props.getIdleTimeout().toSeconds()))
@@ -104,6 +108,11 @@ public final class Hj212AccessService implements SmartLifecycle {
         if (props.getBindAddress() != null && !props.getBindAddress().isBlank()) {
             server.getTcpServer().setBindAddress(props.getBindAddress().trim());
         }
+        // 公网端口：总连接数、单 IP 连接数有上限（ConnectionLimiter 在流水线最前面，超了直接断开）
+        server.getTcpServer().setConnectionLimits(Math.max(0, props.getMaxConnections()),
+                Math.max(0, props.getMaxConnectionsPerIp()));
+        // 协议库自带的原始报文记录用不到（报文监视是 FrameTap / RecentFrames），还会在内存里留一份带明文 PW 的原文
+        server.getTcpServer().setRawRecording(false);
         server.getCommandSender().setKeyEvents(this::onKeyChanged);
         activation.attach(server::getCommandSender);
         sessions.addSessionListener(new MultiSessionManager.Listener() {
@@ -123,6 +132,7 @@ public final class Hj212AccessService implements SmartLifecycle {
         sessions.addListener(new SessionListener() {
             @Override
             public void onConnect(String protocol, Channel channel) {
+                guard.install(channel);
                 if (tap != null) {
                     tap.install(channel);
                 }
@@ -150,6 +160,15 @@ public final class Hj212AccessService implements SmartLifecycle {
                         .count()).tag("version", v).register(meters);
             }
             Gauge.builder("eh.access.connections", sessions, MultiSessionManager::size).register(meters);
+            io.github.xiaowuiot.protocol.codec.server.ConnectionLimiter limiter = server.getTcpServer().getLimiter();
+            if (limiter != null) {
+                Gauge.builder("eh.access.tcp.connections", limiter,
+                        io.github.xiaowuiot.protocol.codec.server.ConnectionLimiter::connections).register(meters);
+                io.micrometer.core.instrument.FunctionCounter.builder("eh.access.connections.rejected", limiter,
+                        io.github.xiaowuiot.protocol.codec.server.ConnectionLimiter::rejected).register(meters);
+            }
+            io.micrometer.core.instrument.FunctionCounter.builder("eh.access.auth.timeouts", guard,
+                    ConnectionGuard::authTimeouts).register(meters);
         }
     }
 

@@ -34,6 +34,24 @@ public class AccessProperties {
     /** 连接多久没有收到任何报文判定断线。 */
     private Duration idleTimeout = Duration.ofMinutes(10);
 
+    /** 接入端口最多同时有多少条连接，超过的新连接直接断开；0 表示不限。 */
+    private int maxConnections = 20_000;
+
+    /**
+     * 同一个远端 IP 最多同时有多少条连接，0 表示不限（默认）。物联网卡走运营商专网时很多台共用一个出口 IP，
+     * 设之前先看现场的出口情况。
+     */
+    private int maxConnectionsPerIp = 0;
+
+    /** 同一个 MN 最多同时保留多少条连接，再上来的挤掉最久没有报文的那条；0 表示不限。 */
+    private int maxConnectionsPerMn = 8;
+
+    /**
+     * 连上之后多久还没有一帧通过密码校验（也没有发联网激活请求 1001）就断开，0 表示不限。
+     * 正常的数采仪连上就发数据或心跳，默认 60 秒很宽松。
+     */
+    private Duration authTimeout = Duration.ofSeconds(60);
+
     /** 每台数采仪在内存里保留最近多少帧收发的报文（报文监视），0 表示不保留。 */
     private int recentFrames = 200;
 
