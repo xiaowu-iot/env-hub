@@ -117,8 +117,16 @@ public final class OutboundAddressPolicy {
         return Optional.empty();
     }
 
-    /** 本机、内网、链路本地、组播、运营商级 NAT（100.64/10）、IPv6 唯一本地地址（fc00::/7）。 */
+    /**
+     * 本机、内网、链路本地、组播、运营商级 NAT（100.64/10）、IPv6 唯一本地地址（fc00::/7）。
+     * IPv6 里内嵌的 IPv4（NAT64 的 64:ff9b::/96、IPv4 兼容地址 ::a.b.c.d、6to4 的 2002::/16）
+     * 按里面的 IPv4 判断，免得 {@code [64:ff9b::a9fe:a9fe]} 这类写法绕过。
+     */
     static boolean internal(InetAddress a) {
+        InetAddress inner = embeddedIpv4(a);
+        if (inner != a) {
+            return internal(inner);
+        }
         if (a.isAnyLocalAddress() || a.isLoopbackAddress() || a.isLinkLocalAddress() || a.isSiteLocalAddress()
                 || a.isMulticastAddress()) {
             return true;
@@ -126,9 +134,42 @@ public final class OutboundAddressPolicy {
         byte[] b = a.getAddress();
         return switch (a) {
             case Inet4Address v4 -> b[0] == 0 || (b[0] == CGNAT[0] && (b[1] & 0xC0) == CGNAT[1]);
-            case Inet6Address v6 -> (b[0] & 0xFE) == 0xFC;
+            // fc00::/7 唯一本地；64:ff9b:1::/48 是本地用的 NAT64 前缀，整段按内网
+            case Inet6Address v6 -> (b[0] & 0xFE) == 0xFC
+                    || b[0] == 0 && b[1] == 0x64 && b[2] == (byte) 0xFF && b[3] == (byte) 0x9B && b[4] == 0 && b[5] == 1;
             default -> false;
         };
+    }
+
+    /** IPv6 里内嵌的 IPv4；不是这几种格式的原样返回。 */
+    static InetAddress embeddedIpv4(InetAddress a) {
+        if (!(a instanceof Inet6Address)) {
+            return a;
+        }
+        byte[] b = a.getAddress();
+        boolean nat64 = b[0] == 0 && b[1] == 0x64 && b[2] == (byte) 0xFF && b[3] == (byte) 0x9B
+                && zero(b, 4, 12);
+        boolean compatible = zero(b, 0, 12) && ((b[12] | b[13] | b[14]) != 0 || (b[15] & 0xFF) > 1);
+        try {
+            if (nat64 || compatible) {
+                return InetAddress.getByAddress(java.util.Arrays.copyOfRange(b, 12, 16));
+            }
+            if (b[0] == 0x20 && b[1] == 0x02) {
+                return InetAddress.getByAddress(java.util.Arrays.copyOfRange(b, 2, 6));
+            }
+        } catch (UnknownHostException e) {
+            throw new IllegalStateException(e);
+        }
+        return a;
+    }
+
+    private static boolean zero(byte[] b, int from, int to) {
+        for (int i = from; i < to; i++) {
+            if (b[i] != 0) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static boolean isIpOrCidr(String entry) {

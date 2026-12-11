@@ -29,6 +29,20 @@ class OutboundAddressPolicyTest {
     }
 
     @Test
+    void ipv6WithEmbeddedIpv4IsJudgedByTheIpv4() {
+        OutboundAddressPolicy p = policy(false);
+        // NAT64（169.254.169.254、10.0.0.1）、IPv4 兼容地址、6to4
+        for (String url : List.of("http://[64:ff9b::a9fe:a9fe]/", "http://[64:ff9b::10.0.0.1]/",
+                "http://[64:ff9b:1::7f00:1]/", "http://[::127.0.0.1]/", "http://[::a00:1]/",
+                "http://[2002:c0a8:0101::1]/", "http://[2002:7f00:0001::]/")) {
+            assertThat(p.violation(url)).as(url).isPresent();
+        }
+        // 内嵌的是公网地址：放行
+        assertThat(p.violation("http://[64:ff9b::808:808]/")).isEmpty();
+        assertThat(p.violation("http://[2002:0808:0808::1]/")).isEmpty();
+    }
+
+    @Test
     void publicAddressesPass() {
         OutboundAddressPolicy p = policy(false);
         assertThat(p.violation("https://8.8.8.8/hook")).isEmpty();
