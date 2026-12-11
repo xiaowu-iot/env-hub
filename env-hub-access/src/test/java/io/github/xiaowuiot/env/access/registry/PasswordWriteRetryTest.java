@@ -139,4 +139,66 @@ class PasswordWriteRetryTest {
             assertThat(store.find(MN).orElseThrow().password()).isEqualTo("222222");
         }
     }
+
+    /**
+     * 钉住期间管理员在台账里重置了密码：以台账为准，接入层放掉钉住的值，库恢复后也不再把现场机改的那个写回去。
+     */
+    @Test
+    void ledgerResetWinsOverPendingWrite() {
+        SecretFields secrets = new SecretFields(new MasterKeyCipher(dir.resolve("master.key")));
+        AtomicReference<String> stored = new AtomicReference<>("123456");
+        AtomicBoolean failing = new AtomicBoolean(true);
+        JdbcTemplate jdbc = new JdbcTemplate() {
+            @Override
+            @SuppressWarnings("unchecked")
+            public <T> List<T> query(String sql, RowMapper<T> rowMapper, Object... args) {
+                return (List<T>) List.of(new DeviceProfile(1L, MN, stored.get(), EncryptMode.NONE, null, null, null,
+                        null, false, DauStatus.ACTIVE, null, Instant.now()));
+            }
+
+            @Override
+            @SuppressWarnings("unchecked")
+            public <T> List<T> queryForList(String sql, Class<T> elementType, Object... args) {
+                return (List<T>) List.of(1L);
+            }
+
+            @Override
+            public <T> List<T> queryForList(String sql, Class<T> elementType) {
+                return List.of();
+            }
+
+            @Override
+            public int update(String sql, Object... args) {
+                if (failing.get()) {
+                    throw new DataAccessResourceFailureException("数据库连不上");
+                }
+                if (sql.startsWith("update eh_dau set password_enc")) {
+                    stored.set(secrets.open(SecretField.DAU_PASSWORD, 1L, (String) args[0]));
+                }
+                return 1;
+            }
+        };
+        List<String> overridden = new java.util.concurrent.CopyOnWriteArrayList<>();
+        try (AsyncWriter writer = new AsyncWriter("test-db");
+             RetryingWrites retries = new RetryingWrites(writer, Duration.ofMillis(20), Duration.ofMillis(80));
+             JdbcDeviceStore store = new JdbcDeviceStore(jdbc, secrets, Clock.systemUTC(), writer, retries)) {
+            store.onSecretsOverridden(overridden::add);
+            store.passwordChanged(MN, "654321");
+            await().atMost(Duration.ofSeconds(5)).until(() -> retries.failures() >= 2);
+            assertThat(store.pendingPasswordWrites()).isEqualTo(1);
+
+            // 管理员在台账里把密码改成了 999999（平台写库成功、事务提交后通知接入层）
+            stored.set("999999");
+            store.secretsOverridden(MN);
+            assertThat(store.pendingPasswordWrites()).isZero();
+            assertThat(overridden).containsExactly(MN);
+            assertThat(store.find(MN).orElseThrow().password()).isEqualTo("999999");
+
+            failing.set(false);
+            await().atMost(Duration.ofSeconds(5)).until(() -> retries.pending() == 0);
+            assertThat(stored.get()).isEqualTo("999999");
+            store.invalidate(MN);
+            assertThat(store.find(MN).orElseThrow().password()).isEqualTo("999999");
+        }
+    }
 }

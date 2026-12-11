@@ -41,7 +41,8 @@ import java.util.concurrent.ExecutorService;
  *   <li>现场机换钥成功（IO 线程上回调 {@link #rotate}）、赋码成功登记初始密钥（{@link #put}）：内存先换上，
  *   写库交给写库线程；写库失败按退避一直重试并打错误日志，写成功之前新密钥钉在内存里，缓存过期、被失效都不会读回旧密钥</li>
  * </ul>
- * 台账接口改了密钥后经 {@link io.github.xiaowuiot.env.core.device.DeviceDirectory#invalidate} 立即失效。
+ * 台账接口改了密钥后经 {@link io.github.xiaowuiot.env.core.device.DeviceDirectory#secretsOverridden} 立即失效，
+ * 钉住还没写进库的新密钥一并放掉（以管理员的改动为准）。
  */
 @Slf4j
 public final class JdbcKeyVault implements KeyVault, AutoCloseable {
@@ -196,6 +197,9 @@ public final class JdbcKeyVault implements KeyVault, AutoCloseable {
                 return;
             }
             tx.executeWithoutResult(s -> {
+                if (pinned.get(mn) != e) {
+                    return;
+                }
                 jdbc.update("delete from eh_dau_key where dau_id = ?", dauId);
                 insert(dauId, "INITIAL", key, fp, skCreateTime, null, null, now);
                 insert(dauId, "CURRENT", key, fp, skCreateTime, now.plus(validity), null, now);
@@ -222,6 +226,10 @@ public final class JdbcKeyVault implements KeyVault, AutoCloseable {
                 return;
             }
             tx.executeWithoutResult(s -> {
+                if (pinned.get(mn) != e) {
+                    // 排队期间台账改了密钥：以台账为准
+                    return;
+                }
                 // 上一次尝试其实已经提交（只是没收到成功）时不再换一遍，免得把新密钥挤成上一把
                 Integer done = jdbc.queryForObject("select count(*) from eh_dau_key where dau_id = ? "
                         + "and kind = 'CURRENT' and fingerprint = ?", Integer.class, dauId, fp);
@@ -250,9 +258,24 @@ public final class JdbcKeyVault implements KeyVault, AutoCloseable {
         }
     }
 
+    /**
+     * 台账里管理员重置、改了密钥：以台账为准。钉住的新密钥放掉（重试中的写库下一次尝试前发现不需要了，不再写），缓存失效。
+     */
+    public void dropPending(String mn) {
+        if (pinned.remove(mn) != null) {
+            log.info("数采仪 {} 的密钥在台账里改过，以台账为准，不再保存现场机换的那把", mn);
+        }
+        invalidate(mn);
+    }
+
     /** 还有几台的新密钥没写进库（含正在重试的）。 */
     public int pendingWrites() {
         return pinned.size();
+    }
+
+    /** 保存新密钥累计失败了多少次（含重试）。 */
+    public long writeFailures() {
+        return retries.failures();
     }
 
     @Override

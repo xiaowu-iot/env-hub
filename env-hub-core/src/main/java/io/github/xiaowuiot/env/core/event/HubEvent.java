@@ -205,7 +205,8 @@ public sealed interface HubEvent {
     }
 
     /**
-     * 原始报文（完整一帧，含包头包尾）。只有存在订阅者时接入层才会发布（报文监视、抓包、原样转发），
+     * 原始报文：完整一帧，含包头（##、长度）和 CRC，不含包尾 {@code \r\n}（明文帧、解密后重新组的帧、平台发出的帧写法都一样）。
+     * 只有存在订阅者时接入层才会发布（报文监视、抓包、原样转发），
      * 用 {@link EventBus#hasSubscribers(EventType)} 判断，避免无谓的拷贝。
      *
      * @param crcOk     CRC 是否正确

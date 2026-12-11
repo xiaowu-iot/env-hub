@@ -10,10 +10,12 @@ import io.github.xiaowuiot.env.core.event.EventBus;
 import io.github.xiaowuiot.env.core.event.EventType;
 import io.github.xiaowuiot.env.core.event.HubEvent;
 import io.github.xiaowuiot.env.core.i18n.Messages;
+import io.github.xiaowuiot.env.core.model.AlarmInfo;
 import io.github.xiaowuiot.env.core.ops.LinkStatus;
 import io.github.xiaowuiot.env.core.ops.LinkStatusProvider;
 import io.github.xiaowuiot.env.platform.common.DbTimes;
 import io.github.xiaowuiot.env.platform.data.DauCatalog;
+import io.github.xiaowuiot.env.platform.lease.Leases;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.SmartLifecycle;
@@ -54,6 +56,8 @@ import java.util.concurrent.TimeUnit;
  * 回到正常记恢复时间，状态不自动关（处置到确认 / 关闭），规则参数 autoClose 打开时恢复即关闭。
  * <p>
  * 不进报警判断：补传数据（RF=1）、平台补采回来的数据、停运 / 维护 / 校准 / 故障标记的数据。
+ * <p>
+ * 多个平台节点时只有持有租约（{@link Leases#ALARM}）的节点判断，其他节点收到事件直接丢掉、定时检查不跑。
  */
 @Slf4j
 @Component
@@ -78,6 +82,8 @@ public class AlarmEngine implements SmartLifecycle {
     private final Clock clock;
     private final ZoneId zone;
     private final AlarmStore store;
+    private final Leases leases;
+    private final ObjectProvider<AlarmRecoveryListener> recoveryListeners;
     /** 没关闭的报警：键 → 报警 */
     private final Map<String, OpenAlarm> open = new ConcurrentHashMap<>();
     /** 报警 ID → 键 */
@@ -94,7 +100,8 @@ public class AlarmEngine implements SmartLifecycle {
     private volatile boolean running;
 
     public AlarmEngine(EventBus bus, RuleBook ruleBook, DauCatalog daus, JdbcTemplate jdbc, TransactionTemplate tx,
-                       ObjectProvider<LinkStatusProvider> links, AlarmProperties props, Clock clock, ZoneId zone) {
+                       ObjectProvider<LinkStatusProvider> links, AlarmProperties props, Clock clock, ZoneId zone,
+                       Leases leases, ObjectProvider<AlarmRecoveryListener> recoveryListeners) {
         this.bus = bus;
         this.ruleBook = ruleBook;
         this.daus = daus;
@@ -104,6 +111,13 @@ public class AlarmEngine implements SmartLifecycle {
         this.clock = clock;
         this.zone = zone;
         this.store = new AlarmStore(jdbc, tx, props.getWriteQueueCapacity());
+        this.leases = leases;
+        this.recoveryListeners = recoveryListeners;
+    }
+
+    /** 本节点现在是不是在跑报警判断（多个平台节点时只有持有租约的那个跑）。 */
+    public boolean active() {
+        return leases.holds(Leases.ALARM);
     }
 
     public AlarmStore store() {
@@ -117,6 +131,10 @@ public class AlarmEngine implements SmartLifecycle {
     // ======================= 总线事件 =======================
 
     void onBatch(List<HubEvent> events) {
+        if (!active()) {
+            // 别的平台节点在跑报警，这里不判断
+            return;
+        }
         for (HubEvent e : events) {
             try {
                 onEvent(e);
@@ -264,6 +282,9 @@ public class AlarmEngine implements SmartLifecycle {
 
     /** 离线、密钥到期、转发中断每次都查；缺数按 missingInterval。 */
     public void tick() {
+        if (!active()) {
+            return;
+        }
         Instant now = clock.instant();
         List<CompiledRule> offline = ruleBook.rules(RuleType.OFFLINE);
         List<CompiledRule> key = ruleBook.rules(RuleType.KEY_EXPIRING);
@@ -477,11 +498,15 @@ public class AlarmEngine implements SmartLifecycle {
         });
     }
 
-    /** 回到正常：记恢复时间（发 ALARM_UPDATED）；规则打开了 autoClose 的直接关闭（发 ALARM_CLOSED）。 */
+    /**
+     * 回到正常：记恢复时间（发 ALARM_UPDATED，并回调 {@link AlarmRecoveryListener}）；
+     * 规则打开了 autoClose 的直接关闭（发 ALARM_CLOSED）。
+     */
     private void recover(String key, Instant at) {
         if (!open.containsKey(key)) {
             return;
         }
+        AlarmInfo[] recovered = new AlarmInfo[1];
         open.computeIfPresent(key, (k, a) -> {
             if (!a.recover(at)) {
                 return a;
@@ -490,7 +515,8 @@ public class AlarmEngine implements SmartLifecycle {
                     .map(r -> r.params().autoClose()).orElse(false);
             store.updated(a);
             if (!autoClose) {
-                bus.publish(new HubEvent.AlarmUpdated(a.info(), clock.instant()));
+                recovered[0] = a.info();
+                bus.publish(new HubEvent.AlarmUpdated(recovered[0], clock.instant()));
                 return a;
             }
             a.close(a.getRecoveredAt());
@@ -499,6 +525,15 @@ public class AlarmEngine implements SmartLifecycle {
             bus.publish(new HubEvent.AlarmClosed(a.info(), clock.instant()));
             return null;
         });
+        if (recovered[0] != null) {
+            recoveryListeners.orderedStream().forEach(l -> {
+                try {
+                    l.recovered(recovered[0]);
+                } catch (RuntimeException e) {
+                    log.warn("报警恢复回调出错：{}", e.toString());
+                }
+            });
+        }
     }
 
     /** 处置接口确认了：内存里改状态。 @return 内存里有这条时它的快照 */
@@ -570,6 +605,32 @@ public class AlarmEngine implements SmartLifecycle {
     @Override
     public void start() {
         ruleBook.rebuildQuietly();
+        // 拿到租约时从库里加载没关闭的报警（单节点启动时当场拿到；多节点时接管上一任留下的），失去时清掉内存
+        leases.register(Leases.ALARM, this::leaseChanged);
+        if (props.isEnabled()) {
+            subscription = bus.subscribeBatch(new EventBus.Spec("platform-alarm", EnumSet.of(EventType.DATA_RTD,
+                    EventType.DATA_STAT, EventType.SESSION_ONLINE, EventType.KEY_EVENT), props.getQueueCapacity(),
+                    EventBus.Overflow.DROP_NEWEST, Math.max(1, props.getPartitions()), 256), this::onBatch);
+            ticker = Executors.newSingleThreadScheduledExecutor(Thread.ofVirtual().name("eh-alarm-tick").factory());
+            long tick = props.getTickInterval().toMillis();
+            ticker.scheduleWithFixedDelay(quietly("报警定时检查", this::tick), tick, tick, TimeUnit.MILLISECONDS);
+            long refresh = props.getRuleRefreshInterval().toMillis();
+            ticker.scheduleWithFixedDelay(quietly("报警规则刷新", ruleBook::rebuildQuietly), refresh, refresh,
+                    TimeUnit.MILLISECONDS);
+        }
+        running = true;
+        log.info("报警引擎已启动：{} 条规则，{} 条没关闭的报警", ruleBook.ruleCount(), open.size());
+    }
+
+    /** 租约拿到 / 失去。拿到时还没开始判断（先跑回调再算持有），失去时已经停止判断。 */
+    private void leaseChanged(boolean held) {
+        open.clear();
+        keysById.clear();
+        series.clear();
+        downSince.clear();
+        if (!held) {
+            return;
+        }
         try {
             List<OpenAlarm> restored = jdbc.query(AlarmStore.SELECT_OPEN, (rs, i) -> restore(rs));
             for (OpenAlarm a : restored) {
@@ -584,19 +645,6 @@ public class AlarmEngine implements SmartLifecycle {
         } catch (RuntimeException e) {
             log.warn("恢复没关闭的报警失败：{}", e.toString());
         }
-        if (props.isEnabled()) {
-            subscription = bus.subscribeBatch(new EventBus.Spec("platform-alarm", EnumSet.of(EventType.DATA_RTD,
-                    EventType.DATA_STAT, EventType.SESSION_ONLINE, EventType.KEY_EVENT), props.getQueueCapacity(),
-                    EventBus.Overflow.DROP_NEWEST, Math.max(1, props.getPartitions()), 256), this::onBatch);
-            ticker = Executors.newSingleThreadScheduledExecutor(Thread.ofVirtual().name("eh-alarm-tick").factory());
-            long tick = props.getTickInterval().toMillis();
-            ticker.scheduleWithFixedDelay(quietly("报警定时检查", this::tick), tick, tick, TimeUnit.MILLISECONDS);
-            long refresh = props.getRuleRefreshInterval().toMillis();
-            ticker.scheduleWithFixedDelay(quietly("报警规则刷新", ruleBook::rebuildQuietly), refresh, refresh,
-                    TimeUnit.MILLISECONDS);
-        }
-        running = true;
-        log.info("报警引擎已启动：{} 条规则，{} 条没关闭的报警", ruleBook.ruleCount(), open.size());
     }
 
     private OpenAlarm restore(ResultSet rs) throws SQLException {

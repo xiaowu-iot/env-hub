@@ -79,12 +79,16 @@ public class OpsService {
      * @param dataWritten  监测数据入库条数（按报文）
      * @param dataQueued   监测数据入库队列里排队的条数
      * @param dataDropped  监测数据入库队列满或写库失败丢弃的条数（大于 0 要关注）
+     * @param pendingKeyWrites      接入层已换上、还没写进库的新密钥台数（写库失败在重试；持续大于 0 要查数据库）
+     * @param pendingPasswordWrites 接入层已换上、还没写进库的新访问密码台数
+     * @param accessWriteFailures   这两类写库累计失败次数（含重试）
      */
     public record Traffic(int connections, Map<String, Double> sessions, long rejectedConnections,
                           long messagesIn, long messagesOut, long bytesIn, long bytesOut, long decodeFailures,
                           long pushBacklog, long pushSuccess,
                           long pushFailure, long busQueued, long busDropped, int dbActive, int dbIdle, int dbMax,
-                          long dataWritten, long dataQueued, long dataDropped) {
+                          long dataWritten, long dataQueued, long dataDropped, long pendingKeyWrites,
+                          long pendingPasswordWrites, long accessWriteFailures) {
     }
 
     private final OpsMetrics metrics;
@@ -206,7 +210,10 @@ public class OpsService {
                 (int) metrics.sum("hikaricp.connections.active"), (int) metrics.sum("hikaricp.connections.idle"),
                 (int) metrics.sum("hikaricp.connections.max"),
                 (long) metrics.sum("eh.data.written"), (long) metrics.sum("eh.data.queued"),
-                (long) metrics.sum("eh.data.dropped"));
+                (long) metrics.sum("eh.data.dropped"),
+                (long) metrics.sum("eh.access.pending.writes", "kind", "key"),
+                (long) metrics.sum("eh.access.pending.writes", "kind", "password"),
+                (long) metrics.sum("eh.access.write.failures"));
     }
 
     /** 各模块的对外链路，异常的排前面。某个模块取状态出错只跳过它，不影响整个页面。 */

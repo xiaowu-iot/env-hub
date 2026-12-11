@@ -265,10 +265,16 @@ class LedgerIntegrationTest extends IntegrationTestSupport {
         JsonNode dup = call(HttpMethod.POST, "/api/v1/raw-captures", admin, Map.of("dauId", dau), 409);
         assertThat(dup.get("data").asString()).isEqualTo(String.valueOf(capture));
         call(HttpMethod.POST, "/api/v1/raw-captures", admin, Map.of("dauId", dau, "maxFrames", 10_001), 400);
-        // 删除数采仪：进行中的抓包就地结束
+        // 删除数采仪：进行中的抓包就地结束。只和接口自己记下的时间比（结束时间提前了），
+        // 不拿真实时间和测试共用的可拨时钟比：别的测试把时钟拨前了也不影响
+        LocalDateTime plannedEnd = jdbc.queryForObject("select ends_at from eh_raw_capture where id = ?",
+                LocalDateTime.class, capture);
+        LocalDateTime started = jdbc.queryForObject("select started_at from eh_raw_capture where id = ?",
+                LocalDateTime.class, capture);
         call(HttpMethod.DELETE, "/api/v1/daus/" + dau, admin, null, 200);
-        assertThat(jdbc.queryForObject("select count(*) from eh_raw_capture where id = ? and ends_at > ?",
-                Integer.class, capture, LocalDateTime.now(java.time.ZoneOffset.UTC))).isZero();
+        LocalDateTime endedAt = jdbc.queryForObject("select ends_at from eh_raw_capture where id = ?",
+                LocalDateTime.class, capture);
+        assertThat(endedAt).isBefore(plannedEnd).isAfterOrEqualTo(started);
     }
 
     /** 抓到的报文里的访问密码：没有 dau:key 的打码，有的给原文 */

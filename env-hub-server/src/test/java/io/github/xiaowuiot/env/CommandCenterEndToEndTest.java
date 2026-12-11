@@ -1,6 +1,8 @@
 package io.github.xiaowuiot.env;
 
 import io.github.xiaowuiot.env.access.Hj212AccessService;
+import io.github.xiaowuiot.env.access.registry.DeviceStore;
+import io.github.xiaowuiot.env.access.registry.JdbcDeviceStore;
 import io.github.xiaowuiot.env.core.crypto.SecretField;
 import io.github.xiaowuiot.env.core.crypto.SecretFields;
 import io.github.xiaowuiot.env.simulator.SimulatedDevice;
@@ -48,6 +50,7 @@ import static org.awaitility.Awaitility.await;
  *   <li>2061：时间按 ISO 收、按北京时间组包，回传数据逐条进时间线，入库时记上命令 ID；开放接口的指令令牌下发同样如此</li>
  *   <li>1000 / 1062 / 1064 执行成功后同步数采仪档案；命令记录按站点、命令、状态筛选</li>
  *   <li>改访问密码：9012 成功后台账更新、现场机用新密码照常上报；新密码不进命令记录、时间线、审计</li>
+ *   <li>管理员在台账里改密钥：接入层收到以台账为准的通知</li>
  * </ul>
  */
 @Import(IoThreadJdbcGuard.class)
@@ -81,6 +84,8 @@ class CommandCenterEndToEndTest {
     JsonMapper json;
     @Autowired
     SecretFields secrets;
+    @Autowired
+    DeviceStore deviceStore;
 
     private final HttpClient http = HttpClient.newHttpClient();
     private final List<Simulator> simulators = new CopyOnWriteArrayList<>();
@@ -254,6 +259,12 @@ class CommandCenterEndToEndTest {
                 String.class).containsAll(List.of("下发命令", "修改访问密码")));
         assertThat(jdbc.queryForList("select coalesce(target, '') from eh_audit_log", String.class))
                 .allSatisfy(t -> assertThat(t).doesNotContain("654321"));
+
+        // 管理员在台账里改了密钥：通知到接入层（以台账为准，放掉接入层没写进库的新密钥、新密码）
+        List<String> overridden = new CopyOnWriteArrayList<>();
+        ((JdbcDeviceStore) deviceStore).onSecretsOverridden(overridden::add);
+        ok("PUT", "/api/v1/daus/" + dau2017 + "/keys/initial", Map.of("key", "abcdefgh12345678"));
+        await().atMost(Duration.ofSeconds(5)).until(() -> overridden.contains(MN_2017));
     }
 
     // ---------------- 工具 ----------------

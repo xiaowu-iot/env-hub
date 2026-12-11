@@ -6,6 +6,7 @@ import io.github.xiaowuiot.env.core.config.ProtocolZone;
 import io.github.xiaowuiot.env.core.event.EventBus;
 import io.github.xiaowuiot.env.platform.data.export.DataExportService;
 import io.github.xiaowuiot.env.platform.data.store.DataTables;
+import io.github.xiaowuiot.env.platform.lease.Leases;
 import io.github.xiaowuiot.env.platform.ledger.LedgerSupport;
 import io.github.xiaowuiot.env.platform.ledger.SiteRepository;
 import io.github.xiaowuiot.env.platform.org.OrganizationRepository;
@@ -77,8 +78,9 @@ public class DataConfiguration {
     }
 
     @Bean
-    DataRetentionJob dataRetentionJob(DataTables tables, DataProperties props, Clock clock, JdbcTemplate jdbc) {
-        return new DataRetentionJob(tables, props, clock, jdbc);
+    DataRetentionJob dataRetentionJob(DataTables tables, DataProperties props, Clock clock, JdbcTemplate jdbc,
+                                      Leases leases) {
+        return new DataRetentionJob(tables, props, clock, jdbc, leases);
     }
 
     @Bean

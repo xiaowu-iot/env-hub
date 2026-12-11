@@ -33,7 +33,26 @@ public final class MessageTemplate {
     }
 
     public static String render(String template, AlarmInfo alarm, boolean closed, ZoneId zone) {
-        Map<String, String> values = values(alarm, closed, zone);
+        return render(template, alarm, closed ? Stage.CLOSED : Stage.RAISED, zone);
+    }
+
+    /** 通知的是报警的哪一步。 */
+    public enum Stage {
+        RAISED("alarm.raised"), RECOVERED("alarm.recovered"), CLOSED("alarm.closed");
+
+        private final String event;
+
+        Stage(String event) {
+            this.event = event;
+        }
+
+        public String event() {
+            return event;
+        }
+    }
+
+    public static String render(String template, AlarmInfo alarm, Stage stage, ZoneId zone) {
+        Map<String, String> values = values(alarm, stage, zone);
         Matcher m = PLACEHOLDER.matcher(template);
         StringBuilder out = new StringBuilder(template.length() + 64);
         while (m.find()) {
@@ -44,7 +63,8 @@ public final class MessageTemplate {
         return out.toString();
     }
 
-    static Map<String, String> values(AlarmInfo a, boolean closed, ZoneId zone) {
+    static Map<String, String> values(AlarmInfo a, Stage stage, ZoneId zone) {
+        boolean ended = stage != Stage.RAISED;
         Map<String, String> v = new HashMap<>();
         v.put("siteName", a.device().displayName());
         v.put("mn", a.device().mn());
@@ -56,10 +76,14 @@ public final class MessageTemplate {
         v.put("value", dash(a.value()));
         v.put("limit", dash(a.limitValue()));
         v.put("time", a.startedAt() == null ? "" : TIME.format(a.startedAt().atZone(zone)));
-        v.put("endTime", closed && a.endedAt() != null ? " ~ " + TIME.format(a.endedAt().atZone(zone)) : "");
+        v.put("endTime", ended && a.endedAt() != null ? " ~ " + TIME.format(a.endedAt().atZone(zone)) : "");
         v.put("detail", dash(a.detail()));
-        v.put("event", closed ? "alarm.closed" : "alarm.raised");
-        v.put("status", closed ? Messages.get("platform.notify.closedSuffix") : "");
+        v.put("event", stage.event());
+        v.put("status", switch (stage) {
+            case RAISED -> "";
+            case RECOVERED -> Messages.get("platform.notify.recoveredSuffix");
+            case CLOSED -> Messages.get("platform.notify.closedSuffix");
+        });
         return v;
     }
 

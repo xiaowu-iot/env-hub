@@ -4,6 +4,7 @@ import io.github.xiaowuiot.env.core.command.CommandGateway;
 import io.github.xiaowuiot.env.core.config.ProtocolZone;
 import io.github.xiaowuiot.env.core.event.HubEvent;
 import io.github.xiaowuiot.env.platform.IntegrationTestSupport;
+import io.github.xiaowuiot.env.platform.lease.Leases;
 import io.github.xiaowuiot.env.platform.validity.ValidityService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -234,12 +235,12 @@ class BackfillTest extends IntegrationTestSupport {
         // 北京时间 12:59：整点前不发
         Clock beforeHour = Clock.fixed(Instant.parse("2026-05-02T04:59:00Z"), ZoneOffset.UTC);
         try (BackfillScheduler early = new BackfillScheduler(jdbc, () -> gateway, validity, service, props,
-                ProtocolZone.BEIJING, GMT8, beforeHour)) {
+                ProtocolZone.BEIJING, GMT8, beforeHour, Leases.alwaysHeld())) {
             assertThat(early.dispatch()).isZero();
         }
         Clock clock = Clock.fixed(Instant.parse("2026-05-02T04:30:00Z"), ZoneOffset.UTC);
         try (BackfillScheduler scheduler = new BackfillScheduler(jdbc, () -> gateway, validity, service, props,
-                ProtocolZone.BEIJING, GMT8, clock)) {
+                ProtocolZone.BEIJING, GMT8, clock, Leases.alwaysHeld())) {
             assertThat(scheduler.dispatch()).isEqualTo(1);
             FakeGateway.Call first = gateway.calls.getFirst();
             assertThat(first.cn()).isEqualTo("2061");

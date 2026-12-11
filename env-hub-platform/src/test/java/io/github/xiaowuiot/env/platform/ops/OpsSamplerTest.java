@@ -98,4 +98,34 @@ class OpsSamplerTest {
         assertThat(all).hasSize(OpsSampler.CAPACITY);
         assertThat(all.getFirst().connections()).isEqualTo(50);
     }
+
+    /** 接入层的新密钥、新密码持续写不进库：满 5 分钟告警一次，之后每 30 分钟再提醒，写进去后复位。 */
+    @Test
+    void warnsWhenAccessWritesStayPending() {
+        var registry = new SimpleMeterRegistry();
+        AtomicInteger keys = new AtomicInteger();
+        AtomicInteger passwords = new AtomicInteger();
+        Gauge.builder("eh.access.pending.writes", keys, AtomicInteger::get).tag("kind", "key").register(registry);
+        Gauge.builder("eh.access.pending.writes", passwords, AtomicInteger::get).tag("kind", "password")
+                .register(registry);
+        var sampler = new OpsSampler(registry, new TestClock());
+        Instant t = Instant.parse("2026-12-11T00:00:00Z");
+
+        assertThat(sampler.checkPendingWrites(t)).isFalse();
+        keys.set(1);
+        assertThat(sampler.checkPendingWrites(t)).isFalse();
+        assertThat(sampler.checkPendingWrites(t.plus(Duration.ofMinutes(4)))).isFalse();
+        assertThat(sampler.checkPendingWrites(t.plus(Duration.ofMinutes(5)))).isTrue();
+        passwords.set(2);
+        assertThat(sampler.checkPendingWrites(t.plus(Duration.ofMinutes(10)))).isFalse();
+        assertThat(sampler.checkPendingWrites(t.plus(Duration.ofMinutes(35)))).isTrue();
+        // 写进去了：复位，下次重新计时
+        keys.set(0);
+        passwords.set(0);
+        assertThat(sampler.checkPendingWrites(t.plus(Duration.ofMinutes(36)))).isFalse();
+        passwords.set(1);
+        assertThat(sampler.checkPendingWrites(t.plus(Duration.ofMinutes(37)))).isFalse();
+        assertThat(sampler.checkPendingWrites(t.plus(Duration.ofMinutes(40)))).isFalse();
+        assertThat(sampler.checkPendingWrites(t.plus(Duration.ofMinutes(42)))).isTrue();
+    }
 }

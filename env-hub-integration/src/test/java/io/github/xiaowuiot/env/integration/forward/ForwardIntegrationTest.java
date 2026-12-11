@@ -292,7 +292,7 @@ class ForwardIntegrationTest {
                 + ";Flag=9;CP=&&DataTime=20260601093000;a21026-Avg=12.5,a21026-Flag=N;a34013-Avg=7.1,a34013-Flag=N&&";
         // 接入层给的是解密后的明文（标 decrypted）
         bus.publish(new HubEvent.RawFrame(d2025.ref(), "c2", HubEvent.Direction.UP,
-                FrameMasks.maskPassword(Hj212Format.frame(enc)), true, true, Instant.now(), true));
+                FrameMasks.maskPassword(Hj212Format.frame(enc).trim()), true, true, Instant.now(), true));
         // 心跳不是数据，不转
         bus.publish(new HubEvent.RawFrame(d2025.ref(), "c2", HubEvent.Direction.UP, FrameMasks.maskPassword(
                 Hj212Format.frame("QN=1;ST=31;CN=9015;PW=654321;MN=" + d2025.mn() + ";Flag=9;CP=&&&&").trim()), true,
@@ -385,6 +385,16 @@ class ForwardIntegrationTest {
                 .at("/data/items/0");
         assertThat(dead.get("attempts").asInt()).isEqualTo(1);
         assertThat(dead.get("lastError").asString()).contains("9014");
+        // 按状态计数（页签上的数字）：五种状态都有，这个目标只有一条死信
+        JsonNode counts = ok(HttpMethod.GET, "/api/v1/forward/outbox/counts?targetId=" + target, null).get("data");
+        assertThat(counts.get("DEAD").asLong()).isEqualTo(1);
+        assertThat(counts.get("PENDING").asLong()).isZero();
+        assertThat(counts.get("SENT").asLong()).isZero();
+        assertThat(counts.get("ACKED").asLong()).isZero();
+        assertThat(counts.get("FAILED").asLong()).isZero();
+        String otherDau = "&dauId=" + (dau.ref().dauId() + 999);
+        assertThat(ok(HttpMethod.GET, "/api/v1/forward/outbox/counts?targetId=" + target + otherDau, null)
+                .at("/data/DEAD").asLong()).isZero();
 
         upstream.ack = true;
         ok(HttpMethod.POST, "/api/v1/forward/outbox/" + num(dead.get("id")) + "/retry", null);

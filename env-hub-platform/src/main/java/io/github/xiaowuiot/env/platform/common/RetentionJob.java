@@ -5,6 +5,7 @@ import io.github.xiaowuiot.env.core.config.HubRole;
 import io.github.xiaowuiot.env.platform.PlatformProperties;
 import io.github.xiaowuiot.env.platform.audit.AuditLogRepository;
 import io.github.xiaowuiot.env.platform.audit.LoginLogRepository;
+import io.github.xiaowuiot.env.platform.lease.Leases;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -30,9 +31,14 @@ public class RetentionJob {
     private final PlatformProperties props;
     private final TransactionTemplate tx;
     private final Clock clock;
+    private final Leases leases;
 
+    /** 多个平台节点时只有持有租约的节点清理。 */
     @Scheduled(cron = "0 30 3 * * *")
     public void purge() {
+        if (!leases.holds(Leases.RETENTION)) {
+            return;
+        }
         var r = props.getRetention();
         purge("审计日志", r.getAuditLogDays(), audits::deleteBefore);
         purge("登录日志", r.getLoginLogDays(), logins::deleteBefore);

@@ -7,6 +7,7 @@ import io.github.xiaowuiot.env.core.event.EventType;
 import io.github.xiaowuiot.env.core.event.HubEvent;
 import io.github.xiaowuiot.env.core.model.AlarmInfo;
 import io.github.xiaowuiot.env.platform.PlatformProperties;
+import io.github.xiaowuiot.env.platform.alarm.AlarmRecoveryListener;
 import io.github.xiaowuiot.env.platform.common.AsyncBatchWriter;
 import io.github.xiaowuiot.env.platform.org.OrgHierarchy;
 import lombok.extern.slf4j.Slf4j;
@@ -40,6 +41,7 @@ import java.util.stream.Collectors;
 /**
  * 报警通知：订阅总线上的报警事件，按策略匹配（类型、级别、组织），过免打扰和限频两道闸门，
  * 再异步发到各渠道。
+ * 报警恢复不走总线（恢复和确认在总线上都是 ALARM_UPDATED），由报警引擎直接回调 {@link #recovered}，策略里「恢复时通知」打开才发。
  * <p>
  * 外部渠道（钉钉、邮件……）慢或挂了不影响报警主流程：订阅者自己的队列满了丢弃最旧的；发送在虚拟线程里做，
  * 并发数有上限，排队数有上限（超了直接丢并计数）；每次请求有超时，失败按退避重试几次，最后结果记进发送记录。
@@ -47,17 +49,23 @@ import java.util.stream.Collectors;
 @Slf4j
 @Service
 @ConditionalOnHubRole(HubRole.PLATFORM)
-public class NotifyService implements SmartLifecycle {
+public class NotifyService implements SmartLifecycle, AlarmRecoveryListener {
 
     private static final int MAX_CONTENT = 4000;
 
     /** 编译后的策略。 */
     record CompiledPolicy(long id, String name, Set<String> types, int minLevel, Set<Long> orgs, List<Long> channelIds,
                           LocalTime quietStart, LocalTime quietEnd, int quietBypassLevel, Duration throttle,
-                          String titleTemplate, String contentTemplate, boolean notifyClosed) {
+                          String titleTemplate, String contentTemplate, boolean notifyClosed,
+                          boolean notifyRecovered) {
 
-        boolean matches(AlarmInfo a, boolean closed) {
-            return (!closed || notifyClosed) && a.level() >= minLevel
+        boolean matches(AlarmInfo a, MessageTemplate.Stage stage) {
+            boolean wanted = switch (stage) {
+                case RAISED -> true;
+                case RECOVERED -> notifyRecovered;
+                case CLOSED -> notifyClosed;
+            };
+            return wanted && a.level() >= minLevel
                     && (types.isEmpty() || types.contains(a.type()))
                     && a.device().orgId() != null && orgs.contains(a.device().orgId());
         }
@@ -114,14 +122,21 @@ public class NotifyService implements SmartLifecycle {
 
     void onEvent(HubEvent event) {
         switch (event) {
-            case HubEvent.AlarmRaised e -> dispatch(e.alarm(), false);
-            case HubEvent.AlarmClosed e -> dispatch(e.alarm(), true);
+            case HubEvent.AlarmRaised e -> dispatch(e.alarm(), MessageTemplate.Stage.RAISED);
+            case HubEvent.AlarmClosed e -> dispatch(e.alarm(), MessageTemplate.Stage.CLOSED);
             default -> {
             }
         }
     }
 
-    void dispatch(AlarmInfo alarm, boolean closed) {
+    /** 报警引擎通知的恢复：按策略的「恢复时通知」发（不限频）。 */
+    @Override
+    public void recovered(AlarmInfo alarm) {
+        dispatch(alarm, MessageTemplate.Stage.RECOVERED);
+    }
+
+    void dispatch(AlarmInfo alarm, MessageTemplate.Stage stage) {
+        boolean raised = stage == MessageTemplate.Stage.RAISED;
         Snapshot s = snapshot;
         if (s.policies().isEmpty()) {
             return;
@@ -129,7 +144,7 @@ public class NotifyService implements SmartLifecycle {
         Instant now = clock.instant();
         LocalTime local = LocalTime.ofInstant(now, zone);
         for (CompiledPolicy p : s.policies()) {
-            if (!p.matches(alarm, closed)) {
+            if (!p.matches(alarm, stage)) {
                 continue;
             }
             boolean bypass = p.quietBypassLevel() > 0 && alarm.level() >= p.quietBypassLevel();
@@ -137,13 +152,13 @@ public class NotifyService implements SmartLifecycle {
                 continue;
             }
             // 限频只管「产生」：同一数采仪同类型反复报警时一个窗口内只通知一次
-            if (!closed && !gate.tryAcquire(p.id() + "|" + alarm.device().mn() + "|" + alarm.type(),
+            if (raised && !gate.tryAcquire(p.id() + "|" + alarm.device().mn() + "|" + alarm.type(),
                     p.throttle(), now)) {
                 continue;
             }
-            String title = MessageTemplate.render(p.titleTemplate(), alarm, closed, zone);
-            String content = MessageTemplate.render(p.contentTemplate(), alarm, closed, zone);
-            NotifyMessage msg = new NotifyMessage(closed ? "alarm.closed" : "alarm.raised", title, content, alarm);
+            String title = MessageTemplate.render(p.titleTemplate(), alarm, stage, zone);
+            String content = MessageTemplate.render(p.contentTemplate(), alarm, stage, zone);
+            NotifyMessage msg = new NotifyMessage(stage.event(), title, content, alarm);
             for (Long channelId : p.channelIds()) {
                 ChannelEntry ch = s.channels().get(channelId);
                 if (ch != null && ch.enabled()) {
@@ -269,7 +284,8 @@ public class NotifyService implements SmartLifecycle {
                 List.copyOf(p.getChannelIds()), time(p.getQuietStart()), time(p.getQuietEnd()),
                 p.getQuietBypassLevel(), Duration.ofMinutes(Math.max(0, p.getThrottleMinutes())),
                 blankOr(p.getTitleTemplate(), MessageTemplate.defaultTitle()),
-                blankOr(p.getContentTemplate(), MessageTemplate.defaultContent()), p.isNotifyClosed());
+                blankOr(p.getContentTemplate(), MessageTemplate.defaultContent()), p.isNotifyClosed(),
+                p.isNotifyRecovered());
     }
 
     private static LocalTime time(String s) {

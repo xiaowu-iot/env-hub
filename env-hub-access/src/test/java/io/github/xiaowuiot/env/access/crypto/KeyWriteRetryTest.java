@@ -190,4 +190,84 @@ class KeyWriteRetryTest {
     private static String first(JdbcKeyVault vault) {
         return new String(vault.keys(MN).get(0), StandardCharsets.US_ASCII);
     }
+
+    /** 钉住期间管理员在台账里重置了密钥：以台账为准，放掉钉住的新密钥，库恢复后也不再写回去。 */
+    @Test
+    void ledgerResetWinsOverPendingRotation() {
+        SecretFields secrets = new SecretFields(new MasterKeyCipher(dir.resolve("master.key")));
+        Map<String, Row> rows = new ConcurrentHashMap<>();
+        rows.put("CURRENT", new Row(10, secrets.seal(SecretField.DAU_KEY, 10, OLD), MasterKeyCipher.fingerprint(OLD)));
+        AtomicBoolean failing = new AtomicBoolean(true);
+        JdbcTemplate jdbc = new JdbcTemplate() {
+            @Override
+            public void query(String sql, RowCallbackHandler rch, Object... args) throws DataAccessException {
+                for (Map.Entry<String, Row> e : rows.entrySet()) {
+                    try {
+                        ResultSet rs = mock(ResultSet.class);
+                        when(rs.getString("kind")).thenReturn(e.getKey());
+                        when(rs.getLong("id")).thenReturn(e.getValue().id());
+                        when(rs.getString("key_enc")).thenReturn(e.getValue().keyEnc());
+                        when(rs.getString("fingerprint")).thenReturn(e.getValue().fingerprint());
+                        rch.processRow(rs);
+                    } catch (SQLException ex) {
+                        throw new IllegalStateException(ex);
+                    }
+                }
+            }
+
+            @Override
+            @SuppressWarnings("unchecked")
+            public <T> List<T> queryForList(String sql, Class<T> elementType, Object... args) {
+                return (List<T>) List.of(1L);
+            }
+
+            @Override
+            @SuppressWarnings("unchecked")
+            public <T> T queryForObject(String sql, Class<T> requiredType, Object... args) {
+                Row current = rows.get("CURRENT");
+                return (T) Integer.valueOf(current != null && current.fingerprint().equals(args[1]) ? 1 : 0);
+            }
+
+            @Override
+            public int update(String sql, Object... args) {
+                if (failing.get()) {
+                    throw new DataAccessResourceFailureException("数据库连不上");
+                }
+                if (sql.startsWith("delete from eh_dau_key where dau_id = ? and kind = 'PREVIOUS'")) {
+                    rows.remove("PREVIOUS");
+                } else if (sql.startsWith("update eh_dau_key set kind = 'PREVIOUS'")) {
+                    Row current = rows.remove("CURRENT");
+                    if (current != null) {
+                        rows.put("PREVIOUS", current);
+                    }
+                } else if (sql.startsWith("insert into eh_dau_key")) {
+                    rows.put((String) args[2], new Row((Long) args[0], (String) args[3], (String) args[4]));
+                }
+                return 1;
+            }
+        };
+        try (AsyncWriter writer = new AsyncWriter("test-db");
+             RetryingWrites retries = new RetryingWrites(writer, Duration.ofMillis(20), Duration.ofMillis(80));
+             JdbcKeyVault vault = new JdbcKeyVault(jdbc, TransactionOperations.withoutTransaction(), secrets,
+                     Clock.systemUTC(), Duration.ofDays(90), Duration.ofHours(24), writer, retries)) {
+            vault.rotate(MN, NEW, "20261211080000000");
+            await().atMost(Duration.ofSeconds(5)).until(() -> retries.failures() >= 2);
+            assertThat(vault.pendingWrites()).isEqualTo(1);
+
+            // 管理员在台账里把当前密钥重置成初始密钥（平台写库、事务提交后通知接入层）
+            rows.clear();
+            rows.put("CURRENT", new Row(20, secrets.seal(SecretField.DAU_KEY, 20, OLD),
+                    MasterKeyCipher.fingerprint(OLD)));
+            vault.dropPending(MN);
+            assertThat(vault.pendingWrites()).isZero();
+            assertThat(first(vault)).isEqualTo(OLD);
+
+            failing.set(false);
+            await().atMost(Duration.ofSeconds(5)).until(() -> retries.pending() == 0);
+            assertThat(rows).containsOnlyKeys("CURRENT");
+            assertThat(open(secrets, rows.get("CURRENT"))).isEqualTo(OLD);
+            vault.invalidate(MN);
+            assertThat(first(vault)).isEqualTo(OLD);
+        }
+    }
 }

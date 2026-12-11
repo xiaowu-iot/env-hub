@@ -326,6 +326,10 @@ public class DauService {
         }
         support.invalidateAfterCommit(oldMn);
         support.invalidateAfterCommit(d.getMn());
+        if (key != null || form.password() != null && !form.password().isEmpty()) {
+            // 管理员改的密码、密钥为准：接入层没写进库的、现场机改出来的不再保存
+            support.overrideSecretsAfterCommit(d.getMn());
+        }
         if (oldMn != null && !oldMn.equals(d.getMn())) {
             disconnectAfterCommit(oldMn, "platform.dau.mnChanged");
         }
@@ -431,6 +435,7 @@ public class DauService {
         Dau d = load(id);
         putInitial(d, key, false);
         support.invalidateAfterCommit(d.getMn());
+        support.overrideSecretsAfterCommit(d.getMn());
     }
 
     private void putInitial(Dau d, String key, boolean created) {
@@ -489,6 +494,7 @@ public class DauService {
         current.setCreatedBy(SecurityContexts.operatorName());
         keys.save(current);
         support.invalidateAfterCommit(d.getMn());
+        support.overrideSecretsAfterCommit(d.getMn());
         return new CommandRef(null);
     }
 

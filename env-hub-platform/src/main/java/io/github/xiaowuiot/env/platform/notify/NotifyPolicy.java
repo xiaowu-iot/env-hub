@@ -37,6 +37,8 @@ public class NotifyPolicy extends BaseEntity {
     private String contentTemplate;
     /** 报警结束时也通知 */
     private boolean notifyClosed;
+    /** 报警恢复（数据回到正常、重新上线）时也通知 */
+    private boolean notifyRecovered = true;
     private boolean enabled = true;
     private Long ownerOrgId;
     private String remark;

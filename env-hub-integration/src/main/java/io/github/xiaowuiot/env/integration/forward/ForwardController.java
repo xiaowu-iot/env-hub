@@ -22,6 +22,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * HJ 212 转发：把数采仪的数据转给上级 HJ 212 平台（原样透传，或换 MN / 密码、按目标版本重组、用上级密钥加密）。
@@ -157,6 +158,15 @@ public class ForwardController {
             @RequestParam(required = false) Long targetId, @RequestParam(required = false) String status,
             @RequestParam(required = false) Long dauId, PageQuery page) {
         return ApiResponse.ok(service.outbox(targetId, status, dauId, page));
+    }
+
+    @Operation(summary = "转发队列按状态计数", description = "返回 {PENDING, SENT, ACKED, FAILED, DEAD} 各多少条，"
+            + "可按上级平台、数采仪过滤，按数据范围统计，没有的为 0")
+    @PreAuthorize(VIEW)
+    @GetMapping("/outbox/counts")
+    public ApiResponse<Map<String, Long>> outboxCounts(@RequestParam(required = false) Long targetId,
+                                                       @RequestParam(required = false) Long dauId) {
+        return ApiResponse.ok(service.outboxCounts(targetId, dauId));
     }
 
     @Operation(summary = "转发队列的一条", description = "含待发的数据段明文（访问密码打码）")

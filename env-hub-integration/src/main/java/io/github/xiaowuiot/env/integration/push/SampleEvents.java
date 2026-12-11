@@ -53,7 +53,7 @@ public final class SampleEvents {
                     now.plus(7, ChronoUnit.DAYS), now);
             case RAW_FRAME -> new HubEvent.RawFrame(DEVICE, "c-0001", HubEvent.Direction.UP,
                     "##0101QN=20261211083005123;ST=32;CN=2011;PW=123456;MN=88888880000001;Flag=5;"
-                            + "CP=&&DataTime=20261211083000;w01018-Rtd=25.6,w01018-Flag=N&&1C80\r\n", true, false, now);
+                            + "CP=&&DataTime=20261211083000;w01018-Rtd=25.6,w01018-Flag=N&&1C80", true, false, now);
             case ALARM_RAISED -> new HubEvent.AlarmRaised(alarm, now);
             case ALARM_UPDATED -> new HubEvent.AlarmUpdated(alarm, now);
             case ALARM_CLOSED -> new HubEvent.AlarmClosed(new AlarmInfo(alarm.alarmId(), DEVICE, alarm.type(),

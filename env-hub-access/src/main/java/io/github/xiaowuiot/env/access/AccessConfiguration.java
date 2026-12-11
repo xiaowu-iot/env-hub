@@ -30,6 +30,8 @@ import io.github.xiaowuiot.env.core.crypto.SecretFields;
 import io.github.xiaowuiot.env.core.device.KeyVault;
 import io.github.xiaowuiot.env.core.device.SessionRegistry;
 import io.github.xiaowuiot.env.core.event.EventBus;
+import io.micrometer.core.instrument.FunctionCounter;
+import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
@@ -85,21 +87,42 @@ public class AccessConfiguration {
 
     @Bean
     DeviceStore deviceRegistry(AccessProperties props, KeyVault vault, Clock clock, ObjectProvider<JdbcTemplate> jdbc,
-                               SecretFields secrets, AsyncWriter writer) {
+                               SecretFields secrets, AsyncWriter writer, ObjectProvider<MeterRegistry> meters) {
         JdbcTemplate template = jdbc.getIfAvailable();
         DeviceStore store;
         if (template != null) {
             JdbcDeviceStore s = new JdbcDeviceStore(template, secrets, clock, writer);
             if (vault instanceof JdbcKeyVault jv) {
                 s.onInvalidate(jv::invalidate);
+                s.onSecretsOverridden(jv::dropPending);
             }
             store = s;
+            MeterRegistry registry = meters.getIfAvailable();
+            if (registry != null) {
+                writeMetrics(registry, s, vault instanceof JdbcKeyVault jv ? jv : null);
+            }
         } else {
             log.info("没有数据库：数采仪登记、密钥只在内存里，重启后以配置 eh.hj212.devices 为准");
             store = new DeviceRegistry(clock);
         }
         seed(props, store, vault);
         return store;
+    }
+
+    /**
+     * 「内存先换上、库后写」的新密码、新密钥还有几台没写进库、累计失败几次，平台监控据此提示（持续写不进库时告警日志）。
+     */
+    private static void writeMetrics(MeterRegistry registry, JdbcDeviceStore store, JdbcKeyVault vault) {
+        Gauge.builder("eh.access.pending.writes", store, JdbcDeviceStore::pendingPasswordWrites)
+                .tag("kind", "password").register(registry);
+        FunctionCounter.builder("eh.access.write.failures", store, JdbcDeviceStore::passwordWriteFailures)
+                .tag("kind", "password").register(registry);
+        if (vault != null) {
+            Gauge.builder("eh.access.pending.writes", vault, JdbcKeyVault::pendingWrites)
+                    .tag("kind", "key").register(registry);
+            FunctionCounter.builder("eh.access.write.failures", vault, JdbcKeyVault::writeFailures)
+                    .tag("kind", "key").register(registry);
+        }
     }
 
     /** 配置里预先登记的数采仪：库里没有的登记进去，有的不动。 */

@@ -21,6 +21,15 @@ public interface DeviceDirectory {
     default void invalidate(String mn) {
     }
 
+    /**
+     * 台账里管理员改了这台的访问密码或密钥：以台账为准。接入层丢掉自己还没写进库的这一台的新密码、新密钥
+     * （现场机改密码、换钥后内存里先换上、库还没写成功的），不再往库里写，再像 {@link #invalidate} 一样按库里的重新加载。
+     * 台账接口改完、事务提交后调用；没有这类内存值的实现等同于 invalidate。
+     */
+    default void secretsOverridden(String mn) {
+        invalidate(mn);
+    }
+
     /** 没有平台模块时的兜底实现：所有数采仪都当作未登记。 */
     DeviceDirectory NONE = new DeviceDirectory() {
         @Override

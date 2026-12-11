@@ -104,6 +104,26 @@ public class LedgerSupport {
         }
     }
 
+    /**
+     * 管理员在台账里改了访问密码或密钥：事务提交后让接入层以台账为准（丢掉它还没写进库的、现场机改出来的新密码 / 新密钥），
+     * 再丢缓存。
+     */
+    public void overrideSecretsAfterCommit(String mn) {
+        if (mn == null || mn.isEmpty()) {
+            return;
+        }
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    directory.secretsOverridden(mn);
+                }
+            });
+        } else {
+            directory.secretsOverridden(mn);
+        }
+    }
+
     public static String upper(String s) {
         return s == null || s.isBlank() ? null : s.trim().toUpperCase(Locale.ROOT);
     }
