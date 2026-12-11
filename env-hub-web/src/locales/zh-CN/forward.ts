@@ -73,6 +73,9 @@ export default {
     maxAttemptsHint: '超过后进死信，不再自动重试',
     backlogLimit: '积压上限（条）',
     backlogLimitHint: '超过时丢弃最旧的并计数',
+    secretAgain:
+      '主机或端口变了：这个上级平台下 {n} 条绑定的上级密码、密钥不能沿用到新地址。保存时会清除它们并停用这些绑定，之后逐条重新填写。',
+    clearSecrets: '我已了解，清除并停用这些绑定',
     connectedSince: '已连接，自 {time}',
     connecting: '正在连接…',
     downNoError: '连接已断开，正在重连',

@@ -122,7 +122,9 @@ public class ForwardAdminService {
                              @Min(1) @Max(1000) Integer maxAttempts,
                              @Min(100) @Max(10_000_000) Integer backlogLimit,
                              Boolean enabled,
-                             @Size(max = 255) String remark) {
+                             @Size(max = 255) String remark,
+                             @Schema(description = "改了主机或端口时必须为 true：清除这个上级平台下所有绑定的上级密码、密钥并停用这些绑定，"
+                                     + "之后逐条重新填写（库里的秘密不能发给新地址）") Boolean clearSecrets) {
     }
 
     /** 上级平台列表；受限用户看不到（返回空）。 */
@@ -158,8 +160,25 @@ public class ForwardAdminService {
         if (targets.existsByNameAndIdNot(form.name().trim(), id)) {
             throw new BizException(IntegrationError.NAME_EXISTS);
         }
+        boolean moved = !t.getHost().equalsIgnoreCase(form.host().trim()) || t.getPort() != form.port();
+        List<ForwardBinding> withSecrets = moved ? bindings.findByTargetId(id).stream()
+                .filter(b -> b.getUpstreamPwEnc() != null || b.getUpstreamKeyEnc() != null).toList() : List.of();
+        if (!withSecrets.isEmpty() && !Boolean.TRUE.equals(form.clearSecrets())) {
+            // 上级密码、密钥只写不读：换地址还沿用，等于把它们随每一帧（PW=）发给新地址
+            throw BizException.i18n(IntegrationError.INVALID_CONFIG, "forward.form.secretAgain", withSecrets.size());
+        }
         apply(t, form);
         targets.save(t);
+        for (ForwardBinding b : withSecrets) {
+            b.setUpstreamPwEnc(null);
+            b.setUpstreamKeyEnc(null);
+            b.setUpstreamKeyFp(null);
+            b.setUpstreamKeyCreated(null);
+            b.setUpstreamPrevKeyEnc(null);
+            b.setPrevKeyUntil(null);
+            b.setEnabled(false);
+            bindings.save(b);
+        }
         runtime.reload(id);
         return getTarget(id);
     }

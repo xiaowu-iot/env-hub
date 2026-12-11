@@ -97,6 +97,8 @@ public class PushTargetService {
         }
         validate(form.config());
         PushTarget t = new PushTarget();
+        // 先定行 ID：秘密字段加密时绑定这一行
+        t.setId(Ids.next());
         apply(t, form, form.config());
         targets.save(t);
         changed(t.getId());
@@ -111,7 +113,7 @@ public class PushTargetService {
         if (targets.existsByNameAndIdNot(form.name().trim(), id)) {
             throw BizException.i18n(IntegrationError.NAME_EXISTS, "push.target.nameExists", form.name());
         }
-        // 秘密字段只写不读：表单里没改（空或打码）的沿用库里的
+        // 秘密字段只写不读：表单里没改（空或打码）的沿用库里的；换了地址的要求重新填写，不能把旧秘密发给新地址
         PushTargetConfig config = form.config().keepSecretsFrom(codec.read(t));
         validate(config);
         apply(t, form, config);
@@ -305,7 +307,7 @@ public class PushTargetService {
     private void apply(PushTarget t, TargetForm form, PushTargetConfig config) {
         t.setName(form.name().trim());
         t.setType(config.typeCode());
-        t.setConfig(codec.write(config));
+        t.setConfig(codec.write(config, t.getId()));
         if (form.enabled() != null) {
             t.setEnabled(form.enabled());
         }

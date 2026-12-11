@@ -292,6 +292,13 @@ defineExpose({ create })
         <el-step :title="t('push.target.step2')" />
         <el-step :title="t('push.target.step3')" />
       </el-steps>
+      <el-alert
+        v-if="dialog.editing"
+        type="info"
+        :closable="false"
+        show-icon
+        :title="t('push.target.secretKeepHint')"
+      />
       <el-form :ref="dialog.bindForm" :model="dialog.form" :rules="rules" label-width="140px">
         <el-form-item :label="t('common.label.name')" prop="name">
           <el-input v-model="dialog.form.name" maxlength="64" />

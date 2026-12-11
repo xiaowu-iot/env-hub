@@ -44,6 +44,8 @@ export default {
     url: '接收地址',
     secret: '签名密钥',
     secretPh: '填了就带 HMAC-SHA256 签名请求头，留空不签名',
+    secretKeepHint:
+      '密码、密钥、请求头的值、地址里问号后面的部分保存后显示为 ******，原样保留表示不改；改了地址（协议、主机或端口）要全部重新填写。',
     headers: '附加请求头',
     batch: '批量推送',
     batchMax: '每次最多',

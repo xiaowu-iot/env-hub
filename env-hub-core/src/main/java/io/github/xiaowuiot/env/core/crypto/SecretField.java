@@ -19,7 +19,9 @@ public enum SecretField {
     /** HJ 212 转发：上级 1014 换钥后保留的上一把密钥 */
     FORWARD_PREVIOUS_KEY("eh_forward_binding", "upstream_prev_key_enc"),
     /** AI 模型接口的 key */
-    AI_MODEL_KEY("eh_ai_model", "api_key_enc");
+    AI_MODEL_KEY("eh_ai_model", "api_key_enc"),
+    /** 数据推送目标配置里的秘密字段（密码、密钥、Webhook 请求头值和地址里的查询串），整份配置是一列 JSON */
+    PUSH_TARGET_SECRET("eh_push_target", "config");
 
     private final String table;
     private final String column;

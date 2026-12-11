@@ -45,6 +45,8 @@ export default {
     url: 'Endpoint URL',
     secret: 'Signing key',
     secretPh: 'If set, requests carry an HMAC-SHA256 signature header; leave blank to skip signing',
+    secretKeepHint:
+      'Passwords, keys, header values and the part of the URL after the question mark are shown as ****** once saved; leave them as is to keep them. If the address (scheme, host or port) changes, enter them all again.',
     headers: 'Extra headers',
     batch: 'Batch mode',
     batchMax: 'Up to',

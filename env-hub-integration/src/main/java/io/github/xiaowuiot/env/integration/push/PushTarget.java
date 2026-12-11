@@ -7,7 +7,7 @@ import lombok.Getter;
 import lombok.Setter;
 
 /**
- * 推送目标。{@link #config} 是 {@link PushTargetConfig} 的 JSON，秘密字段用 {@link io.github.xiaowuiot.env.integration.support.SecretCipher} 加密后保存。
+ * 推送目标。{@link #config} 是 {@link PushTargetConfig} 的 JSON，秘密字段用主密钥加密（附加认证数据绑定本行）后保存。
  */
 @Getter
 @Setter

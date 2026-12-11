@@ -3,6 +3,8 @@ package io.github.xiaowuiot.env.integration.push;
 import io.github.xiaowuiot.env.core.common.BizException;
 import io.github.xiaowuiot.env.core.config.ConditionalOnHubRole;
 import io.github.xiaowuiot.env.core.config.HubRole;
+import io.github.xiaowuiot.env.core.crypto.SecretField;
+import io.github.xiaowuiot.env.core.crypto.SecretFields;
 import io.github.xiaowuiot.env.core.event.EventType;
 import io.github.xiaowuiot.env.core.event.HubEvent;
 import io.github.xiaowuiot.env.integration.IntegrationError;
@@ -38,18 +40,30 @@ public class PushTargetCodec {
     };
 
     private final JsonMapper json;
-    private final SecretCipher cipher;
+    /** 旧数据（{@code enc:v1:}，互联模块自己的密钥文件）只读不写 */
+    private final SecretCipher legacy;
+    private final SecretFields secrets;
     /** 业务时区：模板没指定时区时，按它格式化时间。 */
     private final ZoneId zone;
 
-    /** 存库：秘密字段加密。 */
-    public String write(PushTargetConfig config) {
-        return json.writeValueAsString(config.mapSecrets(cipher::encrypt));
+    /** 存库：秘密字段用主密钥加密（{@code enc:v2:}），附加认证数据绑定这个目标的行 ID。 */
+    public String write(PushTargetConfig config, long targetId) {
+        return json.writeValueAsString(config.mapSecrets(v -> v == null || v.isEmpty() ? v
+                : secrets.seal(SecretField.PUSH_TARGET_SECRET, targetId, v)));
     }
 
-    /** 读库：秘密字段解密成明文，只给投递器用。 */
+    /** 读库：秘密字段解密成明文，只给投递器用。早期的 {@code enc:v1:} 用互联模块的密钥文件解，下次保存时换成新格式。 */
     public PushTargetConfig read(PushTarget target) {
-        return readStored(target.getConfig()).mapSecrets(cipher::decrypt);
+        long id = target.getId();
+        return readStored(target.getConfig()).mapSecrets(v -> {
+            if (v == null || v.isEmpty()) {
+                return v;
+            }
+            if (SecretFields.isLegacy(v)) {
+                return legacy.decrypt(v);
+            }
+            return v.startsWith("enc:") ? secrets.open(SecretField.PUSH_TARGET_SECRET, id, v) : v;
+        });
     }
 
     /** 读库但不解密，再打码：给接口返回。 */
