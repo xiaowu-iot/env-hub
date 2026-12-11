@@ -23,8 +23,4 @@ public interface AuthSessionRepository extends JpaRepository<AuthSession, Long> 
             + "where s.userId = :userId and s.revokedAt is null and s.id <> :keepId")
     int revokeAllExcept(@Param("userId") long userId, @Param("keepId") long keepId, @Param("reason") String reason,
                         @Param("now") Instant now);
-
-    @Modifying
-    @Query("delete from AuthSession s where s.expiresAt < :before")
-    int deleteExpired(@Param("before") Instant before);
 }
