@@ -38,6 +38,10 @@ class OpsNodesIntegrationTest extends IntegrationTestSupport {
                 .matches("[0-9A-F]{8}");
         assertThat(overview.get("nodes")).hasSize(1);
         assertThat(overview.get("masterKeyMismatch").asBoolean()).isFalse();
+        // 接入层写库失败的积压（平台测试里没有接入层，都是 0）
+        assertThat(overview.at("/traffic/pendingKeyWrites").asLong()).isZero();
+        assertThat(overview.at("/traffic/pendingPasswordWrites").asLong()).isZero();
+        assertThat(overview.at("/traffic/accessWriteFailures").isNumber()).isTrue();
 
         // 另一个接入节点用了别的主密钥文件
         LocalDateTime now = LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC);

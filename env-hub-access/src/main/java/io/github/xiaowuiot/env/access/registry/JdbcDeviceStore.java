@@ -394,6 +394,11 @@ public final class JdbcDeviceStore implements DeviceStore, AutoCloseable {
         return pinnedPasswords.size();
     }
 
+    /** 保存新访问密码累计失败了多少次（含重试）。 */
+    public long passwordWriteFailures() {
+        return retries.failures();
+    }
+
     @Override
     public void restore(DeviceProfile p) {
         pinnedPasswords.remove(p.mn());

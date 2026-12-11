@@ -3,6 +3,7 @@ package io.github.xiaowuiot.env.platform.ops;
 import io.github.xiaowuiot.env.core.config.ConditionalOnHubRole;
 import io.github.xiaowuiot.env.core.config.HubRole;
 import io.micrometer.core.instrument.MeterRegistry;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -20,12 +21,15 @@ import java.util.concurrent.locks.ReentrantLock;
  * 累计型指标（报文数、字节数、推送数）换算成每秒速率；计数器被重置（比如模块重启）时那一个点记 0。
  * 只在本进程内存里，重启后从头开始——要长期留存请用 Prometheus 抓 /actuator 的指标。
  */
+@Slf4j
 @Component
 @ConditionalOnHubRole(HubRole.PLATFORM)
 public class OpsSampler {
 
     static final Duration INTERVAL = Duration.ofSeconds(10);
     static final int CAPACITY = (int) (Duration.ofHours(24).toSeconds() / INTERVAL.toSeconds());
+    static final int PENDING_WARN_MINUTES = 5;
+    static final int PENDING_REPEAT_MINUTES = 30;
 
     /**
      * 一个采样点。速率都是「每秒」。
@@ -49,6 +53,9 @@ public class OpsSampler {
     private int head;
     private int size;
     private Counters last;
+    /** 从什么时候起一直有没写进库的新密钥 / 新密码 */
+    private volatile Instant pendingSince;
+    private volatile Instant pendingWarnedAt;
 
     /** 上一次采样时的累计值，用来算速率。 */
     private record Counters(Instant t, double messagesIn, double messagesOut, double bytesIn, double bytesOut,
@@ -63,6 +70,7 @@ public class OpsSampler {
     @Scheduled(fixedDelayString = "PT10S", initialDelayString = "PT5S")
     void sample() {
         Instant now = clock.instant();
+        checkPendingWrites(now);
         Counters current = new Counters(now,
                 metrics.sum("eh.access.messages", "direction", "up"),
                 metrics.sum("eh.access.messages", "direction", "down"),
@@ -87,6 +95,39 @@ public class OpsSampler {
                 rate(prev.bytesOut(), current.bytesOut(), seconds),
                 rate(prev.pushed(), current.pushed(), seconds),
                 rate(prev.pushFailed(), current.pushFailed(), seconds)));
+    }
+
+    /**
+     * 接入层的新密钥、新访问密码持续写不进库：连续 {@value #PENDING_WARN_MINUTES} 分钟有没写进去的就打告警日志
+     * （之后每 {@value #PENDING_REPEAT_MINUTES} 分钟再提醒一次），写进去了打一条恢复日志。只看本进程的接入层。
+     *
+     * @return 这一次有没有打告警
+     */
+    boolean checkPendingWrites(Instant now) {
+        long keys = (long) metrics.sum("eh.access.pending.writes", "kind", "key");
+        long passwords = (long) metrics.sum("eh.access.pending.writes", "kind", "password");
+        if (keys + passwords == 0) {
+            if (pendingWarnedAt != null) {
+                log.info("接入层的新密钥、新访问密码已全部写进库");
+            }
+            pendingSince = null;
+            pendingWarnedAt = null;
+            return false;
+        }
+        if (pendingSince == null) {
+            pendingSince = now;
+            return false;
+        }
+        Duration lasting = Duration.between(pendingSince, now);
+        if (lasting.toMinutes() < PENDING_WARN_MINUTES || pendingWarnedAt != null
+                && Duration.between(pendingWarnedAt, now).toMinutes() < PENDING_REPEAT_MINUTES) {
+            return false;
+        }
+        pendingWarnedAt = now;
+        log.warn("接入层有 {} 台的新密钥、{} 台的新访问密码已持续 {} 分钟写不进库（累计失败 {} 次），内存里暂时保持新值，"
+                        + "进程重启前写不进去会丢，请检查数据库", keys, passwords, lasting.toMinutes(),
+                (long) metrics.sum("eh.access.write.failures"));
+        return true;
     }
 
     static double rate(double before, double after, double seconds) {

@@ -1,7 +1,9 @@
 package io.github.xiaowuiot.env;
 
+import io.micrometer.core.instrument.MeterRegistry;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -39,6 +41,8 @@ class EnvHubApplicationTest {
 
     @Value("${local.server.port}")
     int port;
+    @Autowired
+    MeterRegistry meters;
 
     private final HttpClient http = HttpClient.newHttpClient();
 
@@ -75,6 +79,10 @@ class EnvHubApplicationTest {
             assertThat(r.body()).as(path).contains("\"code\":0");
         }
         assertThat(get("/api/v1/orgs/tree", null).statusCode()).isEqualTo(401);
+        // 平台监控带上接入层的写库积压（接入层的指标接上了）
+        assertThat(get("/api/v1/ops/overview", token).body()).contains("\"pendingKeyWrites\":0")
+                .contains("\"pendingPasswordWrites\":0");
+        assertThat(meters.find("eh.access.pending.writes").meters()).hasSize(2);
 
         // 管理员改密码后初始密码文件删除
         HttpResponse<String> changed = put("/api/v1/auth/password", token,

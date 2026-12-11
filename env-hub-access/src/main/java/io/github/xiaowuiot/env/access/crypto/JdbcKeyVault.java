@@ -273,6 +273,11 @@ public final class JdbcKeyVault implements KeyVault, AutoCloseable {
         return pinned.size();
     }
 
+    /** 保存新密钥累计失败了多少次（含重试）。 */
+    public long writeFailures() {
+        return retries.failures();
+    }
+
     @Override
     public void remove(String mn) {
         pinned.remove(mn);
