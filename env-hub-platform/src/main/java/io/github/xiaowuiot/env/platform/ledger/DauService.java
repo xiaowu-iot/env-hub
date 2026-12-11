@@ -83,13 +83,16 @@ public class DauService {
     private final Duration keyValidity;
     private final Duration keyRemind;
     private final RawCaptureRepository captures;
+    private final DauStatusLog statusLog;
 
     public DauService(DauRepository daus, DauKeyRepository keys, SiteRepository sites, DeviceStateRepository states,
                       InstrumentRepository instruments, LedgerSupport support, SecretFields secrets,
                       AccessGuard guard, Clock clock, ObjectProvider<CommandGateway> gateway,
                       ObjectProvider<SessionRegistry> sessions, ObjectProvider<FrameMonitor> frames,
                       @Value("${eh.hj212.key.valid-days:90}") int validDays,
-                      @Value("${eh.hj212.key.remind-days:7}") int remindDays, RawCaptureRepository captures) {
+                      @Value("${eh.hj212.key.remind-days:7}") int remindDays, RawCaptureRepository captures,
+                      DauStatusLog statusLog) {
+        this.statusLog = statusLog;
         this.captures = captures;
         this.daus = daus;
         this.keys = keys;
@@ -289,6 +292,7 @@ public class DauService {
             d.setPasswordEnc(secrets.seal(SecretField.DAU_PASSWORD, d.getId(), form.password()));
         }
         long id = daus.save(d).getId();
+        statusLog.record(id, DauStatusLog.REGISTER, d.getStatus());
         if (key != null) {
             putInitial(d, key, true);
         }
@@ -379,7 +383,11 @@ public class DauService {
     @Transactional
     public void setEnabled(long id, boolean enabled) {
         Dau d = load(id);
-        d.setStatus(enabled ? "ACTIVE" : "DISABLED");
+        String status = enabled ? "ACTIVE" : "DISABLED";
+        if (!status.equals(d.getStatus())) {
+            statusLog.record(id, enabled ? DauStatusLog.ENABLE : DauStatusLog.DISABLE, status);
+        }
+        d.setStatus(status);
         support.invalidateAfterCommit(d.getMn());
         if (!enabled) {
             disconnectAfterCommit(d.getMn(), "platform.dau.disabled");
