@@ -16,7 +16,7 @@ export type AlarmType =
   | 'FORWARD_DOWN'
   | 'MISSING'
 
-/** 级别 1~3，数字越大越严重 */
+/** 级别 1 提示、2 一般、3 严重 */
 export type AlarmLevel = 1 | 2 | 3
 
 export interface Alarm {
@@ -44,7 +44,19 @@ export interface Alarm {
   ackAt: Instant | null
   closeBy: string | null
   closeAt: Instant | null
+  /** 最近的处置备注（关闭备注优先） */
   remark: string | null
+  ackRemark?: string | null
+  closeRemark?: string | null
+  /** 和设备无关的报警（转发链路中断）的对象名称 */
+  targetName?: string | null
+  /** 说明 */
+  detail?: string | null
+}
+
+export interface AlarmBatchResult {
+  acked: number
+  skipped: number
 }
 
 export interface AlarmQuery {
@@ -76,6 +88,9 @@ export interface AlarmSiteCount {
 
 /** byLevel 可能是数组，也可能是 {1: n, 2: n, 3: n}，接口层统一成数组 */
 export interface AlarmStats {
+  /** 时段内产生的报警数、其中未处理的 */
+  total?: number
+  open?: number
   byType: AlarmTypeCount[]
   byLevel: AlarmLevelCount[]
   bySite: AlarmSiteCount[]

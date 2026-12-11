@@ -1,5 +1,11 @@
 import { t } from '@/locales'
-import type { ForwardDataType, ForwardLinkStatus, ForwardOutboxStatus } from '@/types/forward'
+import type {
+  ForwardDataType,
+  ForwardLinkStatus,
+  ForwardOutboxStatus,
+  ForwardTarget,
+  ForwardTargetForm,
+} from '@/types/forward'
 
 type Tag = 'primary' | 'success' | 'warning' | 'danger' | 'info'
 
@@ -50,3 +56,46 @@ export function outboxStatusOf(s: ForwardOutboxStatus | null | undefined): { lab
 
 export const dataTypeName = (d: ForwardDataType | string | null | undefined) =>
   d ? t(`forward.dataType.${d}`) : '—'
+
+/** 新增上级平台的缺省值 */
+export const defaultTargetForm = (): ForwardTargetForm => ({
+  name: '',
+  host: '',
+  port: 9001,
+  mode: 'REBUILD',
+  targetVersion: '2025',
+  encrypt: false,
+  dataTypes: ['MINUTE', 'HOUR', 'DAY'],
+  waitAck: true,
+  heartbeatSec: 60,
+  enabled: true,
+  linkMode: 'PER_DEVICE',
+  ackTimeoutSec: 10,
+  resendCount: 2,
+  maxAttempts: 10,
+  backlogLimit: 100_000,
+  remark: '',
+})
+
+/** 列表里的上级平台转成表单（编辑、启停共用）；后端没给的项用缺省值 */
+export function targetToForm(x: ForwardTarget, enabled = x.enabled): ForwardTargetForm {
+  const d = defaultTargetForm()
+  return {
+    name: x.name,
+    host: x.host,
+    port: x.port,
+    mode: x.mode,
+    targetVersion: x.targetVersion ?? d.targetVersion,
+    encrypt: x.encrypt,
+    dataTypes: [...(x.dataTypes ?? [])],
+    waitAck: x.waitAck,
+    heartbeatSec: x.heartbeatSec ?? d.heartbeatSec,
+    enabled,
+    linkMode: x.linkMode ?? d.linkMode,
+    ackTimeoutSec: x.ackTimeoutSec ?? d.ackTimeoutSec,
+    resendCount: x.resendCount ?? d.resendCount,
+    maxAttempts: x.maxAttempts ?? d.maxAttempts,
+    backlogLimit: x.backlogLimit ?? d.backlogLimit,
+    remark: x.remark ?? '',
+  }
+}

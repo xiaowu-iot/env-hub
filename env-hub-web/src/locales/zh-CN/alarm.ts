@@ -1,9 +1,9 @@
 /** 报警、报警规则、通知 */
 export default {
   level: {
-    1: '一般',
-    2: '重要',
-    3: '紧急',
+    1: '提示',
+    2: '一般',
+    3: '严重',
   },
   status: {
     OPEN: '未处理',
@@ -45,10 +45,11 @@ export default {
     ackDone: '已确认',
     closeDone: '已关闭',
     remarkPrompt: '处置备注（可不填）',
-    remarkTooLong: '备注不能超过 500 字',
+    remarkTooLong: '备注不能超过 255 字',
     batchAck: '批量确认（{n}）',
     batchAckTitle: '批量确认 {n} 条报警',
     batchAckDone: '已确认 {n} 条报警',
+    batchAckPartial: '已确认 {n} 条，跳过 {skipped} 条（已处理或无权查看）',
     statsDefault: '各级别报警数',
     statsRange: '所选时段内',
     byType: '按类型（共 {n} 条，点一下只看这一类）',
@@ -69,6 +70,8 @@ export default {
     closed: '已关闭',
     handle: '处置',
     remarkPh: '原因、处理措施（可不填）',
+    detail: '说明',
+    byNoteSep: '：',
   },
   rule: {
     add: '新增规则',
@@ -86,6 +89,7 @@ export default {
     scopeSites: '{n} 个站点',
     scopeDaus: '{n} 台数采仪',
     scopeRequired: '请选择站点或数采仪',
+    scopeFixed: '全部（转发链路和设备无关）',
     params: '规则参数',
     nameRequired: '请输入规则名称',
     typeRequired: '请选择规则类型',

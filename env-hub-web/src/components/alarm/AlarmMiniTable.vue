@@ -34,7 +34,7 @@ const { t } = useI18n()
     </el-table-column>
     <el-table-column v-if="showSite" :label="t('alarm.col.site')" min-width="150" show-overflow-tooltip>
       <template #default="{ row }">
-        {{ row.siteName ?? '—' }}
+        {{ row.siteName ?? row.targetName ?? '—' }}
         <span class="muted mono amt__mn">{{ row.mn ?? '' }}</span>
       </template>
     </el-table-column>

@@ -75,10 +75,22 @@ const steps = computed<Step[]>(() => {
       type: 'warning',
     })
   if (a.recoveredAt) out.push({ at: a.recoveredAt, title: t('alarm.detail.recovered'), type: 'success' })
+  const who = (by: string | null | undefined, note: string | null | undefined) =>
+    [by, note].filter(Boolean).join(t('alarm.detail.byNoteSep')) || undefined
   if (a.ackAt)
-    out.push({ at: a.ackAt, title: t('alarm.detail.acked'), text: a.ackBy ?? undefined, type: 'primary' })
+    out.push({
+      at: a.ackAt,
+      title: t('alarm.detail.acked'),
+      text: who(a.ackBy, a.ackRemark),
+      type: 'primary',
+    })
   if (a.closeAt)
-    out.push({ at: a.closeAt, title: t('alarm.detail.closed'), text: a.closeBy ?? undefined, type: 'info' })
+    out.push({
+      at: a.closeAt,
+      title: t('alarm.detail.closed'),
+      text: who(a.closeBy, a.closeRemark),
+      type: 'info',
+    })
   return out.sort((x, y) => Date.parse(x.at) - Date.parse(y.at))
 })
 
@@ -130,7 +142,10 @@ async function handle(kind: 'ack' | 'close') {
             >
               {{ alarm.siteName ?? alarm.siteId }}
             </router-link>
-            <span v-else>{{ alarm.siteName ?? '—' }}</span>
+            <span v-else>{{ alarm.siteName ?? alarm.targetName ?? '—' }}</span>
+          </el-descriptions-item>
+          <el-descriptions-item v-if="alarm.detail" :label="t('alarm.detail.detail')">
+            {{ alarm.detail }}
           </el-descriptions-item>
           <el-descriptions-item label="MN">
             <span class="mono">{{ alarm.mn ?? '—' }}</span>
@@ -155,7 +170,10 @@ async function handle(kind: 'ack' | 'close') {
           <el-descriptions-item :label="t('alarm.detail.rule')">
             {{ alarm.ruleName ?? '—' }}
           </el-descriptions-item>
-          <el-descriptions-item v-if="alarm.remark" :label="t('common.label.remark')">
+          <el-descriptions-item
+            v-if="alarm.remark && !alarm.ackRemark && !alarm.closeRemark"
+            :label="t('common.label.remark')"
+          >
             {{ alarm.remark }}
           </el-descriptions-item>
         </el-descriptions>
@@ -180,7 +198,7 @@ async function handle(kind: 'ack' | 'close') {
             v-model="remark"
             type="textarea"
             :rows="3"
-            maxlength="500"
+            maxlength="255"
             show-word-limit
             :placeholder="t('alarm.detail.remarkPh')"
           />

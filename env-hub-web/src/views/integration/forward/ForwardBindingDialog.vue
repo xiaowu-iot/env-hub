@@ -7,6 +7,7 @@ import { useFormDialog } from '@/composables/useFormDialog'
 import type { Id } from '@/types/common'
 import type { ForwardBinding, ForwardBindingForm, ForwardTarget } from '@/types/forward'
 import { KEY_PATTERN, MN_PATTERN } from '@/utils/hj212'
+import { dataTypeName } from '@/utils/forward'
 import DauSelect from '@/components/ledger/DauSelect.vue'
 import StSelect from '@/components/ledger/StSelect.vue'
 import FactorMultiSelect from '@/components/ledger/FactorMultiSelect.vue'
@@ -28,6 +29,7 @@ const dialog = useFormDialog<ForwardBindingForm>({
   upstreamKey: '',
   upstreamSt: '',
   factorFilter: [],
+  dataTypes: [],
   codeMap: {},
   enabled: true,
 })
@@ -75,6 +77,7 @@ function open(binding?: ForwardBinding, targetId?: Id) {
     upstreamSt: binding.upstreamSt ?? '',
     factorFilter: [...(binding.factorFilter ?? [])],
     codeMap: { ...(binding.codeMap ?? {}) },
+    dataTypes: [...(binding.dataTypes ?? [])],
     enabled: binding.enabled,
   })
 }
@@ -161,6 +164,14 @@ defineExpose({ open })
           <StSelect v-model="dialog.form.upstreamSt" :placeholder="t('forward.binding.upstreamStPh')" />
         </el-form-item>
       </template>
+      <el-form-item :label="t('forward.target.dataTypes')">
+        <el-checkbox-group v-model="dialog.form.dataTypes">
+          <el-checkbox v-for="d in target?.dataTypes ?? []" :key="d" :value="d">
+            {{ dataTypeName(d) }}
+          </el-checkbox>
+        </el-checkbox-group>
+        <div class="muted fb-hint">{{ t('forward.binding.dataTypesHint') }}</div>
+      </el-form-item>
       <el-form-item :label="t('forward.binding.factorFilter')">
         <FactorMultiSelect
           v-model="dialog.form.factorFilter"

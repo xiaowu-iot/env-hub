@@ -5,14 +5,14 @@ import type { RuleParamDef, RuleParamValue } from '@/types/alarm'
 
 /**
  * 按 `/alarm-rules/types` 给的参数定义渲染规则参数（和命令表单同一个思路，前端不写死任何规则类型）。
- * NUMBER 数字框、SELECT 下拉、BOOL 开关、PERIOD 数据周期多选（值是 `['RTD', 'MINUTE', …]`）。
+ * NUMBER 数字框、SELECT 下拉、BOOL 开关、PERIOD 数据周期单选（RTD / MINUTE / HOUR，选项以后端给的为准）。
  * 放在父级 el-form 里用，只渲染表单项；缺省值在定义变化时补齐，已有的值不覆盖。
  */
 const props = defineProps<{ defs: RuleParamDef[] }>()
 const model = defineModel<Record<string, RuleParamValue>>({ required: true })
 const { t } = useI18n()
 
-const PERIODS = ['RTD', 'MINUTE', 'HOUR', 'DAY']
+const PERIODS = ['RTD', 'MINUTE', 'HOUR']
 
 function defaultOf(d: RuleParamDef): RuleParamValue {
   const v = d.defaultValue
@@ -25,9 +25,8 @@ function defaultOf(d: RuleParamDef): RuleParamValue {
     case 'BOOL':
       return v === true || v === 'true'
     case 'PERIOD':
-      if (Array.isArray(v)) return v.map(String)
-      if (typeof v === 'string' && v) return v.split(',').map((s) => s.trim())
-      return []
+      if (v == null || v === '') return d.options?.[0]?.value ?? PERIODS[0]!
+      return String(Array.isArray(v) ? v[0] : v)
     default:
       return v == null ? (d.options?.[0]?.value ?? '') : String(v)
   }
@@ -74,13 +73,15 @@ defineExpose({ missing })
       :model-value="!!model[d.key]"
       @update:model-value="(v: string | number | boolean) => (model[d.key] = !!v)"
     />
-    <el-checkbox-group
+    <el-radio-group
       v-else-if="d.type === 'PERIOD'"
-      :model-value="(model[d.key] as string[] | null) ?? []"
-      @update:model-value="(v: (string | number | boolean)[]) => (model[d.key] = v.map(String))"
+      :model-value="(model[d.key] as string | null) ?? ''"
+      @update:model-value="(v: string | number | boolean | undefined) => (model[d.key] = String(v ?? ''))"
     >
-      <el-checkbox v-for="o in periodOptions(d)" :key="o.value" :value="o.value">{{ o.label }}</el-checkbox>
-    </el-checkbox-group>
+      <el-radio-button v-for="o in periodOptions(d)" :key="o.value" :value="o.value">
+        {{ o.label }}
+      </el-radio-button>
+    </el-radio-group>
     <el-select
       v-else
       :model-value="(model[d.key] as string | null) ?? ''"

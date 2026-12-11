@@ -8,14 +8,15 @@ import { usePermission } from '@/composables/usePermission'
 import { useTable } from '@/composables/useTable'
 import { confirmAction } from '@/composables/useConfirm'
 import type { Id } from '@/types/common'
-import type {
-  ForwardBinding,
-  ForwardOutbox,
-  ForwardOutboxStatus,
-  ForwardTarget,
-  ForwardTargetForm,
-} from '@/types/forward'
-import { dataTypeName, LINK_COLOR, linkStatusOf, OUTBOX_STATUSES, outboxStatusOf } from '@/utils/forward'
+import type { ForwardBinding, ForwardOutbox, ForwardOutboxStatus, ForwardTarget } from '@/types/forward'
+import {
+  dataTypeName,
+  LINK_COLOR,
+  linkStatusOf,
+  OUTBOX_STATUSES,
+  outboxStatusOf,
+  targetToForm,
+} from '@/utils/forward'
 import { formatNumber, formatTime } from '@/utils/format'
 import TablePager from '@/components/common/TablePager.vue'
 import FrameView from '@/components/hj212/FrameView.vue'
@@ -88,22 +89,9 @@ async function test(x: ForwardTarget) {
   }
 }
 
-const toForm = (x: ForwardTarget, enabled: boolean): ForwardTargetForm => ({
-  name: x.name,
-  host: x.host,
-  port: x.port,
-  mode: x.mode,
-  targetVersion: x.targetVersion ?? '2025',
-  encrypt: x.encrypt,
-  dataTypes: x.dataTypes ?? [],
-  waitAck: x.waitAck,
-  heartbeatSec: x.heartbeatSec ?? 60,
-  enabled,
-})
-
 async function toggleTarget(x: ForwardTarget, enabled: boolean) {
   try {
-    await forwardApi.updateTarget(x.id, toForm(x, enabled))
+    await forwardApi.updateTarget(x.id, targetToForm(x, enabled))
     ElMessage.success(enabled ? t('forward.target.enabledMsg') : t('forward.target.disabledMsg'))
   } catch {
     // 已提示
@@ -152,6 +140,7 @@ const toBindingForm = (b: ForwardBinding, enabled: boolean) => ({
   upstreamSt: b.upstreamSt ?? '',
   factorFilter: b.factorFilter ?? [],
   codeMap: b.codeMap ?? {},
+  dataTypes: b.dataTypes ?? [],
   enabled,
 })
 
@@ -299,11 +288,17 @@ onMounted(() => {
           <div>
             <span>{{ t('forward.target.sentToday') }}</span>
             <b>{{ formatNumber(x.sentToday, 0) }}</b>
+            <em v-if="x.failedToday > 0" class="text-danger fwc__failed">
+              {{ t('forward.target.failedShort', { n: formatNumber(x.failedToday, 0) }) }}
+            </em>
           </div>
           <div>
-            <span>{{ t('forward.target.failedToday') }}</span>
-            <b :class="{ 'text-danger': x.failedToday > 0 }">{{ formatNumber(x.failedToday, 0) }}</b>
+            <span>{{ t('forward.target.lastSuccess') }}</span>
+            <b class="fwc__time">{{ x.lastSuccessAt ? formatTime(x.lastSuccessAt, 'HH:mm:ss') : '—' }}</b>
           </div>
+        </div>
+        <div v-if="(x.dropped ?? 0) > 0" class="text-danger fwc__dropped">
+          {{ t('forward.target.dropped', { n: formatNumber(x.dropped, 0) }) }}
         </div>
         <div v-if="can('forward:manage')" class="fwc__acts">
           <el-button size="small" :loading="testing === x.id" :disabled="!x.enabled" @click="test(x)">
@@ -576,7 +571,11 @@ onMounted(() => {
       width="760px"
       @close="frame = null"
     >
-      <FrameView v-if="frame?.frame" :frame="frame.frame" detail />
+      <template v-if="frame?.frame">
+        <FrameView v-if="frame.frame.startsWith('##')" :frame="frame.frame" detail />
+        <pre v-else class="mono fw-frame">{{ frame.frame }}</pre>
+        <div v-if="frame.refill" class="muted fw-note">{{ t('forward.outbox.refillNote') }}</div>
+      </template>
     </el-dialog>
   </div>
 </template>
@@ -736,6 +735,32 @@ onMounted(() => {
 
 .fw-sub {
   font-size: 11.5px;
+}
+
+.fw-frame {
+  padding: 10px 12px;
+  margin: 0 0 8px;
+  font-size: 12.5px;
+  line-height: 1.6;
+  word-break: break-all;
+  white-space: pre-wrap;
+  background: var(--el-fill-color-light);
+  border-radius: 4px;
+}
+
+.fwc__failed {
+  display: block;
+  font-size: 11.5px;
+  font-style: normal;
+}
+
+.fwc__time {
+  font-size: 14px !important;
+}
+
+.fwc__dropped {
+  margin: -4px 0 8px;
+  font-size: 12px;
 }
 
 .fw-seg {

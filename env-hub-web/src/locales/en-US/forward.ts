@@ -6,6 +6,10 @@ export default {
     RAW: 'Pass-through',
     REBUILD: 'Rebuild',
   },
+  linkMode: {
+    PER_DEVICE: 'One connection per DAU',
+    SHARED: 'One shared connection',
+  },
   linkStatus: {
     CONNECTED: 'Online',
     CONNECTING: 'Connecting',
@@ -59,6 +63,19 @@ export default {
     backlog: 'Backlog',
     sentToday: 'Sent today',
     failedToday: 'Failed today',
+    failedShort: '{n} failed',
+    lastSuccess: 'Last success',
+    dropped: '{n} dropped after the backlog limit was reached',
+    advanced: 'Advanced',
+    linkMode: 'Connection',
+    linkModeHint:
+      'Most upper platforms accept only one MN per connection, so use one per DAU; share a connection only if the upper platform allows several MNs on one',
+    ackTimeout: 'Reply timeout (s)',
+    resendCount: 'Resends on timeout',
+    maxAttempts: 'Max failures',
+    maxAttemptsHint: 'After that the item becomes a dead letter and is no longer retried automatically',
+    backlogLimit: 'Backlog limit',
+    backlogLimitHint: 'When exceeded, the oldest items are dropped and counted',
     connectedSince: 'Connected since {time}',
     connecting: 'Connecting…',
     downNoError: 'Disconnected, reconnecting',
@@ -104,6 +121,7 @@ export default {
     codeTo: 'Forwarded code (e.g. w00000)',
     codeMapHint:
       'Maps old factor codes of 2005 DAUs to new codes when forwarding; codes not listed use the standard mapping table.',
+    dataTypesHint: 'Leave empty to follow the upper platform settings',
     rawNote:
       "Pass-through only needs a DAU: frames go to the upper platform as is, with the DAU's own MN, password and key.",
     unbind: 'Unbind',
@@ -128,6 +146,7 @@ export default {
     acked: '9014 received',
     ackedAt: '9014 received at {time}',
     errorNext: '{error} (next at {time})',
+    refillNote: 'This is resent data; for 2025 targets it carries RF=1',
   },
   replay: {
     title: 'Resend by time range',

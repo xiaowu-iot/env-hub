@@ -102,7 +102,7 @@ async function promptRemark(title: string): Promise<string | null> {
       inputPlaceholder: t('alarm.detail.remarkPh'),
       confirmButtonText: t('common.action.confirm'),
       cancelButtonText: t('common.action.cancel'),
-      inputValidator: (v: string) => (v ?? '').length <= 500 || t('alarm.list.remarkTooLong'),
+      inputValidator: (v: string) => (v ?? '').length <= 255 || t('alarm.list.remarkTooLong'),
     })
     return (value ?? '').trim()
   } catch {
@@ -140,11 +140,13 @@ async function batchAck() {
   const remark = await promptRemark(t('alarm.list.batchAckTitle', { n: rows.length }))
   if (remark == null) return
   try {
-    await alarmApi.batchAck(
-      rows.map((r) => r.id),
+    const r = await alarmApi.batchAck(
+      rows.map((x) => x.id),
       remark,
     )
-    ElMessage.success(t('alarm.list.batchAckDone', { n: rows.length }))
+    if (r && r.skipped > 0)
+      ElMessage.warning(t('alarm.list.batchAckPartial', { n: r.acked, skipped: r.skipped }))
+    else ElMessage.success(t('alarm.list.batchAckDone', { n: r?.acked ?? rows.length }))
     selected.value = []
     refresh()
   } catch {
@@ -305,7 +307,7 @@ const selectable = (row: Alarm) => row.status === 'OPEN'
         </el-table-column>
         <el-table-column :label="t('alarm.col.site')" min-width="170" show-overflow-tooltip>
           <template #default="{ row }">
-            <div>{{ row.siteName ?? '—' }}</div>
+            <div>{{ row.siteName ?? row.targetName ?? '—' }}</div>
             <div class="muted mono al-mn">{{ row.mn ?? '' }}</div>
           </template>
         </el-table-column>

@@ -49,6 +49,8 @@ const rules = computed<FormRules>(() => ({
 const defOf = (type: string) => typeDefs.value.find((d) => d.type === type)
 const typeName = (type: string) => defOf(type)?.name ?? alarmTypeName(type)
 const formDefs = computed<RuleParamDef[]>(() => defOf(dialog.form.type)?.params ?? [])
+/** 转发链路中断和设备无关，只能是全部范围 */
+const scopeFixed = computed(() => dialog.form.type === 'FORWARD_DOWN')
 
 function changeType(type: string) {
   dialog.form.type = type
@@ -79,6 +81,7 @@ async function save() {
     ElMessage.warning(t('common.message.required', { field: miss }))
     return
   }
+  if (scopeFixed.value) dialog.form.scope = 'ALL'
   if (dialog.form.scope !== 'ALL' && !dialog.form.scopeIds.length) {
     ElMessage.warning(t('alarm.rule.scopeRequired'))
     return
@@ -132,8 +135,8 @@ function scopeText(row: AlarmRule): string {
 function formatParam(d: RuleParamDef, v: RuleParamValue): string {
   if (v == null || v === '') return '—'
   if (d.type === 'BOOL') return v ? t('common.state.yes') : t('common.state.no')
-  if (d.type === 'PERIOD' && Array.isArray(v))
-    return v
+  if (d.type === 'PERIOD')
+    return (Array.isArray(v) ? v : [String(v)])
       .map((p) => d.options?.find((o) => o.value === p)?.label ?? t(`monitor.period.${p}`))
       .join(t('alarm.rule.sep'))
   if (d.type === 'SELECT') return d.options?.find((o) => o.value === String(v))?.label ?? String(v)
@@ -259,11 +262,12 @@ onMounted(async () => {
           </el-radio-group>
         </el-form-item>
         <el-form-item :label="t('alarm.rule.scopeLabel')">
-          <el-radio-group v-model="dialog.form.scope" @change="dialog.form.scopeIds = []">
+          <span v-if="scopeFixed" class="muted">{{ t('alarm.rule.scopeFixed') }}</span>
+          <el-radio-group v-else v-model="dialog.form.scope" @change="dialog.form.scopeIds = []">
             <el-radio v-for="s in SCOPES" :key="s" :value="s">{{ t(`alarm.rule.scope.${s}`) }}</el-radio>
           </el-radio-group>
         </el-form-item>
-        <el-form-item v-if="dialog.form.scope !== 'ALL'" label=" ">
+        <el-form-item v-if="!scopeFixed && dialog.form.scope !== 'ALL'" label=" ">
           <MultiObjectSelect
             v-model="dialog.form.scopeIds"
             :kind="dialog.form.scope === 'SITE' ? 'site' : 'dau'"

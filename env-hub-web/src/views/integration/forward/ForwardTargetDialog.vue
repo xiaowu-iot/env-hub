@@ -1,31 +1,28 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { FormRules } from 'element-plus'
 import { forwardApi } from '@/api/forward'
 import { useFormDialog } from '@/composables/useFormDialog'
 import type { ForwardTarget, ForwardTargetForm } from '@/types/forward'
-import { DATA_TYPE_CN, dataTypeName, FORWARD_DATA_TYPES } from '@/utils/forward'
+import {
+  DATA_TYPE_CN,
+  dataTypeName,
+  defaultTargetForm,
+  FORWARD_DATA_TYPES,
+  targetToForm,
+} from '@/utils/forward'
 
 /**
- * 上级平台表单：地址、模式（原样透传 / 重组）、目标版本、加密、转发数据类型、等应答、心跳。
+ * 上级平台表单：地址、模式（原样透传 / 重组）、目标版本、加密、转发数据类型、等应答、心跳；
+ * 「高级」里是连接方式、应答超时和重发、死信次数、积压上限。
  * 原样透传时版本跟随设备、不另外加密，这两项不显示。调 `open(target?)` 打开，保存成功发出 `saved`。
  */
 const emit = defineEmits<{ saved: [] }>()
 const { t } = useI18n()
 
-const dialog = useFormDialog<ForwardTargetForm>({
-  name: '',
-  host: '',
-  port: 9001,
-  mode: 'REBUILD',
-  targetVersion: '2025',
-  encrypt: false,
-  dataTypes: ['MINUTE', 'HOUR', 'DAY'],
-  waitAck: false,
-  heartbeatSec: 60,
-  enabled: true,
-})
+const dialog = useFormDialog<ForwardTargetForm>(defaultTargetForm())
+const advanced = ref<string[]>([])
 
 const rules = computed<FormRules>(() => ({
   name: [{ required: true, message: t('forward.target.nameRequired') }],
@@ -35,22 +32,9 @@ const rules = computed<FormRules>(() => ({
 }))
 
 function open(target?: ForwardTarget) {
-  if (!target) {
-    dialog.open()
-    return
-  }
-  dialog.open(target.id, {
-    name: target.name,
-    host: target.host,
-    port: target.port,
-    mode: target.mode,
-    targetVersion: target.targetVersion ?? '2025',
-    encrypt: target.encrypt,
-    dataTypes: [...(target.dataTypes ?? [])],
-    waitAck: target.waitAck,
-    heartbeatSec: target.heartbeatSec ?? 60,
-    enabled: target.enabled,
-  })
+  advanced.value = []
+  if (!target) dialog.open()
+  else dialog.open(target.id, targetToForm(target))
 }
 
 async function save() {
@@ -59,7 +43,7 @@ async function save() {
     const form: ForwardTargetForm = {
       ...f,
       host: f.host.trim(),
-      encrypt: f.mode === 'RAW' ? false : f.encrypt,
+      encrypt: f.mode === 'RAW' || f.targetVersion !== '2025' ? false : f.encrypt,
     }
     return id ? forwardApi.updateTarget(id, form) : forwardApi.createTarget(form)
   })
@@ -131,6 +115,55 @@ defineExpose({ open })
       <el-form-item :label="t('common.label.enabled')">
         <el-switch v-model="dialog.form.enabled" />
       </el-form-item>
+      <el-form-item :label="t('common.label.remark')">
+        <el-input v-model="dialog.form.remark" maxlength="255" />
+      </el-form-item>
+      <el-collapse v-model="advanced" class="ft-adv">
+        <el-collapse-item :title="t('forward.target.advanced')" name="adv">
+          <el-form-item :label="t('forward.target.linkMode')">
+            <el-radio-group v-model="dialog.form.linkMode">
+              <el-radio value="PER_DEVICE">{{ t('forward.linkMode.PER_DEVICE') }}</el-radio>
+              <el-radio value="SHARED">{{ t('forward.linkMode.SHARED') }}</el-radio>
+            </el-radio-group>
+            <div class="muted ft-hint">{{ t('forward.target.linkModeHint') }}</div>
+          </el-form-item>
+          <el-form-item v-if="dialog.form.waitAck" :label="t('forward.target.ackTimeout')">
+            <el-input-number
+              v-model="dialog.form.ackTimeoutSec"
+              :min="1"
+              :max="600"
+              controls-position="right"
+            />
+            <span class="muted ml-6 ft-hint-inline">{{ t('forward.target.resendCount') }}</span>
+            <el-input-number
+              v-model="dialog.form.resendCount"
+              :min="0"
+              :max="10"
+              controls-position="right"
+              class="ml-6"
+            />
+          </el-form-item>
+          <el-form-item :label="t('forward.target.maxAttempts')">
+            <el-input-number
+              v-model="dialog.form.maxAttempts"
+              :min="1"
+              :max="1000"
+              controls-position="right"
+            />
+            <span class="muted ml-6 ft-hint-inline">{{ t('forward.target.maxAttemptsHint') }}</span>
+          </el-form-item>
+          <el-form-item :label="t('forward.target.backlogLimit')">
+            <el-input-number
+              v-model="dialog.form.backlogLimit"
+              :min="100"
+              :max="10000000"
+              :step="1000"
+              controls-position="right"
+            />
+            <span class="muted ml-6 ft-hint-inline">{{ t('forward.target.backlogLimitHint') }}</span>
+          </el-form-item>
+        </el-collapse-item>
+      </el-collapse>
     </el-form>
     <template #footer>
       <el-button @click="dialog.visible = false">{{ t('common.action.cancel') }}</el-button>
@@ -166,5 +199,10 @@ defineExpose({ open })
 
 .ft-hint-inline {
   font-size: 12px;
+}
+
+.ft-adv {
+  margin-top: 4px;
+  border-top: none;
 }
 </style>

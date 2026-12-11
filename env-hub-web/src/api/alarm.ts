@@ -2,6 +2,7 @@
 import type { Id, Page, PageParams } from '@/types/common'
 import type {
   Alarm,
+  AlarmBatchResult,
   AlarmLevelCount,
   AlarmQuery,
   AlarmRule,
@@ -30,6 +31,8 @@ function normalizeStats(raw: RawStats | null | undefined): AlarmStats {
     ? byLevel
     : Object.entries(byLevel ?? {}).map(([level, count]) => ({ level: Number(level), count: Number(count) }))
   return {
+    total: raw?.total,
+    open: raw?.open,
     byType: raw?.byType ?? [],
     byLevel: levels.filter((l) => Number.isFinite(l.level)).sort((a, b) => a.level - b.level),
     bySite: raw?.bySite ?? [],
@@ -42,7 +45,8 @@ export const alarmApi = {
   get: (id: Id) => http.get<Alarm>(`/alarms/${id}`),
   ack: (id: Id, remark: string) => http.post(`/alarms/${id}/ack`, { remark }),
   close: (id: Id, remark: string) => http.post(`/alarms/${id}/close`, { remark }),
-  batchAck: (ids: Id[], remark: string) => http.post('/alarms/batch-ack', { ids, remark }),
+  batchAck: (ids: Id[], remark: string) =>
+    http.post<AlarmBatchResult | null>('/alarms/batch-ack', { ids, remark }),
   stats: async (q: { begin?: string; end?: string }) =>
     normalizeStats(await http.get<RawStats>('/alarms/stats', q, { silent: true })),
 }

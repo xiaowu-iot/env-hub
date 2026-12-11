@@ -1,8 +1,8 @@
 /** Alarms, alarm rules and notifications */
 export default {
   level: {
-    1: 'Minor',
-    2: 'Major',
+    1: 'Info',
+    2: 'Warning',
     3: 'Critical',
   },
   status: {
@@ -45,10 +45,11 @@ export default {
     ackDone: 'Acknowledged',
     closeDone: 'Closed',
     remarkPrompt: 'Handling note (optional)',
-    remarkTooLong: 'The note cannot exceed 500 characters',
+    remarkTooLong: 'The note cannot exceed 255 characters',
     batchAck: 'Acknowledge selected ({n})',
     batchAckTitle: 'Acknowledge {n} alarms',
     batchAckDone: '{n} alarms acknowledged',
+    batchAckPartial: '{n} acknowledged, {skipped} skipped (already handled or not visible to you)',
     statsDefault: 'Alarms by level',
     statsRange: 'In the selected period',
     byType: 'By type ({n} in total, click one to filter)',
@@ -69,6 +70,8 @@ export default {
     closed: 'Closed',
     handle: 'Handle',
     remarkPh: 'Cause and action taken (optional)',
+    detail: 'Details',
+    byNoteSep: ': ',
   },
   rule: {
     add: 'Add rule',
@@ -88,6 +91,7 @@ export default {
     scopeSites: '{n} sites',
     scopeDaus: '{n} DAUs',
     scopeRequired: 'Select sites or DAUs',
+    scopeFixed: 'All (forwarding links are not tied to a DAU)',
     params: 'Rule parameters',
     nameRequired: 'Please enter a rule name',
     typeRequired: 'Please select a rule type',

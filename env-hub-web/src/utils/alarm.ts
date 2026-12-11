@@ -3,10 +3,10 @@ import type { AlarmStatus } from '@/types/alarm'
 
 type Tag = 'primary' | 'success' | 'warning' | 'danger' | 'info'
 
-/** 级别 1~3，数字越大越严重 */
+/** 级别 1 提示、2 一般、3 严重 */
 export const ALARM_LEVELS = [1, 2, 3] as const
 
-const LEVEL_TAG: Record<number, Tag> = { 1: 'primary', 2: 'warning', 3: 'danger' }
+const LEVEL_TAG: Record<number, Tag> = { 1: 'info', 2: 'warning', 3: 'danger' }
 
 /** 级别的文案和标签色；超出 1~3 的按最近的一档显示 */
 export function levelOf(level: number | null | undefined): { label: string; type: Tag } {
