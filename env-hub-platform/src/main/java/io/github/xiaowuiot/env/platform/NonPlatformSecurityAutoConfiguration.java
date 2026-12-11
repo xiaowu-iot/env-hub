@@ -35,9 +35,10 @@ import java.util.Locale;
  * 没启用平台角色的节点（只跑接入、互联）：不做用户登录，由前置网关负责；开放接口自己校验令牌。
  * 没有这个兜底，Spring Boot 会给所有路径加上随机密码的 Basic 认证。
  * <p>
- * 接入层的管理接口 {@code /api/v1/access/**} 能登记设备和密钥、赋码、下发命令，这种节点上没有用户和权限点，
- * 所以必须带内部令牌：请求头 {@value #TOKEN_HEADER} 等于配置 {@code eh.access.admin-token}。
- * 没配令牌时这些接口一律 403，启动时打 WARN。
+ * 这种节点上没有用户和权限点，而 {@code /api/**} 下的接口（接入层的管理接口能登记设备和密钥、赋码、下发命令；
+ * 互联角色的转发、推送管理接口能改上级平台的地址、密码和密钥）都很敏感，所以一律要带内部令牌：
+ * 请求头 {@value #TOKEN_HEADER} 等于配置 {@code eh.access.admin-token}。没配令牌时这些接口一律 403，启动时打 WARN。
+ * 开放接口 {@code /open/v1/**} 不受影响，它自己校验开放令牌。
  * <p>
  * 启用了平台角色时 {@code SecurityConfiguration} 已经定义了过滤链（走登录和权限点），这里的条件不满足，不会装配。
  */
@@ -58,7 +59,7 @@ public class NonPlatformSecurityAutoConfiguration {
     SecurityFilterChain nonPlatformSecurityFilterChain(HttpSecurity http, Environment env) throws Exception {
         String token = env.getProperty(TOKEN_PROPERTY);
         if (token == null || token.isBlank()) {
-            log.warn("没有启用平台角色，也没有配置 {}：接入管理接口 /api/v1/access/** 全部拒绝", TOKEN_PROPERTY);
+            log.warn("没有启用平台角色，也没有配置 {}：管理接口 /api/** 全部拒绝", TOKEN_PROPERTY);
         }
         return http
                 .csrf(AbstractHttpConfigurer::disable)
@@ -77,10 +78,10 @@ public class NonPlatformSecurityAutoConfiguration {
         return new InMemoryUserDetailsManager();
     }
 
-    /** {@code /api/v1/access/**} 校验内部令牌：没配令牌 403，令牌不对 401。 */
+    /** {@code /api/**} 校验内部令牌：没配令牌 403，令牌不对 401。 */
     static final class AdminTokenFilter extends OncePerRequestFilter {
 
-        private static final String PREFIX = "/api/v1/access";
+        private static final String PREFIX = "/api";
         private static final UrlPathHelper PATHS = new UrlPathHelper();
 
         private final byte[] token;
@@ -99,7 +100,7 @@ public class NonPlatformSecurityAutoConfiguration {
         protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
                 throws ServletException, IOException {
             if (token == null) {
-                write(response, HttpServletResponse.SC_FORBIDDEN, "接入管理接口需要配置 " + TOKEN_PROPERTY);
+                write(response, HttpServletResponse.SC_FORBIDDEN, "管理接口需要配置 " + TOKEN_PROPERTY);
                 return;
             }
             String given = request.getHeader(TOKEN_HEADER);

@@ -1,5 +1,8 @@
 package io.github.xiaowuiot.env.integration.openapi;
 
+import java.time.ZoneOffset;
+import java.time.LocalDateTime;
+import org.springframework.jdbc.core.JdbcTemplate;
 import io.github.xiaowuiot.env.IntegrationTestApplication;
 import io.github.xiaowuiot.env.core.device.DeviceRef;
 import io.github.xiaowuiot.env.core.event.EventBus;
@@ -45,6 +48,8 @@ class OpenApiIntegrationTest {
     JsonMapper json;
     @Autowired
     EventBus bus;
+    @Autowired
+    JdbcTemplate jdbc;
 
     private final String s = Integer.toString(ThreadLocalRandom.current().nextInt(100_000, 999_999));
 
@@ -115,8 +120,16 @@ class OpenApiIntegrationTest {
                 .at("/data/siteId").asLong()).isEqualTo(siteA);
         call(HttpMethod.GET, "/open/v1/validity?siteId=" + siteB + "&month=" + month, read, null, 403);
 
-        // ---- 报警：报警模块没装时说明未启用 ----
-        call(HttpMethod.GET, "/open/v1/alarms", read, null, 503);
+        // ---- 报警：只看得到令牌组织的 ----
+        String alarmSql = "insert into eh_alarm (id, alarm_type, alarm_level, alarm_key, org_id, site_id, dau_id, mn, "
+                + "factor_code, first_at, last_at, status, created_at, updated_at) values (?, 'OVER_LIMIT', 2, ?, ?, ?, ?, ?, "
+                + "'w01018', ?, ?, 'OPEN', ?, ?)";
+        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
+        long alarmBase = 7_000_000_000L + Long.parseLong(s) * 10;
+        jdbc.update(alarmSql, alarmBase, "k" + alarmBase, orgA, siteA, dauA, mnA, now, now, now, now);
+        jdbc.update(alarmSql, alarmBase + 1, "k" + (alarmBase + 1), orgB, siteB, dauB, mnB, now, now, now, now);
+        JsonNode alarms = call(HttpMethod.GET, "/open/v1/alarms?status=open&size=500", read, null, 200).get("data");
+        assertThat(alarms.findValuesAsString("mn")).contains(mnA).doesNotContain(mnB);
 
         // ---- 命令 ----
         Map<String, Object> fetch = Map.of("mn", mnA, "cn", "2061", "params", Map.of(

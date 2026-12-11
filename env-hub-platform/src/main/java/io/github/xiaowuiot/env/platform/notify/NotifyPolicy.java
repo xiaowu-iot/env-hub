@@ -31,7 +31,7 @@ public class NotifyPolicy extends BaseEntity {
     private String quietStart;
     private String quietEnd;
     /** 免打扰时段内级别不低于它的仍然通知；0 表示时段内一律不发 */
-    private int quietBypassLevel = 4;
+    private int quietBypassLevel = 3;
     private int throttleMinutes = 10;
     private String titleTemplate;
     private String contentTemplate;

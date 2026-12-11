@@ -330,7 +330,8 @@ public class AlarmEngine implements SmartLifecycle {
             }
             String target = "link:" + l.category() + ":" + l.id();
             seen.add(target);
-            if (l.state() != LinkStatus.State.DOWN) {
+            // 部分连接断开（每台一条连接时只断了几台）同样算中断
+            if (l.state() != LinkStatus.State.DOWN && l.state() != LinkStatus.State.DEGRADED) {
                 downSince.remove(target);
                 for (CompiledRule r : rules) {
                     recover(key(r, target), now);

@@ -50,8 +50,19 @@ class AdminTokenFilterTest {
     }
 
     @Test
+    void forwardAndPushAdminAlsoChecked() throws Exception {
+        // 只开互联角色的节点：转发、推送的管理接口同样要内部令牌
+        assertThat(run("s3cret", "/api/v1/forward/targets", null).getStatus()).isEqualTo(401);
+        assertThat(run("s3cret", "/api/v1/push/targets", null).getStatus()).isEqualTo(401);
+        assertThat(run("s3cret", "/API/v1/forward/targets", null).getStatus()).isEqualTo(401);
+        assertThat(run("s3cret", "/api/v1/forward/targets", "s3cret").getStatus()).isEqualTo(200);
+        assertThat(run(null, "/api/v1/push/targets", null).getStatus()).isEqualTo(403);
+    }
+
+    @Test
     void otherPathsUntouched() throws Exception {
-        assertThat(run(null, "/api/v1/open/data", null).getStatus()).isEqualTo(200);
-        assertThat(run(null, "/api/v1/accessories", null).getStatus()).isEqualTo(200);
+        // 开放接口自己校验开放令牌
+        assertThat(run(null, "/open/v1/sites", null).getStatus()).isEqualTo(200);
+        assertThat(run(null, "/apidocs", null).getStatus()).isEqualTo(200);
     }
 }

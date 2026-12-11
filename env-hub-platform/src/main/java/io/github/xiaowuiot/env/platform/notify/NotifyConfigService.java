@@ -59,18 +59,18 @@ public class NotifyConfigService {
 
     /**
      * @param alarmTypes       报警类型编码，空表示全部
-     * @param minLevel         最低级别 1~4
+     * @param minLevel         最低级别 1~3
      * @param orgIds           报警站点所属组织（含下级），空表示策略所属组织
      * @param quietStart       免打扰开始 HH:mm（可跨午夜）
-     * @param quietBypassLevel 免打扰时段内不低于这个级别的仍通知，0 表示一律不发，默认 4（紧急）
+     * @param quietBypassLevel 免打扰时段内不低于这个级别的仍通知，0 表示一律不发，默认 3（报警最高级）
      * @param throttleMinutes  同一数采仪同类型多少分钟内只通知一次，0 不限，默认 10
      * @param titleTemplate    标题模板，空用默认；占位符见 {@link MessageTemplate}
      */
     public record PolicyForm(@NotBlank @Size(max = 64) String name, List<String> alarmTypes,
-                             @Min(1) @Max(4) Integer minLevel, Set<Long> orgIds,
+                             @Min(1) @Max(3) Integer minLevel, Set<Long> orgIds,
                              @NotEmpty Set<Long> channelIds,
                              @Pattern(regexp = HHMM) String quietStart, @Pattern(regexp = HHMM) String quietEnd,
-                             @Min(0) @Max(4) Integer quietBypassLevel, @Min(0) @Max(1440) Integer throttleMinutes,
+                             @Min(0) @Max(3) Integer quietBypassLevel, @Min(0) @Max(1440) Integer throttleMinutes,
                              @Size(max = 255) String titleTemplate, @Size(max = 2000) String contentTemplate,
                              Boolean notifyClosed, Boolean enabled, Long ownerOrgId, @Size(max = 255) String remark) {
     }
@@ -226,7 +226,7 @@ public class NotifyConfigService {
         p.setChannelIds(Set.copyOf(form.channelIds()));
         p.setQuietStart(blankToNull(form.quietStart()));
         p.setQuietEnd(blankToNull(form.quietEnd()));
-        p.setQuietBypassLevel(form.quietBypassLevel() == null ? 4 : form.quietBypassLevel());
+        p.setQuietBypassLevel(form.quietBypassLevel() == null ? 3 : form.quietBypassLevel());
         p.setThrottleMinutes(form.throttleMinutes() == null ? 10 : form.throttleMinutes());
         p.setTitleTemplate(blankToNull(form.titleTemplate()));
         p.setContentTemplate(blankToNull(form.contentTemplate()));

@@ -34,7 +34,7 @@ CREATE TABLE eh_notify_policy (
     quiet_start       VARCHAR(5),
     quiet_end         VARCHAR(5),
     -- 免打扰时段内，级别不低于它的仍然通知；0 表示时段内全部不发
-    quiet_bypass_level INT         NOT NULL DEFAULT 4,
+    quiet_bypass_level INT         NOT NULL DEFAULT 3,
     throttle_minutes  INT          NOT NULL DEFAULT 10,
     title_template    VARCHAR(255),
     content_template  TEXT,
