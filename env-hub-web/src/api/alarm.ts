@@ -53,7 +53,7 @@ export const alarmApi = {
 
 export const alarmRuleApi = {
   types: (silent = false) => http.get<RuleTypeDef[]>('/alarm-rules/types', undefined, { silent }),
-  page: async (q: { type?: string; keyword?: string } & Required<PageParams>) =>
+  page: async (q: { type?: string; keyword?: string; enabled?: boolean } & Required<PageParams>) =>
     toPage(await http.get<Page<AlarmRule> | AlarmRule[]>('/alarm-rules', q), q.page, q.size),
   create: (form: AlarmRuleForm) => http.post<Id>('/alarm-rules', form),
   update: (id: Id, form: AlarmRuleForm) => http.put(`/alarm-rules/${id}`, form),

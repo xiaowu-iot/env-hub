@@ -28,7 +28,7 @@ const SCOPES: RuleScope[] = ['ALL', 'SITE', 'DAU']
 
 const { t } = useI18n()
 const typeDefs = shallowRef<RuleTypeDef[]>([])
-const table = useTable((q) => alarmRuleApi.page(q), { type: '' })
+const table = useTable((q) => alarmRuleApi.page(q), { type: '', keyword: '' })
 
 const dialog = useFormDialog<AlarmRuleForm>({
   name: '',
@@ -167,6 +167,14 @@ onMounted(async () => {
     <div class="eh-card eh-table-card">
       <div class="eh-toolbar">
         <div class="eh-toolbar__left">
+          <el-input
+            v-model="table.query.keyword"
+            :placeholder="t('common.label.name')"
+            clearable
+            style="width: 180px"
+            @keyup.enter="table.search()"
+            @clear="table.search()"
+          />
           <el-select
             v-model="table.query.type"
             :placeholder="t('alarm.rule.allTypes')"
