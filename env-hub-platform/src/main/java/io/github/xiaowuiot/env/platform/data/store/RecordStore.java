@@ -52,7 +52,12 @@ public class RecordStore {
     public void writeRtd(List<Row> rows) {
         Map<String, List<Row>> byTable = new LinkedHashMap<>();
         for (Row r : rows) {
-            byTable.computeIfAbsent(tables.ensure(DataTables.Kind.RTD, r.dataTime()), k -> new ArrayList<>()).add(r);
+            String table = tables.ensure(DataTables.Kind.RTD, r.dataTime());
+            if (table == null) {
+                tables.reject(DataTables.Kind.RTD, r.dauId(), r.dataTime());
+                continue;
+            }
+            byTable.computeIfAbsent(table, k -> new ArrayList<>()).add(r);
         }
         byTable.forEach((table, list) -> chunks(list, chunk -> write(table, chunk, true)));
     }

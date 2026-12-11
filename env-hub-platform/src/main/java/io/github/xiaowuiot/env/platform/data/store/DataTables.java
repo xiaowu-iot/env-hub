@@ -7,6 +7,8 @@ import java.sql.Connection;
 import java.sql.DatabaseMetaData;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.YearMonth;
 import java.time.ZoneOffset;
@@ -18,6 +20,7 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * 分表的监测数据表：实时数据按月（{@code eh_rtd_yyyyMM}）、分钟数据按月（{@code eh_stat_minute_yyyyMM}）、
@@ -65,11 +68,60 @@ public class DataTables {
     private final Dialect dialect;
     /** 确认存在的表（建过的、查到的），只增不减；删表时移除 */
     private final Set<String> existing = ConcurrentHashMap.newKeySet();
+    /** 数据时间的合理窗口：[现在 - pastDays, 现在 + futureDays]，窗口外的数据不入库、不建表；clock 为空表示不限 */
+    private final Clock clock;
+    private final int pastDays;
+    private final int futureDays;
+    private final AtomicLong rejected = new AtomicLong();
+    private volatile long lastWarnAt;
 
     public DataTables(JdbcTemplate jdbc) {
+        this(jdbc, null, 0, 0);
+    }
+
+    /**
+     * @param pastDays   早于现在多少天的数据不入库（0 表示不限）
+     * @param futureDays 晚于现在多少天的数据不入库（0 表示不限）
+     */
+    public DataTables(JdbcTemplate jdbc, Clock clock, int pastDays, int futureDays) {
         this.jdbc = jdbc;
         this.dialect = detect(jdbc);
+        this.clock = clock;
+        this.pastDays = pastDays;
+        this.futureDays = futureDays;
         existing.add(Kind.DAY.prefix);
+    }
+
+    /**
+     * 数据时间在不在合理窗口内。现场机时钟出错（掉电后 RTC 复位、跳到未来）时上报的时间不可信：
+     * 未来时间的分表永远到不了保留期，乱跳的时钟能建出上万张表。
+     */
+    public boolean accepts(Instant dataTime) {
+        if (dataTime == null || dataTime.isBefore(EARLIEST) || !dataTime.isBefore(LATEST)) {
+            return false;
+        }
+        if (clock == null) {
+            return true;
+        }
+        Instant now = clock.instant();
+        return (pastDays <= 0 || !dataTime.isBefore(now.minus(Duration.ofDays(pastDays))))
+                && (futureDays <= 0 || !dataTime.isAfter(now.plus(Duration.ofDays(futureDays))));
+    }
+
+    /** 因数据时间不合理没入库的行数（平台启动以来）。 */
+    public long rejected() {
+        return rejected.get();
+    }
+
+    /** 记一行因时间不合理没入库（日志一分钟最多打一条）。 */
+    void reject(Kind kind, long dauId, Instant dataTime) {
+        rejected.incrementAndGet();
+        long now = System.currentTimeMillis();
+        if (now - lastWarnAt > 60_000) {
+            lastWarnAt = now;
+            log.warn("数采仪 {} 的{}数据时间 {} 不在合理范围内，不入库（累计 {} 行）", dauId, kind, dataTime,
+                    rejected.get());
+        }
     }
 
     public Dialect dialect() {
@@ -89,8 +141,11 @@ public class DataTables {
         return kind.prefix + kind.suffix.format(dataTime.atZone(ZoneOffset.UTC));
     }
 
-    /** 写入前调用：表不存在就建。 */
+    /** 写入前调用：表不存在就建。数据时间不在合理窗口内时不建表，返回空（调用方跳过这一行）。 */
     public String ensure(Kind kind, Instant dataTime) {
+        if (!accepts(dataTime)) {
+            return null;
+        }
         String table = name(kind, dataTime);
         if (existing.contains(table)) {
             return table;

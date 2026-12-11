@@ -10,6 +10,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
@@ -41,23 +42,46 @@ public class LatestValues {
     private final DataTables tables;
     private final RecordStore records;
     private final Clock clock;
+    /** 数据时间最多比现在晚多久：再晚的（现场机时钟跑到未来）不当最新值，否则之后正常的数据都「更旧」、一直替换不掉 */
+    private final Duration futureTolerance;
 
     public LatestValues(JdbcTemplate jdbc, DataTables tables, RecordStore records, Clock clock) {
+        this(jdbc, tables, records, clock, Duration.ofMinutes(10));
+    }
+
+    public LatestValues(JdbcTemplate jdbc, DataTables tables, RecordStore records, Clock clock,
+                        Duration futureTolerance) {
         this.jdbc = jdbc;
         this.tables = tables;
         this.records = records;
         this.clock = clock;
+        this.futureTolerance = futureTolerance;
     }
 
     /** 入库时调用，不查库（在总线的消费线程上）。 */
     public void putRtd(long dauId, Snapshot s) {
+        if (future(s)) {
+            return;
+        }
         entries.compute(dauId, (id, e) -> e == null ? new Entry(s, null, false)
                 : newer(s, e.rtd) ? new Entry(s, e.minute, e.loaded) : e);
     }
 
     public void putMinute(long dauId, Snapshot s) {
+        if (future(s)) {
+            return;
+        }
         entries.compute(dauId, (id, e) -> e == null ? new Entry(null, s, false)
                 : newer(s, e.minute) ? new Entry(e.rtd, s, e.loaded) : e);
+    }
+
+    /** 时间晚于现在 + 容差的，或者不在入库窗口内（不会入库）的，不当最新值。 */
+    private boolean future(Snapshot s) {
+        return s != null && (s.dataTime().isAfter(latestAllowed()) || !tables.accepts(s.dataTime()));
+    }
+
+    private Instant latestAllowed() {
+        return clock.instant().plus(futureTolerance);
     }
 
     public Snapshot rtd(long dauId) {
@@ -91,9 +115,9 @@ public class LatestValues {
     /** 从库里补：本月和上月的分表里最新的一条。 */
     private Entry load(long dauId) {
         try {
-            Instant now = clock.instant();
-            Instant from = now.minus(40, ChronoUnit.DAYS);
-            return new Entry(loadRtd(dauId, from, now), loadMinute(dauId, from, now), true);
+            Instant to = latestAllowed();
+            Instant from = clock.instant().minus(40, ChronoUnit.DAYS);
+            return new Entry(loadRtd(dauId, from, to), loadMinute(dauId, from, to), true);
         } catch (RuntimeException e) {
             log.warn("读取数采仪 {} 的最新数据失败：{}", dauId, e.toString());
             return new Entry(null, null, false);
@@ -104,9 +128,10 @@ public class LatestValues {
         List<String> list = tables.tablesBetween(DataTables.Kind.RTD, from, to);
         for (int i = list.size() - 1; i >= 0; i--) {
             List<Snapshot> found = jdbc.query("select data_time, received_at, refill, data_json from " + list.get(i)
-                            + " where dau_id = ? order by data_time desc limit 1",
+                            + " where dau_id = ? and data_time <= ? order by data_time desc limit 1",
                     (rs, n) -> new Snapshot(DbTimes.get(rs, "data_time"), DbTimes.get(rs, "received_at"),
-                            rs.getBoolean("refill"), records.parse(rs.getString("data_json"))), dauId);
+                            rs.getBoolean("refill"), records.parse(rs.getString("data_json"))), dauId,
+                    DbTimes.toDb(to));
             if (!found.isEmpty()) {
                 return found.getFirst();
             }
@@ -119,8 +144,8 @@ public class LatestValues {
         for (int i = list.size() - 1; i >= 0; i--) {
             String table = list.get(i);
             List<StatRow> rows = jdbc.query("select * from " + table + " where dau_id = ? and data_time = (select "
-                    + "max(data_time) from " + table + " where dau_id = ?)", (rs, n) -> StatStore.read(rs,
-                    DataTables.Kind.MINUTE), dauId, dauId);
+                    + "max(data_time) from " + table + " where dau_id = ? and data_time <= ?)", (rs, n) ->
+                    StatStore.read(rs, DataTables.Kind.MINUTE), dauId, dauId, DbTimes.toDb(to));
             if (!rows.isEmpty()) {
                 Map<String, Map<String, String>> values = new LinkedHashMap<>();
                 Instant received = null;
