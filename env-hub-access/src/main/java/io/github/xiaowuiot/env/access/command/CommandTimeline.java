@@ -2,6 +2,7 @@ package io.github.xiaowuiot.env.access.command;
 
 import io.github.xiaowuiot.protocol.hj212.Hj212Commands;
 import io.github.xiaowuiot.protocol.hj212.Hj212Packet;
+import io.netty.channel.Channel;
 import io.netty.channel.ChannelDuplexHandler;
 import io.netty.channel.ChannelHandler;
 import io.netty.channel.ChannelHandlerContext;
@@ -35,6 +36,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 public final class CommandTimeline {
 
     static final int MAX_DATA_EVENTS = 200;
+    static final long PROGRESS_INTERVAL_MS = 1000;
     static final String HANDLER = "handler";
     static final String NAME = "ehCommandWatch";
     private static final String MASKED = "****************";
@@ -48,7 +50,13 @@ public final class CommandTimeline {
         final AtomicInteger writes = new AtomicInteger();
         final AtomicInteger data = new AtomicInteger();
         final AtomicBoolean accepted = new AtomicBoolean();
+        /** 9011 只记一次 */
+        final AtomicBoolean qnRtnLogged = new AtomicBoolean();
         volatile Instant acceptedAt;
+        /** 命令从哪条连接发出（第一次写出时记下）：回包只认这条连接上来的 */
+        volatile Channel channel;
+        /** 上次写 RECEIVING 进度的时间（毫秒） */
+        volatile long progressAt;
         /** 提取类命令请求的时段（报文里的 BeginTime / EndTime，yyyyMMddHHmmss），没有为空 */
         final String begin;
         final String end;
@@ -240,14 +248,24 @@ public final class CommandTimeline {
         return best;
     }
 
-    private void onUp(Hj212Packet p) {
+    /**
+     * 这一帧能不能算到这条命令上：只认命令发出的那条连接（协议库也只认那条连接上来的 9011 / 9012）。
+     * 别的连接（密码错的、冒用 MN 的）发来同 QN 的 9011、回包一律不记，免得往命令记录里写假结果、每帧写一次库。
+     * 联网激活的 1002：现场机用新 MN 回 9011 时这条连接上还没有新 MN 的会话，所以按连接认、不按会话认。
+     */
+    static boolean fromCommandConnection(Tracked t, Channel ch) {
+        Channel sentOn = t.channel;
+        return sentOn != null && sentOn == ch;
+    }
+
+    private void onUp(Hj212Packet p, Channel ch) {
         String cn = p.getCn();
         if (cn == null || byMn.isEmpty()) {
             return;
         }
         if (Hj212Commands.REQUEST_ACK.equals(cn)) {
             Tracked t = byQn(p.getMn(), p.getQn());
-            if (t != null) {
+            if (t != null && fromCommandConnection(t, ch) && t.qnRtnLogged.compareAndSet(false, true)) {
                 String rtn = p.getParam("QnRtn");
                 Instant now = clock.instant();
                 boolean ready = String.valueOf(Hj212Commands.QN_READY).equals(rtn == null ? null : rtn.trim());
@@ -267,21 +285,29 @@ public final class CommandTimeline {
         if (t == null && p.isRequested()) {
             t = latest(p.getMn(), cn);
         }
-        if (t == null || !t.cn.equals(cn)) {
+        if (t == null || !t.cn.equals(cn) || !fromCommandConnection(t, ch)) {
             return;
         }
         int n = t.data.incrementAndGet();
-        store.progress(new CommandStore.Progress(t.id, t.qn, "RECEIVING", null, n, t.acceptedAt));
+        long now = clock.millis();
+        if (n == 1 || now - t.progressAt >= PROGRESS_INTERVAL_MS) {
+            // 回包很多时进度合并着写：每条命令每秒最多写一次（结束时命令记录里有最终条数）
+            t.progressAt = now;
+            store.progress(new CommandStore.Progress(t.id, t.qn, "RECEIVING", null, n, t.acceptedAt));
+        }
         if (n <= MAX_DATA_EVENTS) {
             store.event(new CommandStore.Event(t.id, clock.instant(), "DATA", dataSummary(p), dataFields(p)));
         }
     }
 
-    private void onDown(Hj212Packet p) {
+    private void onDown(Hj212Packet p, Channel ch) {
         if (p.getCn() == null || p.getCn().startsWith("90") || byMn.isEmpty()) {
             return;
         }
         Tracked t = bind(p);
+        if (t != null && t.channel == null) {
+            t.channel = ch;
+        }
         if (t != null && t.writes.incrementAndGet() > 1) {
             store.event(new CommandStore.Event(t.id, clock.instant(), "RESENT", "QN=" + t.qn + " #" + t.writes.get(),
                     Map.of("attempt", String.valueOf(t.writes.get()))));
@@ -337,17 +363,17 @@ public final class CommandTimeline {
             Hj212Packet p = msg instanceof Hj212Packet x ? x : null;
             boolean ack = p != null && Hj212Commands.REQUEST_ACK.equals(p.getCn());
             if (ack) {
-                observe(p);
+                observe(p, ctx.channel());
             }
             ctx.fireChannelRead(msg);
             if (p != null && !ack) {
-                observe(p);
+                observe(p, ctx.channel());
             }
         }
 
-        private void observe(Hj212Packet p) {
+        private void observe(Hj212Packet p, Channel ch) {
             try {
-                onUp(p);
+                onUp(p, ch);
             } catch (RuntimeException e) {
                 log.debug("记录命令时间线失败", e);
             }
@@ -357,7 +383,7 @@ public final class CommandTimeline {
         public void write(ChannelHandlerContext ctx, Object msg, ChannelPromise promise) {
             if (msg instanceof Hj212Packet p) {
                 try {
-                    onDown(p);
+                    onDown(p, ctx.channel());
                 } catch (RuntimeException e) {
                     log.debug("记录命令时间线失败", e);
                 }
