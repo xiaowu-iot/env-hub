@@ -493,6 +493,42 @@ public class ForwardAdminService {
         return new PageResult<>(items, total == null ? 0 : total, page.page(), page.size());
     }
 
+    /**
+     * 转发队列按状态计数（页签上的数字）：过滤条件和数据范围同 {@link #outbox}，五种状态都给出，没有的为 0。
+     */
+    public Map<String, Long> outboxCounts(Long targetId, Long dauId) {
+        Map<String, Long> out = new LinkedHashMap<>();
+        for (Status s : Status.values()) {
+            out.put(s.name(), 0L);
+        }
+        StringBuilder where = new StringBuilder(" where 1 = 1");
+        List<Object> args = new ArrayList<>();
+        if (targetId != null) {
+            where.append(" and o.target_id = ?");
+            args.add(targetId);
+        }
+        if (dauId != null) {
+            where.append(" and o.dau_id = ?");
+            args.add(dauId);
+        }
+        DataScope scope = scope();
+        if (!scope.unrestricted()) {
+            if (scope.orgIds().isEmpty()) {
+                return out;
+            }
+            where.append(" and s.org_id in (").append(OutboxStore.marks(scope.orgIds().size())).append(")");
+            args.addAll(scope.orgIds());
+        }
+        jdbc.query("select o.status, count(*) n from eh_forward_outbox o left join eh_dau d on d.id = o.dau_id "
+                + "left join eh_site s on s.id = d.site_id" + where + " group by o.status", rs -> {
+            String status = rs.getString("status");
+            if (out.containsKey(status)) {
+                out.put(status, rs.getLong("n"));
+            }
+        }, args.toArray());
+        return out;
+    }
+
     public OutboxDetail outboxDetail(long id) {
         OutboxStore.Row r = store.find(id).orElseThrow(() -> new BizException(IntegrationError.FORWARD_OUTBOX_NOT_FOUND));
         ForwardDevices.Dau d = dau(r.dauId());
