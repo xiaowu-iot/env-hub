@@ -57,6 +57,9 @@ export function outboxStatusOf(s: ForwardOutboxStatus | null | undefined): { lab
 export const dataTypeName = (d: ForwardDataType | string | null | undefined) =>
   d ? t(`forward.dataType.${d}`) : '—'
 
+/** 心跳间隔缺省值：2025 发 9015；2017 没有心跳，大于 0 时长时间没有数据往来会被当成空闲断开重连 */
+export const defaultHeartbeat = (version: string | null | undefined): number => (version === '2017' ? 0 : 60)
+
 /** 新增上级平台的缺省值 */
 export const defaultTargetForm = (): ForwardTargetForm => ({
   name: '',

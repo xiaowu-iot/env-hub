@@ -58,7 +58,8 @@ export default {
     waitAckHint: 'Ask the upper platform to reply with 9014; a frame counts as sent only once it arrives',
     waitAckShort: 'Waits for 9014',
     heartbeat: 'Heartbeat (seconds)',
-    heartbeatHint: '2025 targets get a 9015 at this interval; 0 turns it off',
+    heartbeatHint:
+      '2025 targets get a 9015 at this interval; 0 turns it off. 2017 has no heartbeat, so keep it at 0',
     boundCount: '{n} DAUs bound',
     backlog: 'Backlog',
     sentToday: 'Sent today',

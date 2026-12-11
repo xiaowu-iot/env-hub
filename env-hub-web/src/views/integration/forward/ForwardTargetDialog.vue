@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { FormRules } from 'element-plus'
 import { forwardApi } from '@/api/forward'
@@ -8,6 +8,7 @@ import type { ForwardTarget, ForwardTargetForm } from '@/types/forward'
 import {
   DATA_TYPE_CN,
   dataTypeName,
+  defaultHeartbeat,
   defaultTargetForm,
   FORWARD_DATA_TYPES,
   normalizeTargetForm,
@@ -49,6 +50,15 @@ const addressChanged = computed(
 const moved = computed(() => addressChanged.value && (original.value?.bound ?? 0) > 0)
 const rawRedirect = computed(
   () => addressChanged.value && (original.value?.mode === 'RAW' || dialog.form.mode === 'RAW'),
+)
+
+/** 新建时换目标版本，心跳还是上一个版本的缺省值就跟着换（2017 为 0） */
+watch(
+  () => dialog.form.targetVersion,
+  (version, previous) => {
+    if (!dialog.editing && dialog.form.heartbeatSec === defaultHeartbeat(previous))
+      dialog.form.heartbeatSec = defaultHeartbeat(version)
+  },
 )
 
 function open(target?: ForwardTarget) {

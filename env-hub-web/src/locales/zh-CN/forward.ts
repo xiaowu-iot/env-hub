@@ -56,7 +56,7 @@ export default {
     waitAckHint: '要求上级回 9014，收到才算发送成功',
     waitAckShort: '等 9014',
     heartbeat: '心跳间隔（秒）',
-    heartbeatHint: '2025 目标按这个间隔发 9015，0 不发',
+    heartbeatHint: '2025 目标按这个间隔发 9015，0 不发；2017 没有心跳，保持 0',
     boundCount: '绑定 {n} 台',
     backlog: '积压',
     sentToday: '今日已转发',
