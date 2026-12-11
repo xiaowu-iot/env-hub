@@ -1,5 +1,10 @@
-/** Integration: open API tokens (push and HJ 212 forwarding pages come with the features) */
+/** Integration: open API tokens and docs, key-value editor (forwarding and push have their own files) */
 export default {
+  kv: {
+    name: 'Name',
+    value: 'Value',
+    add: 'Add row',
+  },
   token: {
     ruleName: 'Please enter a name',
     confirmRegen:

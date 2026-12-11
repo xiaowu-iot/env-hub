@@ -101,7 +101,10 @@ export const menu: MenuEntry[] = [
     title: 'menu.group.integration',
     icon: 'Connection',
     children: [
-      page('/forward', 'forward', placeholder, 'forward:view'),
+      page('/forward', 'forward', () => import('@/views/integration/ForwardView.vue'), [
+        'forward:view',
+        'forward:manage',
+      ]),
       page('/push', 'push', placeholder, 'push:view'),
       page(
         '/open-tokens',

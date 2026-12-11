@@ -1,0 +1,757 @@
+<script setup lang="ts">
+import { computed, onMounted, ref, shallowRef } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { ElMessage } from 'element-plus'
+import { forwardApi } from '@/api/forward'
+import { useInterval } from '@/composables/useInterval'
+import { usePermission } from '@/composables/usePermission'
+import { useTable } from '@/composables/useTable'
+import { confirmAction } from '@/composables/useConfirm'
+import type { Id } from '@/types/common'
+import type {
+  ForwardBinding,
+  ForwardOutbox,
+  ForwardOutboxStatus,
+  ForwardTarget,
+  ForwardTargetForm,
+} from '@/types/forward'
+import { dataTypeName, LINK_COLOR, linkStatusOf, OUTBOX_STATUSES, outboxStatusOf } from '@/utils/forward'
+import { formatNumber, formatTime } from '@/utils/format'
+import TablePager from '@/components/common/TablePager.vue'
+import FrameView from '@/components/hj212/FrameView.vue'
+import ForwardTargetDialog from './forward/ForwardTargetDialog.vue'
+import ForwardBindingDialog from './forward/ForwardBindingDialog.vue'
+import ForwardReplayDialog from './forward/ForwardReplayDialog.vue'
+
+/**
+ * HJ 212 转发：上面是上级平台卡片（链路状态、积压、今日发送 / 失败、连通测试、补发、启停），
+ * 中间是转发绑定（本平台数采仪 → 上级 MN / 密码 / 密钥），下面是转发队列（按状态筛选、重发）。
+ * 平台卡片 10 秒刷新、队列 15 秒刷新，页面不在前台时停。
+ */
+const { t } = useI18n()
+const { can } = usePermission()
+
+const targets = shallowRef<ForwardTarget[]>([])
+const targetsLoading = ref(true)
+const bindings = shallowRef<ForwardBinding[]>([])
+const bindingsLoading = ref(false)
+const bindingFilter = ref<Id | ''>('')
+
+const targetDialog = ref<InstanceType<typeof ForwardTargetDialog>>()
+const bindingDialog = ref<InstanceType<typeof ForwardBindingDialog>>()
+const replayDialog = ref<InstanceType<typeof ForwardReplayDialog>>()
+
+async function loadTargets(quiet = false) {
+  try {
+    targets.value = await forwardApi.targets(quiet)
+  } catch {
+    if (!quiet) targets.value = []
+  } finally {
+    targetsLoading.value = false
+  }
+}
+
+async function loadBindings() {
+  bindingsLoading.value = true
+  try {
+    bindings.value = await forwardApi.bindings()
+  } catch {
+    bindings.value = []
+  } finally {
+    bindingsLoading.value = false
+  }
+}
+
+const targetName = (id: Id) => targets.value.find((x) => x.id === id)?.name ?? id
+const targetOf = (id: Id) => targets.value.find((x) => x.id === id) ?? null
+const bindingCount = (id: Id) => bindings.value.filter((b) => b.targetId === id).length
+const shownBindings = computed(() =>
+  bindingFilter.value ? bindings.value.filter((b) => b.targetId === bindingFilter.value) : bindings.value,
+)
+const dauName = (dauId: Id | null) =>
+  (dauId && bindings.value.find((b) => b.dauId === dauId)?.siteName) || null
+
+// ---------------- 上级平台 ----------------
+const testing = ref<Id | null>(null)
+
+async function test(x: ForwardTarget) {
+  testing.value = x.id
+  try {
+    const r = await forwardApi.test(x.id)
+    if (r.ok)
+      ElMessage.success(t('forward.target.testOk', { ms: r.latencyMs ?? '—', message: r.message ?? '' }))
+    else ElMessage.error(t('forward.target.testFail', { message: r.message ?? '' }))
+  } catch {
+    // 已提示
+  } finally {
+    testing.value = null
+  }
+}
+
+const toForm = (x: ForwardTarget, enabled: boolean): ForwardTargetForm => ({
+  name: x.name,
+  host: x.host,
+  port: x.port,
+  mode: x.mode,
+  targetVersion: x.targetVersion ?? '2025',
+  encrypt: x.encrypt,
+  dataTypes: x.dataTypes ?? [],
+  waitAck: x.waitAck,
+  heartbeatSec: x.heartbeatSec ?? 60,
+  enabled,
+})
+
+async function toggleTarget(x: ForwardTarget, enabled: boolean) {
+  try {
+    await forwardApi.updateTarget(x.id, toForm(x, enabled))
+    ElMessage.success(enabled ? t('forward.target.enabledMsg') : t('forward.target.disabledMsg'))
+  } catch {
+    // 已提示
+  }
+  void loadTargets()
+}
+
+async function removeTarget(x: ForwardTarget) {
+  if (
+    await confirmAction(
+      t('forward.target.confirmRemove', { name: x.name }),
+      () => forwardApi.removeTarget(x.id),
+      {
+        danger: true,
+      },
+    )
+  ) {
+    void loadTargets()
+    void loadBindings()
+  }
+}
+
+function statusLine(x: ForwardTarget): { text: string; danger: boolean } {
+  switch (x.status) {
+    case 'CONNECTED':
+      return {
+        text: x.lastConnectedAt
+          ? t('forward.target.connectedSince', { time: formatTime(x.lastConnectedAt) })
+          : t('forward.linkStatus.CONNECTED'),
+        danger: false,
+      }
+    case 'DOWN':
+      return { text: x.lastError || t('forward.target.downNoError'), danger: true }
+    case 'CONNECTING':
+      return { text: t('forward.target.connecting'), danger: false }
+    default:
+      return { text: t('forward.target.disabledLine'), danger: false }
+  }
+}
+
+// ---------------- 绑定 ----------------
+const toBindingForm = (b: ForwardBinding, enabled: boolean) => ({
+  targetId: b.targetId,
+  dauId: b.dauId,
+  upstreamMn: b.upstreamMn ?? '',
+  upstreamSt: b.upstreamSt ?? '',
+  factorFilter: b.factorFilter ?? [],
+  codeMap: b.codeMap ?? {},
+  enabled,
+})
+
+async function toggleBinding(b: ForwardBinding, enabled: boolean) {
+  try {
+    await forwardApi.updateBinding(b.id, toBindingForm(b, enabled))
+  } catch {
+    // 已提示
+  }
+  void loadBindings()
+}
+
+async function removeBinding(b: ForwardBinding) {
+  if (
+    await confirmAction(
+      t('forward.binding.confirmRemove', { site: b.siteName ?? b.mn ?? '', target: targetName(b.targetId) }),
+      () => forwardApi.removeBinding(b.id),
+      { danger: true },
+    )
+  )
+    void loadBindings()
+}
+
+const passwordText = (b: ForwardBinding) => {
+  if (targetOf(b.targetId)?.mode === 'RAW' || !b.upstreamMn) return '—'
+  return b.hasPassword === false ? t('forward.binding.notSet') : '******'
+}
+
+const factorText = (b: ForwardBinding) =>
+  b.factorFilter?.length ? b.factorFilter.join(t('forward.sep')) : t('forward.binding.allFactors')
+
+// ---------------- 队列 ----------------
+const outboxStatus = ref<ForwardOutboxStatus | ''>('')
+const outbox = useTable((q) => forwardApi.outbox({ ...q, status: outboxStatus.value }), {
+  targetId: '' as Id | '',
+})
+
+function switchOutboxStatus(s: ForwardOutboxStatus | '') {
+  outboxStatus.value = s
+  void outbox.search()
+}
+
+function outboxNote(row: ForwardOutbox): string {
+  if (row.status === 'ACKED')
+    return row.ackedAt
+      ? t('forward.outbox.ackedAt', { time: formatTime(row.ackedAt, 'HH:mm:ss') })
+      : t('forward.outbox.acked')
+  if (row.lastError) {
+    return row.nextAt && row.status === 'FAILED'
+      ? t('forward.outbox.errorNext', { error: row.lastError, time: formatTime(row.nextAt, 'HH:mm:ss') })
+      : row.lastError
+  }
+  if (row.status === 'PENDING') {
+    const x = targetOf(row.targetId)
+    return x && x.status !== 'CONNECTED' ? t('forward.outbox.waitLink') : t('forward.outbox.queued')
+  }
+  if (row.status === 'SENT')
+    return targetOf(row.targetId)?.waitAck ? t('forward.outbox.waitAck') : t('forward.outbox.noAck')
+  return ''
+}
+
+async function retry(row: ForwardOutbox) {
+  try {
+    await forwardApi.retry(row.id)
+    ElMessage.success(t('forward.outbox.retried'))
+    void outbox.load()
+  } catch {
+    // 已提示
+  }
+}
+
+const frame = shallowRef<ForwardOutbox | null>(null)
+
+function openReplay() {
+  replayDialog.value?.open(outbox.query.targetId || undefined)
+}
+
+function onReplayQueued(id: Id) {
+  outbox.query.targetId = id
+  outboxStatus.value = 'PENDING'
+  void outbox.search()
+  void loadTargets(true)
+}
+
+useInterval(() => void loadTargets(true), 10_000)
+useInterval(() => void outbox.load(), 15_000)
+
+onMounted(() => {
+  void loadTargets()
+  void loadBindings()
+})
+</script>
+
+<template>
+  <div class="eh-page fw">
+    <div v-loading="targetsLoading && !targets.length" class="fw-cards">
+      <div
+        v-for="x in targets"
+        :key="x.id"
+        class="eh-card fwc"
+        :class="{ 'fwc--down': x.status === 'DOWN', 'fwc--off': !x.enabled }"
+      >
+        <div class="fwc__head">
+          <i class="dot" :style="{ background: LINK_COLOR[x.status] ?? '#9ca3af' }" />
+          <span class="fwc__name ellipsis" :title="x.name">{{ x.name }}</span>
+          <el-tag :type="linkStatusOf(x.status).type" size="small">{{ linkStatusOf(x.status).label }}</el-tag>
+        </div>
+        <div class="mono fwc__addr">{{ x.host }}:{{ x.port }}</div>
+        <div
+          class="fwc__line ellipsis"
+          :class="statusLine(x).danger ? 'text-danger' : 'muted'"
+          :title="statusLine(x).text"
+        >
+          {{ statusLine(x).text }}
+        </div>
+        <div class="fwc__tags">
+          <el-tag size="small" :type="x.mode === 'RAW' ? 'info' : 'primary'" effect="plain">
+            {{ t(`forward.mode.${x.mode}`) }}
+          </el-tag>
+          <el-tag size="small" type="info" effect="plain">
+            {{
+              x.mode === 'RAW'
+                ? t('forward.target.versionFollow')
+                : t('forward.target.versionTag', { v: x.targetVersion ?? '—' })
+            }}
+          </el-tag>
+          <el-tag v-if="x.mode === 'REBUILD' && x.encrypt" size="small" type="success" effect="plain">
+            <el-icon><Lock /></el-icon>
+            {{ t('forward.target.sm4') }}
+          </el-tag>
+          <el-tag v-else size="small" type="info" effect="plain">{{ t('forward.target.plain') }}</el-tag>
+        </div>
+        <div class="fwc__tags">
+          <el-tag v-for="d in x.dataTypes" :key="d" size="small" effect="plain">{{ dataTypeName(d) }}</el-tag>
+          <span class="muted fwc__meta">
+            <template v-if="x.waitAck">{{ t('forward.target.waitAckShort') }} ·</template>
+            {{ t('forward.target.boundCount', { n: bindingCount(x.id) }) }}
+          </span>
+        </div>
+        <div class="fwc__nums">
+          <div>
+            <span>{{ t('forward.target.backlog') }}</span>
+            <b :class="{ 'text-danger': x.backlog > 100 }">{{ formatNumber(x.backlog, 0) }}</b>
+          </div>
+          <div>
+            <span>{{ t('forward.target.sentToday') }}</span>
+            <b>{{ formatNumber(x.sentToday, 0) }}</b>
+          </div>
+          <div>
+            <span>{{ t('forward.target.failedToday') }}</span>
+            <b :class="{ 'text-danger': x.failedToday > 0 }">{{ formatNumber(x.failedToday, 0) }}</b>
+          </div>
+        </div>
+        <div v-if="can('forward:manage')" class="fwc__acts">
+          <el-button size="small" :loading="testing === x.id" :disabled="!x.enabled" @click="test(x)">
+            {{ t('forward.target.test') }}
+          </el-button>
+          <el-button size="small" @click="targetDialog?.open(x)">{{ t('common.action.edit') }}</el-button>
+          <el-button
+            v-if="x.mode === 'REBUILD'"
+            size="small"
+            :type="x.backlog > 100 ? 'warning' : undefined"
+            plain
+            @click="replayDialog?.open(x.id)"
+          >
+            {{ t('forward.target.replay') }}
+          </el-button>
+          <el-dropdown trigger="click" @command="() => removeTarget(x)">
+            <el-button size="small" text>
+              <el-icon><MoreFilled /></el-icon>
+            </el-button>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item command="remove">{{ t('common.action.delete') }}</el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
+          <span class="fwc__switch muted">
+            {{ t('common.label.enabled') }}
+            <el-switch
+              :model-value="x.enabled"
+              size="small"
+              @change="(v: string | number | boolean) => toggleTarget(x, !!v)"
+            />
+          </span>
+        </div>
+      </div>
+      <div v-if="can('forward:manage')" class="fw-add" @click="targetDialog?.open()">
+        <el-icon><Plus /></el-icon>
+        {{ t('forward.target.add') }}
+      </div>
+      <el-empty
+        v-else-if="!targetsLoading && !targets.length"
+        :description="t('forward.target.empty')"
+        :image-size="60"
+        class="fw-empty"
+      />
+    </div>
+
+    <div class="eh-card">
+      <h3 class="eh-card__title">
+        {{ t('forward.binding.title') }}
+        <span class="fw-tools">
+          <el-select
+            v-model="bindingFilter"
+            :placeholder="t('forward.allTargets')"
+            clearable
+            size="small"
+            style="width: 180px"
+          >
+            <el-option v-for="x in targets" :key="x.id" :label="x.name" :value="x.id" />
+          </el-select>
+          <el-button
+            v-if="can('forward:manage')"
+            type="primary"
+            size="small"
+            :disabled="!targets.length"
+            @click="bindingDialog?.open(undefined, bindingFilter || undefined)"
+          >
+            <el-icon><Plus /></el-icon>
+            {{ t('forward.binding.add') }}
+          </el-button>
+        </span>
+      </h3>
+      <el-table v-loading="bindingsLoading" :data="shownBindings" row-key="id" size="small">
+        <el-table-column :label="t('forward.binding.target')" min-width="140" show-overflow-tooltip>
+          <template #default="{ row }">{{ targetName(row.targetId) }}</template>
+        </el-table-column>
+        <el-table-column :label="t('forward.binding.dau')" min-width="190" show-overflow-tooltip>
+          <template #default="{ row }">
+            <div>{{ row.siteName ?? '—' }}</div>
+            <div class="muted mono fw-sub">{{ row.mn ?? row.dauId }}</div>
+          </template>
+        </el-table-column>
+        <el-table-column width="36" align="center">
+          <template #default>
+            <span class="muted">→</span>
+          </template>
+        </el-table-column>
+        <el-table-column :label="t('forward.binding.upstreamMn')" min-width="200">
+          <template #default="{ row }">
+            <span v-if="row.upstreamMn" class="mono">{{ row.upstreamMn }}</span>
+            <span v-else class="muted">{{ t('forward.binding.sameMn') }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column :label="t('forward.binding.upstreamPw')" width="100">
+          <template #default="{ row }">
+            <span class="mono">{{ passwordText(row as ForwardBinding) }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column :label="t('forward.binding.fingerprint')" width="130">
+          <template #default="{ row }">
+            <span class="mono">{{ row.upstreamKeyFingerprint ?? '—' }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column :label="t('forward.binding.upstreamSt')" width="70">
+          <template #default="{ row }">
+            <span class="mono">{{ row.upstreamSt || '—' }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column :label="t('forward.binding.factorFilter')" min-width="160" show-overflow-tooltip>
+          <template #default="{ row }">
+            <span class="mono fw-sub">{{ factorText(row as ForwardBinding) }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column :label="t('common.label.enabled')" width="70">
+          <template #default="{ row }">
+            <el-switch
+              :model-value="row.enabled"
+              size="small"
+              :disabled="!can('forward:manage')"
+              @change="(v: string | number | boolean) => toggleBinding(row as ForwardBinding, !!v)"
+            />
+          </template>
+        </el-table-column>
+        <el-table-column
+          v-if="can('forward:manage')"
+          :label="t('common.label.actions')"
+          width="110"
+          fixed="right"
+        >
+          <template #default="{ row }">
+            <el-button link type="primary" @click="bindingDialog?.open(row as ForwardBinding)">
+              {{ t('common.action.edit') }}
+            </el-button>
+            <el-button link type="danger" @click="removeBinding(row as ForwardBinding)">
+              {{ t('forward.binding.unbind') }}
+            </el-button>
+          </template>
+        </el-table-column>
+        <template #empty>
+          <span class="muted">{{ t('forward.binding.empty') }}</span>
+        </template>
+      </el-table>
+    </div>
+
+    <div class="eh-card">
+      <h3 class="eh-card__title">
+        <span>
+          {{ t('forward.outbox.title') }}
+          <span class="muted fw-note">{{ t('forward.outbox.note') }}</span>
+        </span>
+        <span class="fw-tools">
+          <el-select
+            v-model="outbox.query.targetId"
+            :placeholder="t('forward.allTargets')"
+            clearable
+            size="small"
+            style="width: 180px"
+            @change="outbox.search()"
+          >
+            <el-option v-for="x in targets" :key="x.id" :label="x.name" :value="x.id" />
+          </el-select>
+          <el-button
+            v-if="can('forward:manage')"
+            size="small"
+            type="warning"
+            plain
+            :disabled="!targets.some((x) => x.mode === 'REBUILD')"
+            @click="openReplay"
+          >
+            {{ t('forward.replay.title') }}
+          </el-button>
+          <el-button size="small" @click="outbox.load()">
+            <el-icon><Refresh /></el-icon>
+          </el-button>
+        </span>
+      </h3>
+      <el-radio-group
+        :model-value="outboxStatus"
+        size="small"
+        class="fw-seg"
+        @change="(v) => switchOutboxStatus(v as ForwardOutboxStatus | '')"
+      >
+        <el-radio-button value="">{{ t('common.label.all') }}</el-radio-button>
+        <el-radio-button v-for="s in OUTBOX_STATUSES" :key="s" :value="s">
+          {{ outboxStatusOf(s).label }}
+        </el-radio-button>
+      </el-radio-group>
+      <span class="muted fw-total">
+        {{ t('forward.outbox.total', { n: formatNumber(outbox.total, 0) }) }}
+      </span>
+      <el-table
+        v-loading="outbox.loading && !outbox.rows.length"
+        :data="outbox.rows"
+        row-key="id"
+        size="small"
+      >
+        <el-table-column :label="t('forward.binding.target')" min-width="140" show-overflow-tooltip>
+          <template #default="{ row }">{{ targetName(row.targetId) }}</template>
+        </el-table-column>
+        <el-table-column :label="t('forward.outbox.device')" min-width="170" show-overflow-tooltip>
+          <template #default="{ row }">
+            <div>{{ dauName(row.dauId) ?? '—' }}</div>
+            <div class="muted mono fw-sub">{{ row.mn ?? '' }}</div>
+          </template>
+        </el-table-column>
+        <el-table-column label="CN" width="64">
+          <template #default="{ row }">
+            <span class="mono">{{ row.cn }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="DataTime" width="150">
+          <template #default="{ row }">
+            <span class="mono">{{ formatTime(row.dataTime, 'MM-DD HH:mm:ss') }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column :label="t('common.label.status')" width="90">
+          <template #default="{ row }">
+            <el-tag :type="outboxStatusOf(row.status).type" size="small">
+              {{ outboxStatusOf(row.status).label }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column :label="t('forward.outbox.attempts')" width="80" align="right" prop="attempts" />
+        <el-table-column :label="t('forward.outbox.remark')" min-width="220" show-overflow-tooltip>
+          <template #default="{ row }">
+            <span :class="row.status === 'FAILED' || row.status === 'DEAD' ? 'text-danger' : 'muted'">
+              {{ outboxNote(row as ForwardOutbox) }}
+            </span>
+          </template>
+        </el-table-column>
+        <el-table-column :label="t('common.label.createdAt')" width="120">
+          <template #default="{ row }">
+            <span class="mono muted">{{ formatTime(row.createdAt, 'MM-DD HH:mm:ss') }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column :label="t('common.label.actions')" width="110" fixed="right">
+          <template #default="{ row }">
+            <el-button v-if="row.frame" link type="primary" @click="frame = row as ForwardOutbox">
+              {{ t('forward.outbox.frame') }}
+            </el-button>
+            <el-button
+              v-if="can('forward:manage') && (row.status === 'FAILED' || row.status === 'DEAD')"
+              link
+              type="primary"
+              @click="retry(row as ForwardOutbox)"
+            >
+              {{ t('forward.outbox.retry') }}
+            </el-button>
+          </template>
+        </el-table-column>
+        <template #empty>
+          <span class="muted">{{ t('forward.outbox.empty') }}</span>
+        </template>
+      </el-table>
+      <TablePager :table="outbox" />
+    </div>
+
+    <ForwardTargetDialog ref="targetDialog" @saved="loadTargets()" />
+    <ForwardBindingDialog ref="bindingDialog" :targets="targets" @saved="loadBindings()" />
+    <ForwardReplayDialog
+      ref="replayDialog"
+      :targets="targets"
+      :bindings="bindings"
+      @queued="onReplayQueued"
+    />
+
+    <el-dialog
+      :model-value="!!frame"
+      :title="t('forward.outbox.frameTitle')"
+      width="760px"
+      @close="frame = null"
+    >
+      <FrameView v-if="frame?.frame" :frame="frame.frame" detail />
+    </el-dialog>
+  </div>
+</template>
+
+<style scoped lang="scss">
+.fw-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: var(--eh-page-padding);
+  min-height: 80px;
+}
+
+.fwc {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+
+  &--down {
+    border-color: #f3b4b4;
+  }
+
+  &--off {
+    opacity: 0.75;
+  }
+
+  &__head {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    font-size: 14.5px;
+    font-weight: 600;
+  }
+
+  &__name {
+    flex: 1;
+    min-width: 0;
+  }
+
+  &__addr {
+    margin: 6px 0 4px;
+    font-size: 12.5px;
+    color: var(--el-text-color-regular);
+  }
+
+  &__line {
+    margin-bottom: 10px;
+    font-size: 12px;
+  }
+
+  &__tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    align-items: center;
+    margin-bottom: 6px;
+
+    .el-icon {
+      margin-right: 2px;
+    }
+  }
+
+  &__meta {
+    margin-left: 4px;
+    font-size: 12px;
+  }
+
+  &__nums {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+    margin: 6px 0 10px;
+
+    > div {
+      padding: 7px 10px;
+      background: var(--el-fill-color-light);
+      border-radius: 4px;
+    }
+
+    span {
+      font-size: 12px;
+      color: var(--el-text-color-secondary);
+    }
+
+    b {
+      display: block;
+      margin-top: 2px;
+      font-family: var(--eh-mono);
+      font-size: 17px;
+    }
+  }
+
+  &__acts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+    padding-top: 10px;
+    margin-top: auto;
+    border-top: 1px solid var(--eh-border);
+
+    .el-button + .el-button {
+      margin-left: 0;
+    }
+  }
+
+  &__switch {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    margin-left: auto;
+    font-size: 12px;
+  }
+}
+
+.fw-add {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  min-height: 200px;
+  color: var(--el-text-color-secondary);
+  cursor: pointer;
+  border: 1px dashed var(--el-border-color);
+  border-radius: 6px;
+
+  .el-icon {
+    font-size: 22px;
+  }
+
+  &:hover {
+    color: var(--el-color-primary);
+    border-color: var(--el-color-primary-light-5);
+  }
+}
+
+.fw-empty {
+  grid-column: 1 / -1;
+}
+
+.fw-tools {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-weight: 400;
+
+  .el-button + .el-button {
+    margin-left: 0;
+  }
+}
+
+.fw-note {
+  margin-left: 6px;
+  font-size: 12.5px;
+  font-weight: 400;
+}
+
+.fw-sub {
+  font-size: 11.5px;
+}
+
+.fw-seg {
+  margin-bottom: 10px;
+}
+
+.fw-total {
+  margin-left: 12px;
+  font-size: 12.5px;
+}
+
+.dot {
+  display: inline-block;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+</style>
