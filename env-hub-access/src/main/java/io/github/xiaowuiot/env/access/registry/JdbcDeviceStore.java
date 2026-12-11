@@ -91,6 +91,7 @@ public final class JdbcDeviceStore implements DeviceStore, AutoCloseable {
     private final java.util.concurrent.ScheduledExecutorService flusher;
     private volatile boolean pendingLoaded;
     private final List<Consumer<String>> invalidationListeners = new java.util.concurrent.CopyOnWriteArrayList<>();
+    private final List<Consumer<String>> overrideListeners = new java.util.concurrent.CopyOnWriteArrayList<>();
     private final RetryingWrites retries;
     /**
      * 现场机已经改好、库里还没写成功的访问密码：回源读到的档案用它覆盖密码，写成功后才放开，
@@ -137,6 +138,11 @@ public final class JdbcDeviceStore implements DeviceStore, AutoCloseable {
     /** 失效时顺带通知别的缓存（密钥、抓包任务）。 */
     public void onInvalidate(Consumer<String> listener) {
         invalidationListeners.add(listener);
+    }
+
+    /** 台账改了访问密码或密钥时顺带通知（密钥库丢掉没写进库的新密钥）。 */
+    public void onSecretsOverridden(Consumer<String> listener) {
+        overrideListeners.add(listener);
     }
 
     // ---------------- 档案 ----------------
@@ -253,6 +259,24 @@ public final class JdbcDeviceStore implements DeviceStore, AutoCloseable {
         }
     }
 
+    /**
+     * 台账里管理员改了访问密码或密钥：以台账为准。钉住的新密码放掉（重试中的写库下一次尝试前发现不需要了，不再写），
+     * 密钥库同样处理，再失效缓存按库里的重新加载。
+     */
+    @Override
+    public void secretsOverridden(String mn) {
+        if (mn == null) {
+            return;
+        }
+        if (pinnedPasswords.remove(mn) != null) {
+            log.info("数采仪 {} 的访问密码在台账里改过，以台账为准，不再保存现场机改的那个", mn);
+        }
+        for (Consumer<String> l : overrideListeners) {
+            l.accept(mn);
+        }
+        invalidate(mn);
+    }
+
     @Override
     public void detected(String mn, String version) {
         Optional<DeviceProfile> p = find(mn);
@@ -349,6 +373,10 @@ public final class JdbcDeviceStore implements DeviceStore, AutoCloseable {
             if (ids.isEmpty()) {
                 // 登记已经删了或者 MN 改了：不用再写
                 log.warn("数采仪 {} 已不在台账里，新访问密码没有保存", mn);
+                return;
+            }
+            if (!password.equals(pinnedPasswords.get(mn))) {
+                // 排队期间台账改了密码：以台账为准
                 return;
             }
             long id = ids.get(0);

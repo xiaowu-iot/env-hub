@@ -92,6 +92,7 @@ public class AccessConfiguration {
             JdbcDeviceStore s = new JdbcDeviceStore(template, secrets, clock, writer);
             if (vault instanceof JdbcKeyVault jv) {
                 s.onInvalidate(jv::invalidate);
+                s.onSecretsOverridden(jv::dropPending);
             }
             store = s;
         } else {
