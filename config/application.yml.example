@@ -62,6 +62,17 @@ eh:
     # 一个小时过去多少分钟还没有小时数据才算缺数
     grace-minutes: 20
 
+  backfill:
+    # 整点前后不下发补采（58-5 表示每小时 58 分到下一小时 5 分，北京时间）
+    avoid-minutes: 58-5
+    # 补采命令超时后最多试几次（含第一次）
+    max-attempts: 2
+    auto:
+      # 自动补采：每天固定时间按最近几天缺数的小时建任务
+      enabled: false
+      time: "02:30"
+      lookback-days: 3
+
   platform:
     security:
       # 不填时首次启动自动生成并保存在 {data-dir}/keys/jwt.key；集群部署时各节点要用同一个
