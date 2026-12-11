@@ -194,6 +194,10 @@ class ForwardEndToEndTest {
         assertThat(plain2025).isNotEmpty();
         assertThat(plain2025).anySatisfy(pl -> assertThat(expected2025).contains(pl));
 
+        // 事件里的帧不管明文、解密后的都不带包尾，透传时补上
+        assertThat(deviceFrames).allSatisfy(f -> assertThat(f.frame()).doesNotEndWith("\n").doesNotEndWith("\r"));
+        assertThat(deviceFrames).anyMatch(HubEvent.RawFrame::decrypted).anyMatch(f -> !f.decrypted());
+
         // ---- 重组：上级 MN、密码，2025 版加密 ----
         await().atMost(Duration.ofSeconds(30)).until(() -> received.stream()
                 .anyMatch(p -> UP_MN.equals(p.getMn()) && "2011".equals(p.getCn())));

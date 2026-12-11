@@ -217,7 +217,7 @@ public final class FrameComposer {
         if (f.direction() != HubEvent.Direction.UP || !f.authenticated() || !f.crcOk()) {
             return null;
         }
-        // 明文帧在事件里去掉了包尾的 \r\n，解密后重新组的帧带着
+        // 事件里的帧都不带包尾；去首尾空白只是兜底
         String text = f.frame().trim();
         if (!text.startsWith("##") || text.length() < 12) {
             return null;

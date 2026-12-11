@@ -96,6 +96,8 @@ class FrameTapTest {
         assertThat(decrypted.authenticated()).isTrue();
         // 最近帧保留原文（接口按权限打码），推送出去的访问密码一律打码
         assertThat(decrypted.frame()).contains("PW=123456");
+        // 解密后重新组的帧和明文帧一样不带包尾：整帧就是 ## + 长度 + 数据段 + CRC
+        assertThat(decrypted.frame()).isEqualTo(Hj212Format.frame(DATA).strip());
         await().atMost(Duration.ofSeconds(5)).until(() -> events.stream().anyMatch(e -> e instanceof HubEvent.RawFrame));
         assertThat(events).filteredOn(e -> e instanceof HubEvent.RawFrame)
                 .allSatisfy(e -> assertThat(((HubEvent.RawFrame) e).frame()).contains("PW=******")
@@ -193,6 +195,15 @@ class FrameTapTest {
         String text = FrameTap.cipherText(frame);
         assertThat(text).startsWith(new String(frame, 0, DATA.indexOf("CP=&&") + 6 + 5, StandardCharsets.US_ASCII));
         assertThat(text).doesNotContain("\r").doesNotContain("\n");
+    }
+
+    /** 原始报文事件里的帧都不带包尾：明文帧切帧后去掉了，解密后、平台发出的重新组的帧也不带 */
+    @Test
+    void rebuiltFramesHaveNoTail() {
+        Hj212Packet p = Hj212Format.parse(DATA);
+        String text = FrameTap.text(p);
+        assertThat(text).doesNotEndWith("\n").doesNotEndWith("\r").startsWith("##");
+        assertThat(text + "\r\n").isEqualTo(Hj212Format.frame(Hj212Format.format(p)));
     }
 
     /** 新密钥、新访问密码都打码，其余原样 */

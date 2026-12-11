@@ -65,7 +65,7 @@ class StandardMessagesTest {
     @Test
     void noSecretsInMessages() {
         HubEvent raw = new HubEvent.RawFrame(DEVICE, "c1", HubEvent.Direction.DOWN,
-                "##0100QN=1;ST=91;CN=1072;PW=123456;MN=88888880000001;Flag=5;CP=&&NewPW=654321&&ABCD\r\n",
+                "##0100QN=1;ST=91;CN=1072;PW=123456;MN=88888880000001;Flag=5;CP=&&NewPW=654321&&ABCD",
                 true, false, NOW);
         String frame = (String) StandardMessages.data(raw).get("frame");
         assertThat(frame).doesNotContain("123456").doesNotContain("654321").contains("PW=******")

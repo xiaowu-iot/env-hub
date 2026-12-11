@@ -287,6 +287,13 @@ class Hj212EndToEndTest {
         JsonNode frames2025 = ok("GET", "/api/v1/daus/" + dau2025Id + "/frames?limit=200", null).get("data");
         assertThat(frames2025.toString()).contains("\"decrypted\":true").contains("CN=1014")
                 .doesNotContain(KEY);
+        // 报文监视里的帧不带包尾：明文帧、解密后重新组的帧、平台发出的帧写法一样
+        for (JsonNode f : frames) {
+            assertThat(f.get("frame").asString()).doesNotEndWith("\n").doesNotEndWith("\r");
+        }
+        for (JsonNode f : frames2025) {
+            assertThat(f.get("frame").asString()).doesNotEndWith("\n").doesNotEndWith("\r");
+        }
 
         // 设备状态落库
         await().atMost(Duration.ofSeconds(20)).until(() -> Boolean.TRUE.equals(jdbc.queryForObject(

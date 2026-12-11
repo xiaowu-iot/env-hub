@@ -254,8 +254,12 @@ public final class FrameTap {
                 ? NEW_SECRET.matcher(frame).replaceAll("$1=****************") : frame;
     }
 
-    private static String text(Hj212Packet p) {
-        return mask(Hj212Format.frame(Hj212Format.format(p)));
+    /**
+     * 重新组出的整帧，不带包尾 {@code \r\n}：和明文帧（切帧后去掉了包尾）写法一致，报文监视、抓包、推送、转发看到的都一样。
+     */
+    static String text(Hj212Packet p) {
+        String frame = Hj212Format.frame(Hj212Format.format(p));
+        return mask(frame.substring(0, frame.length() - 2));
     }
 
     private static String find(Pattern pattern, String text) {
