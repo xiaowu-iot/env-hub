@@ -5,7 +5,8 @@ import io.github.xiaowuiot.env.access.store.AsyncWriter;
 import io.github.xiaowuiot.env.access.store.Db;
 import io.github.xiaowuiot.env.core.command.CommandGateway;
 import io.github.xiaowuiot.env.core.common.Ids;
-import io.github.xiaowuiot.env.core.crypto.MasterKeyCipher;
+import io.github.xiaowuiot.env.core.crypto.SecretField;
+import io.github.xiaowuiot.env.core.crypto.SecretFields;
 import io.github.xiaowuiot.env.core.device.DeviceRef;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -60,7 +61,7 @@ public final class JdbcDeviceStore implements DeviceStore, AutoCloseable {
     }
 
     private final JdbcTemplate jdbc;
-    private final MasterKeyCipher cipher;
+    private final SecretFields secrets;
     private final Clock clock;
     private final AsyncWriter writer;
     private final Map<String, Cached> cache = new ConcurrentHashMap<>();
@@ -72,9 +73,9 @@ public final class JdbcDeviceStore implements DeviceStore, AutoCloseable {
     private volatile boolean pendingLoaded;
     private final List<Consumer<String>> invalidationListeners = new java.util.concurrent.CopyOnWriteArrayList<>();
 
-    public JdbcDeviceStore(JdbcTemplate jdbc, MasterKeyCipher cipher, Clock clock, AsyncWriter writer) {
+    public JdbcDeviceStore(JdbcTemplate jdbc, SecretFields secrets, Clock clock, AsyncWriter writer) {
         this.jdbc = jdbc;
-        this.cipher = cipher;
+        this.secrets = secrets;
         this.clock = clock;
         this.writer = writer;
         this.flusher = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
@@ -127,7 +128,7 @@ public final class JdbcDeviceStore implements DeviceStore, AutoCloseable {
 
     private RowMapper<DeviceProfile> mapper() {
         return (rs, i) -> new DeviceProfile(rs.getLong("id"), rs.getString("mn"),
-                cipher.decrypt(rs.getString("password_enc")), encrypt(rs.getString("encrypt_mode")),
+                secrets.open(SecretField.DAU_PASSWORD, rs.getLong("id"), rs.getString("password_enc")), encrypt(rs.getString("encrypt_mode")),
                 Db.longOrNull(rs, "site_id"), rs.getString("site_name"), Db.longOrNull(rs, "org_id"),
                 rs.getString("detected_version"), rs.getBoolean("auto_created"), status(rs.getString("status")),
                 rs.getString("hw_sn"), Db.time(rs, "created_at"));
@@ -185,18 +186,20 @@ public final class JdbcDeviceStore implements DeviceStore, AutoCloseable {
     public DeviceProfile register(Registration r) {
         Instant now = clock.instant();
         Optional<DeviceProfile> old = load(r.mn());
-        String pw = r.password() == null || r.password().isEmpty() ? null : cipher.encrypt(r.password());
+        long id = old.map(DeviceProfile::dauId).orElseGet(Ids::next);
+        String pw = r.password() == null || r.password().isEmpty() ? null
+                : secrets.seal(SecretField.DAU_PASSWORD, id, r.password());
         EncryptMode encrypt = r.encrypt() == null ? EncryptMode.NONE : r.encrypt();
         DauStatus status = r.status() == null ? DauStatus.ACTIVE : r.status();
         if (old.isPresent()) {
             jdbc.update("update eh_dau set password_enc = ?, encrypt_mode = ?, site_id = coalesce(?, site_id), "
                             + "auto_created = ?, status = ?, updated_at = ?, version = version + 1 where id = ?",
-                    pw, encrypt.name(), r.siteId(), r.auto(), status.name(), Db.toDb(now), old.get().dauId());
+                    pw, encrypt.name(), r.siteId(), r.auto(), status.name(), Db.toDb(now), id);
         } else {
             jdbc.update("insert into eh_dau (id, site_id, mn, protocol_version, password_enc, encrypt_mode, status, "
                             + "unknown_factor_policy, auto_created, created_at, updated_at, version) "
                             + "values (?, ?, ?, 'AUTO', ?, ?, ?, 'KEEP', ?, ?, ?, 0)",
-                    Ids.next(), r.siteId(), r.mn(), pw, encrypt.name(), status.name(), r.auto(), Db.toDb(now),
+                    id, r.siteId(), r.mn(), pw, encrypt.name(), status.name(), r.auto(), Db.toDb(now),
                     Db.toDb(now));
         }
         jdbc.update("update eh_pending_device set status = 'REGISTERED', updated_at = ? "
@@ -208,10 +211,11 @@ public final class JdbcDeviceStore implements DeviceStore, AutoCloseable {
     @Override
     public void restore(DeviceProfile p) {
         jdbc.update("update eh_dau set password_enc = ?, encrypt_mode = ?, site_id = ?, auto_created = ?, status = ?, "
-                        + "hw_sn = ?, updated_at = ?, version = version + 1 where mn = ?",
-                p.password() == null || p.password().isEmpty() ? null : cipher.encrypt(p.password()),
+                        + "hw_sn = ?, updated_at = ?, version = version + 1 where id = ?",
+                p.password() == null || p.password().isEmpty() ? null
+                        : secrets.seal(SecretField.DAU_PASSWORD, p.dauId(), p.password()),
                 p.encrypt().name(), p.siteId(), p.autoCreated(), p.status().name(), p.hardwareSn(),
-                Db.toDb(clock.instant()), p.mn());
+                Db.toDb(clock.instant()), p.dauId());
         invalidate(p.mn());
     }
 

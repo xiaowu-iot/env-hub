@@ -1,6 +1,8 @@
 package io.github.xiaowuiot.env.access.crypto;
 
 import io.github.xiaowuiot.env.core.crypto.MasterKeyCipher;
+import io.github.xiaowuiot.env.core.crypto.SecretField;
+import io.github.xiaowuiot.env.core.crypto.SecretFields;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.dao.DataAccessException;
@@ -34,8 +36,9 @@ class JdbcKeyVaultTest {
 
     @Test
     void keyReadDuringInvalidationIsNotCached() {
-        MasterKeyCipher cipher = new MasterKeyCipher(dir.resolve("master.key"));
-        String[] stored = {cipher.encrypt(OLD)};
+        SecretFields secrets = new SecretFields(new MasterKeyCipher(dir.resolve("master.key")));
+        // 模拟的行 ID 是 0（ResultSet.getLong 的默认值）
+        String[] stored = {secrets.seal(SecretField.DAU_KEY, 0, OLD)};
         Runnable[] duringLoad = {null};
         AtomicInteger loads = new AtomicInteger();
         JdbcTemplate jdbc = new JdbcTemplate() {
@@ -60,10 +63,10 @@ class JdbcKeyVaultTest {
                 }
             }
         };
-        JdbcKeyVault vault = new JdbcKeyVault(jdbc, TransactionOperations.withoutTransaction(), cipher,
+        JdbcKeyVault vault = new JdbcKeyVault(jdbc, TransactionOperations.withoutTransaction(), secrets,
                 Clock.systemUTC(), Duration.ofDays(90), Duration.ofHours(24));
         duringLoad[0] = () -> {
-            stored[0] = cipher.encrypt(NEW);
+            stored[0] = secrets.seal(SecretField.DAU_KEY, 0, NEW);
             vault.invalidate(MN);
         };
 

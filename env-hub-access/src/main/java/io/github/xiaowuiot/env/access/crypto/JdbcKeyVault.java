@@ -3,6 +3,8 @@ package io.github.xiaowuiot.env.access.crypto;
 import io.github.xiaowuiot.env.access.store.Db;
 import io.github.xiaowuiot.env.core.common.Ids;
 import io.github.xiaowuiot.env.core.crypto.MasterKeyCipher;
+import io.github.xiaowuiot.env.core.crypto.SecretField;
+import io.github.xiaowuiot.env.core.crypto.SecretFields;
 import io.github.xiaowuiot.env.core.device.KeyVault;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.support.TransactionOperations;
@@ -29,13 +31,14 @@ public final class JdbcKeyVault implements KeyVault {
 
     static final int TTL_SECONDS = 30;
 
-    /** 缓存的是密文。 */
-    private record Entry(String current, String previous, Instant previousUntil, KeyInfo info, long expiresAt) {
+    /** 缓存的是密文和所在行的 ID（解密时校验行）。 */
+    private record Entry(String current, long currentId, String previous, long previousId, Instant previousUntil,
+                         KeyInfo info, long expiresAt) {
     }
 
     private final JdbcTemplate jdbc;
     private final TransactionOperations tx;
-    private final MasterKeyCipher cipher;
+    private final SecretFields secrets;
     private final Clock clock;
     private final Duration validity;
     private final Duration grace;
@@ -43,11 +46,11 @@ public final class JdbcKeyVault implements KeyVault {
     /** 失效的代数：每次 {@link #invalidate} 加一 */
     private final AtomicLong generation = new AtomicLong();
 
-    public JdbcKeyVault(JdbcTemplate jdbc, TransactionOperations tx, MasterKeyCipher cipher, Clock clock,
+    public JdbcKeyVault(JdbcTemplate jdbc, TransactionOperations tx, SecretFields secrets, Clock clock,
                         Duration validity, Duration grace) {
         this.jdbc = jdbc;
         this.tx = tx;
-        this.cipher = cipher;
+        this.secrets = secrets;
         this.clock = clock;
         this.validity = validity;
         this.grace = grace;
@@ -78,24 +81,27 @@ public final class JdbcKeyVault implements KeyVault {
     private Entry load(String mn, long expiresAt) {
         String[] current = {null};
         String[] previous = {null};
+        long[] ids = {0, 0};
         Instant[] until = {null};
         KeyInfo[] info = {null};
-        jdbc.query("select k.kind, k.key_enc, k.fingerprint, k.sk_create_time, k.expires_at, k.retired_at, k.updated_at "
+        jdbc.query("select k.id, k.kind, k.key_enc, k.fingerprint, k.sk_create_time, k.expires_at, k.retired_at, k.updated_at "
                 + "from eh_dau_key k join eh_dau d on d.id = k.dau_id where d.mn = ?", rs -> {
             String kind = rs.getString("kind");
             if ("CURRENT".equals(kind)) {
                 current[0] = rs.getString("key_enc");
+                ids[0] = rs.getLong("id");
                 info[0] = new KeyInfo(rs.getString("fingerprint"), rs.getString("sk_create_time"),
                         Db.time(rs, "updated_at"), Db.time(rs, "expires_at"));
             } else if ("PREVIOUS".equals(kind)) {
                 previous[0] = rs.getString("key_enc");
+                ids[1] = rs.getLong("id");
                 until[0] = Db.time(rs, "retired_at");
             }
         }, mn);
         if (current[0] == null) {
-            return new Entry(null, null, null, null, expiresAt);
+            return new Entry(null, 0, null, 0, null, null, expiresAt);
         }
-        return new Entry(current[0], previous[0], until[0], info[0], expiresAt);
+        return new Entry(current[0], ids[0], previous[0], ids[1], until[0], info[0], expiresAt);
     }
 
     @Override
@@ -105,9 +111,9 @@ public final class JdbcKeyVault implements KeyVault {
             return List.of();
         }
         List<byte[]> out = new ArrayList<>(2);
-        out.add(cipher.decrypt(e.current()).getBytes(StandardCharsets.US_ASCII));
+        out.add(secrets.open(SecretField.DAU_KEY, e.currentId(), e.current()).getBytes(StandardCharsets.US_ASCII));
         if (e.previous() != null && e.previousUntil() != null && clock.instant().isBefore(e.previousUntil())) {
-            out.add(cipher.decrypt(e.previous()).getBytes(StandardCharsets.US_ASCII));
+            out.add(secrets.open(SecretField.DAU_KEY, e.previousId(), e.previous()).getBytes(StandardCharsets.US_ASCII));
         }
         return out;
     }
@@ -120,12 +126,11 @@ public final class JdbcKeyVault implements KeyVault {
             throw new IllegalStateException("数采仪 " + mn + " 没有登记，不能保存密钥");
         }
         Instant now = clock.instant();
-        String sealed = cipher.encrypt(key);
         String fp = MasterKeyCipher.fingerprint(key);
         tx.executeWithoutResult(s -> {
             jdbc.update("delete from eh_dau_key where dau_id = ?", dauId);
-            insert(dauId, "INITIAL", sealed, fp, skCreateTime, null, null, now);
-            insert(dauId, "CURRENT", sealed, fp, skCreateTime, now.plus(validity), null, now);
+            insert(dauId, "INITIAL", key, fp, skCreateTime, null, null, now);
+            insert(dauId, "CURRENT", key, fp, skCreateTime, now.plus(validity), null, now);
         });
         invalidate(mn);
     }
@@ -138,13 +143,12 @@ public final class JdbcKeyVault implements KeyVault {
             throw new IllegalStateException("数采仪 " + mn + " 没有登记，不能保存密钥");
         }
         Instant now = clock.instant();
-        String sealed = cipher.encrypt(newKey);
         String fp = MasterKeyCipher.fingerprint(newKey);
         tx.executeWithoutResult(s -> {
             jdbc.update("delete from eh_dau_key where dau_id = ? and kind = 'PREVIOUS'", dauId);
             jdbc.update("update eh_dau_key set kind = 'PREVIOUS', retired_at = ?, updated_at = ?, version = version + 1 "
                     + "where dau_id = ? and kind = 'CURRENT'", Db.toDb(now.plus(grace)), Db.toDb(now), dauId);
-            insert(dauId, "CURRENT", sealed, fp, skCreateTime, now.plus(validity), null, now);
+            insert(dauId, "CURRENT", newKey, fp, skCreateTime, now.plus(validity), null, now);
         });
         invalidate(mn);
     }
@@ -163,11 +167,13 @@ public final class JdbcKeyVault implements KeyVault {
         return Optional.ofNullable(entry(mn).info());
     }
 
-    private void insert(long dauId, String kind, String sealed, String fingerprint, String skCreateTime,
+    private void insert(long dauId, String kind, String key, String fingerprint, String skCreateTime,
                         Instant expiresAt, Instant retiredAt, Instant now) {
+        long id = Ids.next();
+        String sealed = secrets.seal(SecretField.DAU_KEY, id, key);
         jdbc.update("insert into eh_dau_key (id, dau_id, kind, key_enc, fingerprint, sk_create_time, expires_at, "
                         + "retired_at, created_by, created_at, updated_at, version) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)",
-                Ids.next(), dauId, kind, sealed, fingerprint, skCreateTime, Db.toDb(expiresAt), Db.toDb(retiredAt),
+                id, dauId, kind, sealed, fingerprint, skCreateTime, Db.toDb(expiresAt), Db.toDb(retiredAt),
                 "system", Db.toDb(now), Db.toDb(now));
     }
 

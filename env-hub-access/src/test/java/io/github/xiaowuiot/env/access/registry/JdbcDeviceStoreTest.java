@@ -3,6 +3,7 @@ package io.github.xiaowuiot.env.access.registry;
 import io.github.xiaowuiot.env.access.AccessProperties.EncryptMode;
 import io.github.xiaowuiot.env.access.store.AsyncWriter;
 import io.github.xiaowuiot.env.core.crypto.MasterKeyCipher;
+import io.github.xiaowuiot.env.core.crypto.SecretFields;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -48,7 +49,7 @@ class JdbcDeviceStoreTest {
             }
         };
         try (AsyncWriter writer = new AsyncWriter("test-db");
-             JdbcDeviceStore store = new JdbcDeviceStore(jdbc, new MasterKeyCipher(dir.resolve("master.key")),
+             JdbcDeviceStore store = new JdbcDeviceStore(jdbc, new SecretFields(new MasterKeyCipher(dir.resolve("master.key"))),
                      Clock.systemUTC(), writer)) {
             duringLoad[0] = () -> {
                 stored[0] = DauStatus.DISABLED;
@@ -85,7 +86,7 @@ class JdbcDeviceStoreTest {
             }
         };
         try (AsyncWriter writer = new AsyncWriter("test-db");
-             JdbcDeviceStore store = new JdbcDeviceStore(jdbc, new MasterKeyCipher(dir.resolve("master.key")),
+             JdbcDeviceStore store = new JdbcDeviceStore(jdbc, new SecretFields(new MasterKeyCipher(dir.resolve("master.key"))),
                      Clock.systemUTC(), writer)) {
             assertThat(store.seenUnknown("X".repeat(JdbcDeviceStore.MAX_MN_CHARS + 1), "1.2.3.4:5", "PENDING", null))
                     .isFalse();

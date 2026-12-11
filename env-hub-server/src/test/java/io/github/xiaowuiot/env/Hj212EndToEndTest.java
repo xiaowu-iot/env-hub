@@ -205,9 +205,9 @@ class Hj212EndToEndTest {
         JsonNode keys = ok("GET", "/api/v1/daus/" + dau2025Id + "/keys", null);
         assertThat(keys.toString()).contains(fp).doesNotContain(KEY);
         assertThat(jdbc.queryForList("select key_enc from eh_dau_key", String.class))
-                .isNotEmpty().allSatisfy(k -> assertThat(k).startsWith("enc:v1:").doesNotContain(KEY));
+                .isNotEmpty().allSatisfy(k -> assertThat(k).startsWith("enc:v2:").doesNotContain(KEY));
         assertThat(jdbc.queryForList("select password_enc from eh_dau where password_enc is not null", String.class))
-                .isNotEmpty().allSatisfy(p -> assertThat(p).startsWith("enc:v1:").doesNotContain("123456"));
+                .isNotEmpty().allSatisfy(p -> assertThat(p).startsWith("enc:v2:").doesNotContain("123456"));
 
         // 平台主动换钥：1014 → 9012 成功 → 新密钥生效，之后的加密数据照常解开
         long rotateCmd = commandId(ok("POST", "/api/v1/daus/" + dau2025Id + "/keys/rotate", null));

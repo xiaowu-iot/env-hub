@@ -3,6 +3,7 @@ package io.github.xiaowuiot.env.core.config;
 import io.github.xiaowuiot.env.core.common.IdGenerator;
 import io.github.xiaowuiot.env.core.common.Ids;
 import io.github.xiaowuiot.env.core.crypto.MasterKeyCipher;
+import io.github.xiaowuiot.env.core.crypto.SecretFields;
 import io.github.xiaowuiot.env.core.device.DeviceDirectory;
 import io.github.xiaowuiot.env.core.event.EventBus;
 import io.github.xiaowuiot.env.core.event.LocalEventBus;
@@ -143,5 +144,12 @@ public class CoreAutoConfiguration {
     NodeHeartbeat nodeHeartbeat(ObjectProvider<DataSource> dataSource, HubProperties props, MasterKeyCipher cipher,
                                 Clock clock) {
         return new NodeHeartbeat(dataSource.getIfAvailable(), props, cipher.masterFingerprint(), clock);
+    }
+
+    /** 秘密字段（访问密码、密钥）的加解密：密文绑定到所在的行。 */
+    @Bean
+    @ConditionalOnMissingBean
+    SecretFields secretFields(MasterKeyCipher cipher) {
+        return new SecretFields(cipher);
     }
 }

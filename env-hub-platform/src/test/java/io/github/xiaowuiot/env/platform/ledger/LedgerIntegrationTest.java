@@ -123,9 +123,9 @@ class LedgerIntegrationTest extends IntegrationTestSupport {
         assertThat(dau.get("siteName").asString()).isEqualTo("数采仪站点" + s);
         // 库里只有密文
         assertThat(jdbc.queryForObject("select password_enc from eh_dau where id = ?", String.class, id))
-                .startsWith("enc:v1:").doesNotContain("secret-pw");
+                .startsWith("enc:v2:").doesNotContain("secret-pw");
         assertThat(jdbc.queryForList("select key_enc from eh_dau_key where dau_id = ?", String.class, id))
-                .hasSize(2).allSatisfy(k -> assertThat(k).startsWith("enc:v1:").doesNotContain(KEY));
+                .hasSize(2).allSatisfy(k -> assertThat(k).startsWith("enc:v2:").doesNotContain(KEY));
 
         // 编辑时密码为 null 表示不改
         Map<String, Object> form = new HashMap<>(Map.of("siteId", siteId, "mn", mn, "protocolVersion", "2025",

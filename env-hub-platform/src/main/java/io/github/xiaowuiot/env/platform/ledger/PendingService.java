@@ -7,7 +7,9 @@ import io.github.xiaowuiot.env.core.common.BizException;
 import io.github.xiaowuiot.env.core.common.CommonError;
 import io.github.xiaowuiot.env.core.config.ConditionalOnHubRole;
 import io.github.xiaowuiot.env.core.config.HubRole;
-import io.github.xiaowuiot.env.core.crypto.MasterKeyCipher;
+import io.github.xiaowuiot.env.core.common.Ids;
+import io.github.xiaowuiot.env.core.crypto.SecretField;
+import io.github.xiaowuiot.env.core.crypto.SecretFields;
 import io.github.xiaowuiot.env.core.device.FrameMasks;
 import io.github.xiaowuiot.env.core.i18n.Messages;
 import io.github.xiaowuiot.env.platform.security.SecurityContexts;
@@ -42,7 +44,7 @@ public class PendingService {
     private final PendingDeviceRepository pending;
     private final DauRepository daus;
     private final LedgerSupport support;
-    private final MasterKeyCipher cipher;
+    private final SecretFields secrets;
     private final ObjectProvider<CommandGateway> gateway;
 
     /**
@@ -206,6 +208,7 @@ public class PendingService {
             throw BizException.i18n(CommonError.BAD_REQUEST, "platform.dau.keyRequired");
         }
         Dau d = new Dau();
+        d.setId(Ids.next());
         d.setMn(p.getMn());
         d.setSiteId(form.siteId());
         d.setProtocolVersion(version);
@@ -214,7 +217,7 @@ public class PendingService {
         d.setUnknownFactorPolicy("KEEP");
         String pw = LedgerSupport.trim(form.password());
         if (pw != null) {
-            d.setPasswordEnc(cipher.encrypt(pw));
+            d.setPasswordEnc(secrets.seal(SecretField.DAU_PASSWORD, d.getId(), pw));
         }
         long dauId = daus.save(d).getId();
         p.setStatus("REGISTERED");

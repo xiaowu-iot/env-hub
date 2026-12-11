@@ -25,7 +25,7 @@ import io.github.xiaowuiot.env.core.config.HubRole;
 import io.github.xiaowuiot.env.core.config.ProtocolZone;
 import io.github.xiaowuiot.env.core.config.RuntimeSettings;
 import io.github.xiaowuiot.env.core.crypto.KeyLimits;
-import io.github.xiaowuiot.env.core.crypto.MasterKeyCipher;
+import io.github.xiaowuiot.env.core.crypto.SecretFields;
 import io.github.xiaowuiot.env.core.device.KeyVault;
 import io.github.xiaowuiot.env.core.device.SessionRegistry;
 import io.github.xiaowuiot.env.core.event.EventBus;
@@ -65,7 +65,7 @@ public class AccessConfiguration {
 
     @Bean
     KeyVault keyVault(AccessProperties props, HubProperties hub, Clock clock, ObjectProvider<JdbcTemplate> jdbc,
-                      ObjectProvider<PlatformTransactionManager> tx, MasterKeyCipher cipher) {
+                      ObjectProvider<PlatformTransactionManager> tx, SecretFields secrets) {
         AccessProperties.Key k = props.getKey();
         Duration validity = Duration.ofDays(KeyLimits.validDays(k.getValidDays()));
         Duration grace = Duration.ofHours(KeyLimits.graceHours(k.getPreviousKeyGraceHours()));
@@ -74,7 +74,7 @@ public class AccessConfiguration {
             PlatformTransactionManager manager = tx.getIfAvailable();
             TransactionOperations ops = manager != null ? new TransactionTemplate(manager)
                     : TransactionOperations.withoutTransaction();
-            return new JdbcKeyVault(template, ops, cipher, clock, validity, grace);
+            return new JdbcKeyVault(template, ops, secrets, clock, validity, grace);
         }
         Path file = k.getMasterKeyFile() != null ? k.getMasterKeyFile()
                 : hub.getDataDir().resolve("keys").resolve("master.key");
@@ -83,11 +83,11 @@ public class AccessConfiguration {
 
     @Bean
     DeviceStore deviceRegistry(AccessProperties props, KeyVault vault, Clock clock, ObjectProvider<JdbcTemplate> jdbc,
-                               MasterKeyCipher cipher, AsyncWriter writer) {
+                               SecretFields secrets, AsyncWriter writer) {
         JdbcTemplate template = jdbc.getIfAvailable();
         DeviceStore store;
         if (template != null) {
-            JdbcDeviceStore s = new JdbcDeviceStore(template, cipher, clock, writer);
+            JdbcDeviceStore s = new JdbcDeviceStore(template, secrets, clock, writer);
             if (vault instanceof JdbcKeyVault jv) {
                 s.onInvalidate(jv::invalidate);
             }
