@@ -76,6 +76,8 @@ public class Hj212CommandGateway implements CommandGateway {
         access.onKeyRequest(this::onKeyRequest);
         // 每条连接插上时间线的取样点（看 9011、回传数据、重发）
         access.onConnect(ch -> timeline.install(ch.pipeline()));
+        // 提取类命令的回传数据：按命令跟踪直接填上命令 ID（平台按补采任务认领作为兜底）
+        access.commandOwner(timeline::owner);
     }
 
     /** 时间线（测试用）。 */
@@ -218,7 +220,7 @@ public class Hj212CommandGateway implements CommandGateway {
         long id = Ids.next();
         Instant sentAt = clock.instant();
         // 先登记时间线再发：现场机可能马上就回 9011
-        timeline.track(id, mn, cn);
+        timeline.track(id, mn, cn, payload);
         CompletableFuture<Hj212CommandSender.Result> sent;
         try {
             sent = sender.get();

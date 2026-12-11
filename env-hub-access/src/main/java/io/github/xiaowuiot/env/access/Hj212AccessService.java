@@ -271,6 +271,11 @@ public final class Hj212AccessService implements SmartLifecycle {
         uplink.onKeyRequest(handler);
     }
 
+    /** 上行统计数据归哪条命令（命令网关按命令跟踪提供），归上的在 DATA_STAT 事件里带命令 ID。 */
+    public void commandOwner(java.util.function.Function<Hj212Packet, Long> owner) {
+        uplink.commandOwner(owner);
+    }
+
     private void onKeyChanged(String mn, String newKey, String skCreateTime) {
         vault.rotate(mn, newKey, skCreateTime);
         log.info("数采仪 {} 已换用新密钥", mn);
