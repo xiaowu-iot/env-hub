@@ -10,6 +10,7 @@ import io.github.xiaowuiot.env.core.event.EventBus;
 import io.github.xiaowuiot.env.core.event.EventType;
 import io.github.xiaowuiot.env.core.event.HubEvent;
 import io.github.xiaowuiot.env.core.i18n.Messages;
+import io.github.xiaowuiot.env.core.model.AlarmInfo;
 import io.github.xiaowuiot.env.core.ops.LinkStatus;
 import io.github.xiaowuiot.env.core.ops.LinkStatusProvider;
 import io.github.xiaowuiot.env.platform.common.DbTimes;
@@ -82,6 +83,7 @@ public class AlarmEngine implements SmartLifecycle {
     private final ZoneId zone;
     private final AlarmStore store;
     private final Leases leases;
+    private final ObjectProvider<AlarmRecoveryListener> recoveryListeners;
     /** 没关闭的报警：键 → 报警 */
     private final Map<String, OpenAlarm> open = new ConcurrentHashMap<>();
     /** 报警 ID → 键 */
@@ -99,7 +101,7 @@ public class AlarmEngine implements SmartLifecycle {
 
     public AlarmEngine(EventBus bus, RuleBook ruleBook, DauCatalog daus, JdbcTemplate jdbc, TransactionTemplate tx,
                        ObjectProvider<LinkStatusProvider> links, AlarmProperties props, Clock clock, ZoneId zone,
-                       Leases leases) {
+                       Leases leases, ObjectProvider<AlarmRecoveryListener> recoveryListeners) {
         this.bus = bus;
         this.ruleBook = ruleBook;
         this.daus = daus;
@@ -110,6 +112,7 @@ public class AlarmEngine implements SmartLifecycle {
         this.zone = zone;
         this.store = new AlarmStore(jdbc, tx, props.getWriteQueueCapacity());
         this.leases = leases;
+        this.recoveryListeners = recoveryListeners;
     }
 
     /** 本节点现在是不是在跑报警判断（多个平台节点时只有持有租约的那个跑）。 */
@@ -495,11 +498,15 @@ public class AlarmEngine implements SmartLifecycle {
         });
     }
 
-    /** 回到正常：记恢复时间（发 ALARM_UPDATED）；规则打开了 autoClose 的直接关闭（发 ALARM_CLOSED）。 */
+    /**
+     * 回到正常：记恢复时间（发 ALARM_UPDATED，并回调 {@link AlarmRecoveryListener}）；
+     * 规则打开了 autoClose 的直接关闭（发 ALARM_CLOSED）。
+     */
     private void recover(String key, Instant at) {
         if (!open.containsKey(key)) {
             return;
         }
+        AlarmInfo[] recovered = new AlarmInfo[1];
         open.computeIfPresent(key, (k, a) -> {
             if (!a.recover(at)) {
                 return a;
@@ -508,7 +515,8 @@ public class AlarmEngine implements SmartLifecycle {
                     .map(r -> r.params().autoClose()).orElse(false);
             store.updated(a);
             if (!autoClose) {
-                bus.publish(new HubEvent.AlarmUpdated(a.info(), clock.instant()));
+                recovered[0] = a.info();
+                bus.publish(new HubEvent.AlarmUpdated(recovered[0], clock.instant()));
                 return a;
             }
             a.close(a.getRecoveredAt());
@@ -517,6 +525,15 @@ public class AlarmEngine implements SmartLifecycle {
             bus.publish(new HubEvent.AlarmClosed(a.info(), clock.instant()));
             return null;
         });
+        if (recovered[0] != null) {
+            recoveryListeners.orderedStream().forEach(l -> {
+                try {
+                    l.recovered(recovered[0]);
+                } catch (RuntimeException e) {
+                    log.warn("报警恢复回调出错：{}", e.toString());
+                }
+            });
+        }
     }
 
     /** 处置接口确认了：内存里改状态。 @return 内存里有这条时它的快照 */

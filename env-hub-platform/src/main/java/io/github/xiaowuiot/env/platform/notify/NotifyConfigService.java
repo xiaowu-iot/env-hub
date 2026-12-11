@@ -65,6 +65,7 @@ public class NotifyConfigService {
      * @param quietBypassLevel 免打扰时段内不低于这个级别的仍通知，0 表示一律不发，默认 3（报警最高级）
      * @param throttleMinutes  同一数采仪同类型多少分钟内只通知一次，0 不限，默认 10
      * @param titleTemplate    标题模板，空用默认；占位符见 {@link MessageTemplate}
+     * @param notifyRecovered  报警恢复（数据回到正常、重新上线）时也通知；新建不传默认开，修改不传保持原样
      */
     public record PolicyForm(@NotBlank @Size(max = 64) String name, List<String> alarmTypes,
                              @Min(1) @Max(3) Integer minLevel, Set<Long> orgIds,
@@ -72,13 +73,15 @@ public class NotifyConfigService {
                              @Pattern(regexp = HHMM) String quietStart, @Pattern(regexp = HHMM) String quietEnd,
                              @Min(0) @Max(3) Integer quietBypassLevel, @Min(0) @Max(1440) Integer throttleMinutes,
                              @Size(max = 255) String titleTemplate, @Size(max = 2000) String contentTemplate,
-                             Boolean notifyClosed, Boolean enabled, Long ownerOrgId, @Size(max = 255) String remark) {
+                             Boolean notifyClosed, Boolean enabled, Long ownerOrgId, @Size(max = 255) String remark,
+                             Boolean notifyRecovered) {
     }
 
     public record PolicyView(long id, String name, List<String> alarmTypes, int minLevel, Set<Long> orgIds,
                              Set<Long> channelIds, String quietStart, String quietEnd, int quietBypassLevel,
                              int throttleMinutes, String titleTemplate, String contentTemplate, boolean notifyClosed,
-                             boolean enabled, long ownerOrgId, String remark, Instant createdAt) {
+                             boolean enabled, long ownerOrgId, String remark, Instant createdAt,
+                             boolean notifyRecovered) {
     }
 
     public record RecordQuery(Long channelId, Long policyId, Long alarmId, NotifyRecord.Status status,
@@ -231,6 +234,10 @@ public class NotifyConfigService {
         p.setTitleTemplate(blankToNull(form.titleTemplate()));
         p.setContentTemplate(blankToNull(form.contentTemplate()));
         p.setNotifyClosed(Boolean.TRUE.equals(form.notifyClosed()));
+        if (form.notifyRecovered() != null) {
+            // 不传保持原样（新建默认开）
+            p.setNotifyRecovered(form.notifyRecovered());
+        }
         p.setEnabled(form.enabled() == null || form.enabled());
         p.setOwnerOrgId(owner(form.ownerOrgId(), p.getOwnerOrgId()));
         p.setRemark(form.remark());
@@ -279,7 +286,7 @@ public class NotifyConfigService {
         return new PolicyView(p.getId(), p.getName(), types, p.getMinLevel(), p.getOrgIds(), p.getChannelIds(),
                 p.getQuietStart(), p.getQuietEnd(), p.getQuietBypassLevel(), p.getThrottleMinutes(),
                 p.getTitleTemplate(), p.getContentTemplate(), p.isNotifyClosed(), p.isEnabled(), p.getOwnerOrgId(),
-                p.getRemark(), p.getCreatedAt());
+                p.getRemark(), p.getCreatedAt(), p.isNotifyRecovered());
     }
 
     private static String blankToNull(String s) {
