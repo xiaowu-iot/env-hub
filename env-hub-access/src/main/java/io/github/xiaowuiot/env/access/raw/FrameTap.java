@@ -170,21 +170,30 @@ public final class FrameTap {
 
     /**
      * 登记过的数采仪发来密文、密钥都解不开：多半是密钥不同步（平台重置了密钥，现场机还在用旧的）。
-     * 每台每分钟最多报一次：打警告、发 KEY_EVENT（DECRYPT_FAILED），设备状态里记下时间。
+     * 每台每分钟最多报一次：打警告、发 KEY_EVENT（DECRYPT_FAILED）。
+     * <p>
+     * 只有已经以这个 MN 通过密码校验的连接才算这台数采仪的：事件挂在它名下，设备状态里记下时间。
+     * 没通过校验的连接，报文里的 MN 谁都能填：事件按未登记设备发（只带 MN），不记到登记的数采仪上；
+     * 两种连接分开限频，冒用的连接刷不掉真设备的告警。
      */
-    private void decryptFailed(String mn) {
+    private void decryptFailed(String mn, boolean authenticated) {
         if (mn == null || mn.isEmpty() || store.find(mn).isEmpty()) {
             return;
         }
         long now = clock.millis();
-        Long last = decryptFailures.get(mn);
+        String key = (authenticated ? "A|" : "U|") + mn;
+        Long last = decryptFailures.get(key);
         if (last != null && now - last < DECRYPT_FAILED_INTERVAL_MS) {
             return;
         }
-        decryptFailures.put(mn, now);
-        log.warn("数采仪 {} 的密文用登记的密钥解不开，密钥可能不同步", mn);
-        bus.publish(new HubEvent.KeyEvent(store.resolve(mn), HubEvent.KeyAction.DECRYPT_FAILED, null, null,
-                clock.instant()));
+        decryptFailures.put(key, now);
+        if (authenticated) {
+            log.warn("数采仪 {} 的密文用登记的密钥解不开，密钥可能不同步", mn);
+        } else {
+            log.warn("未通过密码校验的连接发来 MN 为 {} 的密文，解不开（不记到这台数采仪名下）", mn);
+        }
+        bus.publish(new HubEvent.KeyEvent(authenticated ? store.resolve(mn) : DeviceRef.unregistered(mn),
+                HubEvent.KeyAction.DECRYPT_FAILED, null, null, clock.instant()));
     }
 
     /**
@@ -285,7 +294,7 @@ public final class FrameTap {
                         clock.instant());
             }
             if (cipher) {
-                decryptFailed(mn);
+                decryptFailed(mn, authenticated);
             }
         }
     }

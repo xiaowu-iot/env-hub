@@ -85,13 +85,14 @@ class DataIngestTest extends IntegrationTestSupport {
         DeviceRef d = dau("A", "KEEP");
         Instant t = Instant.parse("2026-03-01T02:00:00Z");
         bus.publish(hour(d, t, "10.5", false, null));
-        await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> assertThat(hourRow(d.dauId(), t).get("v_avg"))
-                .isNotNull());
+        // 行可能还没写进去（入库是异步批量的）：查不到时接着等
+        await().atMost(Duration.ofSeconds(10)).ignoreExceptions()
+                .untilAsserted(() -> assertThat(hourRow(d.dauId(), t).get("v_avg")).isNotNull());
         // 同样的数据再来一遍：不算修改
         bus.publish(hour(d, t, "10.5", false, null));
         // 补采回包覆盖：以后到的为准，旧值留痕
         bus.publish(hour(d, t, "12.25", true, 777L));
-        await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> {
+        await().atMost(Duration.ofSeconds(10)).ignoreExceptions().untilAsserted(() -> {
             Map<String, Object> row = hourRow(d.dauId(), t);
             assertThat((BigDecimal) row.get("v_avg")).isEqualByComparingTo("12.25");
             assertThat(row.get("source")).isEqualTo("FETCH");
@@ -122,7 +123,7 @@ class DataIngestTest extends IntegrationTestSupport {
                 "Flag", "D")), Instant.now()));
         bus.publish(hour(d, Instant.parse("2025-12-31T23:00:00Z"), "1", false, null));
         bus.publish(hour(d, Instant.parse("2026-01-01T00:00:00Z"), "2", false, null));
-        await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> {
+        await().atMost(Duration.ofSeconds(10)).ignoreExceptions().untilAsserted(() -> {
             assertThat(jdbc.queryForObject("select count(*) from eh_rtd_202512 where dau_id = ?", Long.class,
                     d.dauId())).isEqualTo(1);
             Map<String, Object> row = jdbc.queryForMap("select * from eh_rtd_202601 where dau_id = ?", d.dauId());
@@ -154,7 +155,7 @@ class DataIngestTest extends IntegrationTestSupport {
                 + "updated_at) values (?, false, 0, false, false, ?)", drop.dauId(), LocalDateTime.now());
         bus.publish(new HubEvent.OtherDataReported(drop, "2017", "2081", t, false,
                 values("", Map.of("RestartTime", "20260402120000")), Instant.now()));
-        await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> {
+        await().atMost(Duration.ofSeconds(10)).ignoreExceptions().untilAsserted(() -> {
             String data = jdbc.queryForObject("select data_json from eh_rtd_202604 where dau_id = ?", String.class,
                     drop.dauId());
             assertThat(data).contains("w01018").doesNotContain("zz9999");

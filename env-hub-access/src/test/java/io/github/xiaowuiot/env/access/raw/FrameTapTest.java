@@ -119,8 +119,35 @@ class FrameTapTest {
                 .matches("(?s)##\\d{4}QN=.*CP=&&[0-9A-F]+&&[0-9A-F]{4}");
         await().atMost(Duration.ofSeconds(5)).until(() -> events.stream().anyMatch(
                 e -> e instanceof HubEvent.KeyEvent k && k.action() == HubEvent.KeyAction.DECRYPT_FAILED));
-        // 每分钟最多报一次
-        assertThat(events.stream().filter(e -> e instanceof HubEvent.KeyEvent).count()).isEqualTo(1);
+        // 每分钟最多报一次；连接没通过密码校验，不挂到登记的数采仪名下
+        assertThat(events).filteredOn(e -> e instanceof HubEvent.KeyEvent).hasSize(1)
+                .allSatisfy(e -> {
+                    assertThat(e.device().mn()).isEqualTo(MN);
+                    assertThat(e.device().dauId()).isNull();
+                });
+    }
+
+    /** 已经通过密码校验的连接上解不开（平台重置了密钥，现场机还在用旧的）：算这台数采仪的，和冒用的分开限频 */
+    @Test
+    void decryptFailedOnAuthenticatedConnectionBelongsToDevice() {
+        DeviceRegistry registry = new DeviceRegistry(Clock.systemUTC());
+        registry.register(MN, "123456", EncryptMode.REQUIRED, null, false);
+        FrameTap tap = new FrameTap(new RecentFrames(10), registry, bus, Clock.systemUTC());
+        List<HubEvent> events = new CopyOnWriteArrayList<>();
+        bus.subscribe(EventBus.Spec.of("test"), events::add);
+
+        // 冒用的连接先刷一次
+        EmbeddedChannel fake = channel(tap, "abcdefghijklmnop", false);
+        fake.writeInbound(Unpooled.wrappedBuffer(Hj212Format.frameBytes(DATA, Hj212Crypto.key("1234567890abcdef"))));
+        // 真设备的连接已经以这个 MN 通过校验，之后发来的密文解不开
+        EmbeddedChannel real = channel(tap, "abcdefghijklmnop", true);
+        real.attr(Session.KEY).set(new Session(MN, "hj212", real));
+        real.writeInbound(Unpooled.wrappedBuffer(Hj212Format.frameBytes(DATA, Hj212Crypto.key("1234567890abcdef"))));
+
+        await().atMost(Duration.ofSeconds(5)).until(() -> events.stream()
+                .filter(e -> e instanceof HubEvent.KeyEvent).count() == 2);
+        assertThat(events).filteredOn(e -> e instanceof HubEvent.KeyEvent && e.device().dauId() != null).hasSize(1);
+        assertThat(events).filteredOn(e -> e instanceof HubEvent.KeyEvent && e.device().dauId() == null).hasSize(1);
     }
 
     /**
