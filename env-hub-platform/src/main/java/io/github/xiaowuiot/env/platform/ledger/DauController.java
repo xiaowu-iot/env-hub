@@ -136,6 +136,25 @@ public class DauController {
         return ApiResponse.ok();
     }
 
+    /** 新访问密码：标准 NewPW 是 C6，1~6 位数字或字母。 */
+    public record PasswordForm(@NotBlank @Pattern(regexp = "^[0-9A-Za-z]{1,6}$", message = "{platform.validation.newPw}")
+                               String newPassword) {
+
+        @Override
+        public String toString() {
+            return "PasswordForm[***]";
+        }
+    }
+
+    @Operation(summary = "修改访问密码", description = "下发 1072，现场机回 9012 执行成功后才更新台账里的密码，失败不改；"
+            + "返回命令记录 ID，结果按 ID 轮询；数采仪不在线 409")
+    @PreAuthorize("hasAuthority('dau:manage')")
+    @Audited(module = "dau", action = "修改访问密码", target = "#id")
+    @PostMapping("/{id}/password")
+    public ApiResponse<DauService.CommandRef> password(@PathVariable long id, @Valid @RequestBody PasswordForm form) {
+        return ApiResponse.ok(service.changePassword(id, form.newPassword()));
+    }
+
     @Operation(summary = "设备状态", description = "在线、最后时间、版本、加密、密钥到期、开机时间")
     @PreAuthorize("hasAuthority('dau:view')")
     @GetMapping("/{id}/state")

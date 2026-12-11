@@ -56,13 +56,34 @@ public class LedgerSupport {
 
     /** 数采仪当前用户能不能看：按所在站点的组织；没挂站点的只有不受限的用户能看。 */
     public void checkDau(Dau d) {
+        if (!visible(d)) {
+            throw new BizException(CommonError.FORBIDDEN, Messages.get("platform.scope.noDevice"));
+        }
+    }
+
+    /** 同 {@link #checkDau}，不抛异常。 */
+    public boolean visible(Dau d) {
         DataScope scope = scopes.current();
         if (scope.unrestricted()) {
-            return;
+            return true;
         }
         Long orgId = d.getSiteId() == null ? null : sites.findById(d.getSiteId()).map(Site::getOrgId).orElse(null);
-        if (!scope.allows(orgId)) {
-            throw new BizException(CommonError.FORBIDDEN, Messages.get("platform.scope.noDevice"));
+        return scope.allows(orgId);
+    }
+
+    /**
+     * MN 已被别的数采仪占用时的报错：占用的那台当前用户看得到，说"已登记"（409）；看不到的统一说"MN 不可用"（400，
+     * 和格式不对一样），不让受限用户借此试探别的组织有哪些 MN。
+     */
+    public BizException mnTaken(Dau existing, String mn) {
+        return visible(existing) ? BizException.i18n(CommonError.CONFLICT, "platform.dau.mnExists", mn)
+                : BizException.i18n(CommonError.BAD_REQUEST, "platform.dau.mnUnavailable", mn);
+    }
+
+    /** 受限用户登记、修改数采仪时必须挂到自己范围内的站点：不挂站点的话建完自己就看不到、删不掉，还占着这个 MN。 */
+    public void requireSiteIfRestricted(Long siteId) {
+        if (siteId == null && !scopes.current().unrestricted()) {
+            throw BizException.i18n(CommonError.BAD_REQUEST, "platform.dau.siteRequired");
         }
     }
 

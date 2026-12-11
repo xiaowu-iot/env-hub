@@ -61,16 +61,28 @@ public class AccessController {
                               Map<String, String> params, Integer timeoutSeconds) {
     }
 
-    public record Overview(int port, String unknownDevicePolicy, int devices, int connections, int pending,
-                           int pendingActivations) {
+    /**
+     * @param devices            登记数（受限用户只算自己范围内的）
+     * @param connections        在线连接数（受限用户只算自己范围内的数采仪）
+     * @param pending            未登记数；未登记设备没有组织，只给不受限的用户，其他为空
+     * @param pendingActivations 待激活数，同上
+     */
+    public record Overview(int port, String unknownDevicePolicy, int devices, int connections, Integer pending,
+                           Integer pendingActivations) {
     }
 
-    @Operation(summary = "接入概况", description = "监听端口、未登记策略、登记数、在线连接数、未登记和待激活数")
+    @Operation(summary = "接入概况", description = "监听端口、未登记策略、登记数、在线连接数、未登记和待激活数；"
+            + "受限用户的登记数、在线数只算自己范围内的，未登记、待激活数为空")
     @PreAuthorize("hasAnyAuthority('dau:view', 'dau:manage')")
     @GetMapping("/overview")
     public ApiResponse<Overview> overview() {
-        return ApiResponse.ok(new Overview(access.port(), access.unknownDevicePolicy().name(), registry.count(),
-                sessions.count(), registry.pending().size(), activation.pending().size()));
+        if (guard.unrestricted()) {
+            return ApiResponse.ok(new Overview(access.port(), access.unknownDevicePolicy().name(), registry.count(),
+                    sessions.count(), registry.pending().size(), activation.pending().size()));
+        }
+        int online = (int) sessions.all().stream().filter(s -> guard.canAccessDevice(s.mn())).count();
+        return ApiResponse.ok(new Overview(access.port(), access.unknownDevicePolicy().name(),
+                registry.count(guard.orgFilter()), online, null, null));
     }
 
     @Operation(summary = "在线连接", description = "同一 MN 可能有多条连接；只列当前用户数据范围内的数采仪")

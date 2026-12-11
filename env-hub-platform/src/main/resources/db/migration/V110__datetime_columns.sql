@@ -1,0 +1,74 @@
+-- 时间列从 TIMESTAMP(3) 改成 DATETIME(3)：MySQL 的 TIMESTAMP 只到 2038-01-19 03:14:07 UTC，
+-- 密钥到期时间、设备寿命都可能越过这一天。约定不变：存 UTC 的本地时间。
+-- MySQL 上 TIMESTAMP 转 DATETIME 时按会话时区换算一次；应用写入和这次迁移用同一个会话时区（连接参数
+-- connectionTimeZone=UTC、forceConnectionTimeZoneToSession=true），库里的值原样保留。H2 上两种类型等价。
+-- 每列一条语句（H2 不支持一条 ALTER 里多个 MODIFY）。
+
+ALTER TABLE eh_org MODIFY COLUMN created_at DATETIME(3) NOT NULL;
+ALTER TABLE eh_org MODIFY COLUMN updated_at DATETIME(3) NOT NULL;
+ALTER TABLE eh_permission MODIFY COLUMN created_at DATETIME(3) NOT NULL;
+ALTER TABLE eh_permission MODIFY COLUMN updated_at DATETIME(3) NOT NULL;
+ALTER TABLE eh_role MODIFY COLUMN created_at DATETIME(3) NOT NULL;
+ALTER TABLE eh_role MODIFY COLUMN updated_at DATETIME(3) NOT NULL;
+ALTER TABLE eh_user MODIFY COLUMN locked_until DATETIME(3);
+ALTER TABLE eh_user MODIFY COLUMN last_login_at DATETIME(3);
+ALTER TABLE eh_user MODIFY COLUMN password_changed_at DATETIME(3);
+ALTER TABLE eh_user MODIFY COLUMN created_at DATETIME(3) NOT NULL;
+ALTER TABLE eh_user MODIFY COLUMN updated_at DATETIME(3) NOT NULL;
+ALTER TABLE eh_auth_session MODIFY COLUMN expires_at DATETIME(3) NOT NULL;
+ALTER TABLE eh_auth_session MODIFY COLUMN revoked_at DATETIME(3);
+ALTER TABLE eh_auth_session MODIFY COLUMN last_used_at DATETIME(3);
+ALTER TABLE eh_auth_session MODIFY COLUMN created_at DATETIME(3) NOT NULL;
+ALTER TABLE eh_auth_session MODIFY COLUMN updated_at DATETIME(3) NOT NULL;
+ALTER TABLE eh_login_log MODIFY COLUMN created_at DATETIME(3) NOT NULL;
+ALTER TABLE eh_login_log MODIFY COLUMN updated_at DATETIME(3) NOT NULL;
+ALTER TABLE eh_audit_log MODIFY COLUMN created_at DATETIME(3) NOT NULL;
+ALTER TABLE eh_audit_log MODIFY COLUMN updated_at DATETIME(3) NOT NULL;
+ALTER TABLE eh_setting MODIFY COLUMN created_at DATETIME(3) NOT NULL;
+ALTER TABLE eh_setting MODIFY COLUMN updated_at DATETIME(3) NOT NULL;
+ALTER TABLE eh_notify_channel MODIFY COLUMN created_at DATETIME(3) NOT NULL;
+ALTER TABLE eh_notify_channel MODIFY COLUMN updated_at DATETIME(3) NOT NULL;
+ALTER TABLE eh_notify_policy MODIFY COLUMN created_at DATETIME(3) NOT NULL;
+ALTER TABLE eh_notify_policy MODIFY COLUMN updated_at DATETIME(3) NOT NULL;
+ALTER TABLE eh_notify_record MODIFY COLUMN sent_at DATETIME(3) NOT NULL;
+ALTER TABLE eh_notify_record MODIFY COLUMN created_at DATETIME(3) NOT NULL;
+ALTER TABLE eh_notify_record MODIFY COLUMN updated_at DATETIME(3) NOT NULL;
+ALTER TABLE eh_site MODIFY COLUMN created_at DATETIME(3) NOT NULL;
+ALTER TABLE eh_site MODIFY COLUMN updated_at DATETIME(3) NOT NULL;
+ALTER TABLE eh_dau MODIFY COLUMN activated_at DATETIME(3);
+ALTER TABLE eh_dau MODIFY COLUMN created_at DATETIME(3) NOT NULL;
+ALTER TABLE eh_dau MODIFY COLUMN updated_at DATETIME(3) NOT NULL;
+ALTER TABLE eh_dau_key MODIFY COLUMN expires_at DATETIME(3);
+ALTER TABLE eh_dau_key MODIFY COLUMN retired_at DATETIME(3);
+ALTER TABLE eh_dau_key MODIFY COLUMN created_at DATETIME(3) NOT NULL;
+ALTER TABLE eh_dau_key MODIFY COLUMN updated_at DATETIME(3) NOT NULL;
+ALTER TABLE eh_instrument MODIFY COLUMN installed_at DATETIME(3);
+ALTER TABLE eh_instrument MODIFY COLUMN created_at DATETIME(3) NOT NULL;
+ALTER TABLE eh_instrument MODIFY COLUMN updated_at DATETIME(3) NOT NULL;
+ALTER TABLE eh_factor MODIFY COLUMN created_at DATETIME(3) NOT NULL;
+ALTER TABLE eh_factor MODIFY COLUMN updated_at DATETIME(3) NOT NULL;
+ALTER TABLE eh_site_factor MODIFY COLUMN created_at DATETIME(3) NOT NULL;
+ALTER TABLE eh_site_factor MODIFY COLUMN updated_at DATETIME(3) NOT NULL;
+ALTER TABLE eh_pending_device MODIFY COLUMN first_seen DATETIME(3) NOT NULL;
+ALTER TABLE eh_pending_device MODIFY COLUMN last_seen DATETIME(3) NOT NULL;
+ALTER TABLE eh_pending_device MODIFY COLUMN created_at DATETIME(3) NOT NULL;
+ALTER TABLE eh_pending_device MODIFY COLUMN updated_at DATETIME(3) NOT NULL;
+ALTER TABLE eh_device_state MODIFY COLUMN last_seen DATETIME(3);
+ALTER TABLE eh_device_state MODIFY COLUMN connected_at DATETIME(3);
+ALTER TABLE eh_device_state MODIFY COLUMN last_rtd_at DATETIME(3);
+ALTER TABLE eh_device_state MODIFY COLUMN last_minute_at DATETIME(3);
+ALTER TABLE eh_device_state MODIFY COLUMN last_hour_at DATETIME(3);
+ALTER TABLE eh_device_state MODIFY COLUMN last_day_at DATETIME(3);
+ALTER TABLE eh_device_state MODIFY COLUMN key_expires_at DATETIME(3);
+ALTER TABLE eh_device_state MODIFY COLUMN boot_at DATETIME(3);
+ALTER TABLE eh_device_state MODIFY COLUMN updated_at DATETIME(3) NOT NULL;
+ALTER TABLE eh_online_log MODIFY COLUMN online_at DATETIME(3) NOT NULL;
+ALTER TABLE eh_online_log MODIFY COLUMN offline_at DATETIME(3);
+ALTER TABLE eh_command_record MODIFY COLUMN sent_at DATETIME(3) NOT NULL;
+ALTER TABLE eh_command_record MODIFY COLUMN accepted_at DATETIME(3);
+ALTER TABLE eh_command_record MODIFY COLUMN finished_at DATETIME(3);
+ALTER TABLE eh_raw_capture MODIFY COLUMN started_at DATETIME(3) NOT NULL;
+ALTER TABLE eh_raw_capture MODIFY COLUMN ends_at DATETIME(3) NOT NULL;
+ALTER TABLE eh_raw_capture MODIFY COLUMN created_at DATETIME(3) NOT NULL;
+ALTER TABLE eh_raw_frame MODIFY COLUMN received_at DATETIME(3) NOT NULL;
+ALTER TABLE eh_device_state MODIFY COLUMN decrypt_failed_at DATETIME(3);

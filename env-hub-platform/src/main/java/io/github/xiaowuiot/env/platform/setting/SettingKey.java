@@ -32,7 +32,13 @@ public enum SettingKey {
     MAP_ZOOM("map.zoom", "platform.setting.map.zoom", "11", true, v -> v.matches("\\d{1,2}")),
     /** 未登记数采仪的处理策略，空表示用接入配置 eh.hj212.unknown-device（接入模块读取） */
     UNKNOWN_DEVICE_POLICY("hj212.unknown-device", "platform.setting.hj212.unknown-device", null, false,
-            v -> v.matches("AUTO_CREATE|PENDING|REJECT"));
+            v -> v.matches("AUTO_CREATE|PENDING|REJECT")),
+    /**
+     * 联网激活（待激活列表、赋码、忽略）只由不受限的用户处理。待激活设备还没有组织，受限用户能看到全平台的硬件信息、
+     * 能把别的组织的设备忽略掉或抢先赋码，默认开启
+     */
+    ACTIVATION_UNRESTRICTED_ONLY("activation.unrestricted-only", "platform.setting.activation.unrestricted-only",
+            "true", false, v -> v.matches("true|false"));
 
     private final String code;
     private final String label;

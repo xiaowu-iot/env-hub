@@ -51,6 +51,11 @@ public class DeviceRegistry implements DeviceStore {
     }
 
     @Override
+    public void passwordChanged(String mn, String password) {
+        devices.computeIfPresent(mn, (k, p) -> p.withPassword(password));
+    }
+
+    @Override
     public void restore(DeviceProfile profile) {
         devices.put(profile.mn(), profile);
     }
@@ -72,6 +77,11 @@ public class DeviceRegistry implements DeviceStore {
     @Override
     public int count() {
         return devices.size();
+    }
+
+    @Override
+    public int count(java.util.function.Predicate<Long> orgFilter) {
+        return (int) devices.values().stream().filter(p -> orgFilter.test(p.orgId())).count();
     }
 
     @Override

@@ -1,0 +1,118 @@
+package io.github.xiaowuiot.env.access.command;
+
+import io.github.xiaowuiot.protocol.hj212.Hj212Packet;
+import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.ChannelInboundHandlerAdapter;
+import io.netty.channel.embedded.EmbeddedChannel;
+import org.junit.jupiter.api.Test;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * 命令时间线：写出时绑定 QN，重发记 RESENT，9011 记 QN_RTN 并标 ACCEPTED，同 QN 或归属过来的回传记 DATA（有上限），
+ * 别的命令、实时上传不算；新密码打码。
+ */
+class CommandTimelineTest {
+
+    static final String MN = "888888800000000000000001";
+
+    private final List<CommandStore.Event> events = new CopyOnWriteArrayList<>();
+    private final List<CommandStore.Progress> progress = new CopyOnWriteArrayList<>();
+    private final CommandStore store = new CommandStore() {
+        @Override
+        public void sent(NewCommand command) {
+        }
+
+        @Override
+        public void finished(Finished result) {
+        }
+
+        @Override
+        public void progress(Progress p) {
+            progress.add(p);
+        }
+
+        @Override
+        public void event(Event e) {
+            events.add(e);
+        }
+    };
+
+    private EmbeddedChannel channel(CommandTimeline timeline) {
+        EmbeddedChannel ch = new EmbeddedChannel();
+        ch.pipeline().addLast("handler", new ChannelInboundHandlerAdapter() {
+            @Override
+            public void channelRead(ChannelHandlerContext ctx, Object msg) {
+                // 协议库在这里归属回包：历史数据标 requested
+                if (msg instanceof Hj212Packet p && "2061".equals(p.getCn()) && !"x".equals(p.getQn())) {
+                    p.markRequested();
+                }
+            }
+        });
+        timeline.install(ch.pipeline());
+        return ch;
+    }
+
+    private static Hj212Packet packet(String qn, String cn) {
+        return new Hj212Packet().setQn(qn).setSt("32").setCn(cn).setPw("123456").setMn(MN).setFlag(5);
+    }
+
+    @Test
+    void stepsOfOneCommand() {
+        CommandTimeline timeline = new CommandTimeline(store, Clock.systemUTC());
+        EmbeddedChannel ch = channel(timeline);
+        timeline.track(1L, MN, "2061");
+        timeline.sent(1L, Instant.now(), Map.of("BeginTime", "20240601080000"));
+
+        // 平台写出请求两次（同一个 QN）：第二次是重发
+        ch.writeOutbound(packet("20240601085857223", "2061"));
+        ch.writeOutbound(packet("20240601085857223", "2061"));
+        // 9011 准备执行
+        ch.writeInbound(packet("20240601085857223", "9011").putParam("QnRtn", "1"));
+        // 回传：新 QN、协议库标了 requested
+        for (int i = 0; i < CommandTimeline.MAX_DATA_EVENTS + 5; i++) {
+            ch.writeInbound(packet("2024060108590" + i, "2061").putParam("DataTime", "20240601080000")
+                    .putFactor("w01018", "Avg", "1.0"));
+        }
+        // 实时上传（没有归属）不算
+        ch.writeInbound(packet("x", "2011").putParam("DataTime", "20240601080000"));
+        timeline.finish(1L, "EXE_RTN", "ExeRtn=1", Map.of("ExeRtn", "1"));
+
+        assertThat(events.stream().map(CommandStore.Event::kind).distinct().toList())
+                .containsExactly("SENT", "RESENT", "QN_RTN", "DATA", "EXE_RTN");
+        assertThat(events.stream().filter(e -> "DATA".equals(e.kind())).count())
+                .isEqualTo(CommandTimeline.MAX_DATA_EVENTS);
+        assertThat(events).filteredOn(e -> "DATA".equals(e.kind())).first()
+                .satisfies(e -> assertThat(e.summary()).isEqualTo("CN=2061 DataTime=20240601080000 factors=1"));
+        assertThat(progress).first().satisfies(p -> assertThat(p.status()).isEqualTo("ACCEPTED"));
+        assertThat(progress).last().satisfies(p -> {
+            assertThat(p.status()).isEqualTo("RECEIVING");
+            assertThat(p.dataCount()).isEqualTo(CommandTimeline.MAX_DATA_EVENTS + 5);
+        });
+        assertThat(timeline.tracking()).isZero();
+    }
+
+    @Test
+    void rejectedRequestAndMaskedFields() {
+        CommandTimeline timeline = new CommandTimeline(store, Clock.systemUTC());
+        EmbeddedChannel ch = channel(timeline);
+        timeline.track(2L, MN, "1011");
+        ch.writeOutbound(packet("20240601085857300", "1011"));
+        ch.writeInbound(packet("20240601085857300", "9011").putParam("QnRtn", "3"));
+        assertThat(events).singleElement().satisfies(e -> {
+            assertThat(e.kind()).isEqualTo("QN_RTN");
+            assertThat(e.summary()).isEqualTo("QnRtn=3");
+        });
+        assertThat(progress).isEmpty();
+        // 参数类回包记字段，密码类打码
+        Map<String, String> fields = CommandTimeline.dataFields(packet("q", "1011").putParam("SystemTime",
+                "20240601085857").putParam("NewPW", "654321"));
+        assertThat(fields).containsEntry("SystemTime", "20240601085857").doesNotContainValue("654321");
+    }
+}

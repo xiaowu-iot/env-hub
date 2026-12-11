@@ -29,6 +29,6 @@ public final class FrameMasks {
     public static FrameMonitor.Frame maskPassword(FrameMonitor.Frame f) {
         String masked = maskPassword(f.frame());
         return masked == f.frame() ? f : new FrameMonitor.Frame(f.time(), f.direction(), masked, f.crcOk(),
-                f.decrypted(), f.decryptFailed(), f.cn());
+                f.decrypted(), f.decryptFailed(), f.cn(), f.authenticated());
     }
 }

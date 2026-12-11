@@ -19,6 +19,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -53,6 +54,7 @@ import static org.awaitility.Awaitility.await;
  *   <li>未登记的一台：进未登记列表（带最近一帧），数据不进总线</li>
  * </ul>
  */
+@Import(IoThreadJdbcGuard.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "eh.hj212.port=0",
         "eh.media.port=0",
@@ -108,6 +110,8 @@ class Hj212EndToEndTest {
         if (subscription != null) {
             subscription.close();
         }
+        // 整个过程（上线、加密、激活、换钥、未登记、命令）Netty IO 线程上一次都没有碰数据库
+        assertThat(IoThreadJdbcGuard.VIOLATIONS).isEmpty();
     }
 
     @Test
@@ -205,9 +209,9 @@ class Hj212EndToEndTest {
         JsonNode keys = ok("GET", "/api/v1/daus/" + dau2025Id + "/keys", null);
         assertThat(keys.toString()).contains(fp).doesNotContain(KEY);
         assertThat(jdbc.queryForList("select key_enc from eh_dau_key", String.class))
-                .isNotEmpty().allSatisfy(k -> assertThat(k).startsWith("enc:v1:").doesNotContain(KEY));
+                .isNotEmpty().allSatisfy(k -> assertThat(k).startsWith("enc:v2:").doesNotContain(KEY));
         assertThat(jdbc.queryForList("select password_enc from eh_dau where password_enc is not null", String.class))
-                .isNotEmpty().allSatisfy(p -> assertThat(p).startsWith("enc:v1:").doesNotContain("123456"));
+                .isNotEmpty().allSatisfy(p -> assertThat(p).startsWith("enc:v2:").doesNotContain("123456"));
 
         // 平台主动换钥：1014 → 9012 成功 → 新密钥生效，之后的加密数据照常解开
         long rotateCmd = commandId(ok("POST", "/api/v1/daus/" + dau2025Id + "/keys/rotate", null));
@@ -248,6 +252,10 @@ class Hj212EndToEndTest {
         assertThat(send("POST", "/api/v1/access/commands", Map.of("mn", NEW_MN_2025, "cn", "1014",
                 "params", Map.of("NewSK", "abcdefghijklmnop"))).statusCode()).isEqualTo(400);
         assertThat(ok("GET", "/api/v1/access/sessions", null).toString()).contains(MN_2017);
+        JsonNode all = ok("GET", "/api/v1/access/overview", null).get("data");
+        assertThat(all.get("devices").asInt()).isGreaterThanOrEqualTo(2);
+        assertThat(all.get("connections").asInt()).isGreaterThanOrEqualTo(2);
+        assertThat(all.get("pending").isNull()).isFalse();
         long otherOrg = id(ok("POST", "/api/v1/orgs", Map.of("name", "别的组织", "parentId", 1)));
         long opsRole = id(ok("POST", "/api/v1/roles", Map.of("code", "ops-e2e", "name", "运维",
                 "permissions", List.of("dau:view", "monitor:view", "command:send"))));
@@ -260,6 +268,12 @@ class Hj212EndToEndTest {
         token = json.readTree(other.body()).get("data").get("tokens").get("accessToken").asString();
         assertThat(ok("GET", "/api/v1/access/sessions", null).toString()).doesNotContain(MN_2017)
                 .doesNotContain(NEW_MN_2025);
+        // 接入概况：受限用户只数自己范围内的，未登记、待激活数不给
+        JsonNode scoped = ok("GET", "/api/v1/access/overview", null).get("data");
+        assertThat(scoped.get("devices").asInt()).isZero();
+        assertThat(scoped.get("connections").asInt()).isZero();
+        assertThat(scoped.get("pending").isNull()).isTrue();
+        assertThat(scoped.get("pendingActivations").isNull()).isTrue();
         assertThat(send("POST", "/api/v1/access/commands", Map.of("mn", MN_2017, "cn", "1011")).statusCode())
                 .isEqualTo(403);
         token = adminToken;
@@ -268,6 +282,8 @@ class Hj212EndToEndTest {
         JsonNode frames = ok("GET", "/api/v1/daus/" + dau2017 + "/frames?limit=200", null).get("data");
         assertThat(frames.toString()).contains("\"direction\":\"UP\"").contains("\"direction\":\"DOWN\"")
                 .contains("CN=9014").contains("CN=1011");
+        // 都来自通过了密码校验的连接
+        assertThat(frames.toString()).contains("\"authenticated\":true").doesNotContain("\"authenticated\":false");
         JsonNode frames2025 = ok("GET", "/api/v1/daus/" + dau2025Id + "/frames?limit=200", null).get("data");
         assertThat(frames2025.toString()).contains("\"decrypted\":true").contains("CN=1014")
                 .doesNotContain(KEY);
@@ -323,7 +339,8 @@ class Hj212EndToEndTest {
         accessWriter.flush();
         assertThat(jdbc.queryForObject("select count(*) from eh_device_state where dau_id = ?", Integer.class, dau))
                 .isEqualTo(1);
-        recentFrames.add(GONE_MN, new FrameMonitor.Frame(Instant.now(), "UP", "##0001x", true, false, false, "2011"));
+        recentFrames.add(GONE_MN, new FrameMonitor.Frame(Instant.now(), "UP", "##0001x", true, false, false, "2011",
+                true));
         assertThat(recentFrames.recent(GONE_MN, 10)).hasSize(1);
 
         long capture = id(ok("POST", "/api/v1/raw-captures", Map.of("dauId", dau)));

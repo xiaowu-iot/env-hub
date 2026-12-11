@@ -70,6 +70,11 @@ public class PlatformAccessGuard implements AccessGuard {
     }
 
     @Override
+    public boolean unrestricted() {
+        return scopes.current().unrestricted();
+    }
+
+    @Override
     public Predicate<Long> orgFilter() {
         DataScope scope = scopes.current();
         return scope::allows;

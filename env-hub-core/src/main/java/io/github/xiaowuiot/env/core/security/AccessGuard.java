@@ -33,6 +33,12 @@ public interface AccessGuard {
     /** 当前用户可见的组织过滤器，用于内存里过滤事件（WebSocket 推送）。 */
     Predicate<Long> orgFilter();
 
+    /** 当前用户不受数据范围限制（超级管理员、后台任务、没有平台角色时）。 */
+    default boolean unrestricted() {
+        // 不受限的范围连"没有组织"的数据也放行
+        return orgFilter().test(null);
+    }
+
     /**
      * 当前登录用户。
      *

@@ -7,10 +7,14 @@ import io.github.xiaowuiot.env.core.common.BizException;
 import io.github.xiaowuiot.env.core.common.CommonError;
 import io.github.xiaowuiot.env.core.config.ConditionalOnHubRole;
 import io.github.xiaowuiot.env.core.config.HubRole;
-import io.github.xiaowuiot.env.core.crypto.MasterKeyCipher;
+import io.github.xiaowuiot.env.core.common.Ids;
+import io.github.xiaowuiot.env.core.crypto.SecretField;
+import io.github.xiaowuiot.env.core.crypto.SecretFields;
 import io.github.xiaowuiot.env.core.device.FrameMasks;
 import io.github.xiaowuiot.env.core.i18n.Messages;
 import io.github.xiaowuiot.env.platform.security.SecurityContexts;
+import io.github.xiaowuiot.env.platform.setting.SettingKey;
+import io.github.xiaowuiot.env.platform.setting.SettingService;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
@@ -42,8 +46,9 @@ public class PendingService {
     private final PendingDeviceRepository pending;
     private final DauRepository daus;
     private final LedgerSupport support;
-    private final MasterKeyCipher cipher;
+    private final SecretFields secrets;
     private final ObjectProvider<CommandGateway> gateway;
+    private final SettingService settings;
 
     /**
      * @param conflict    同一个硬件序号同时出现在几条连接上（可能被冒用）
@@ -94,6 +99,9 @@ public class PendingService {
 
     @Transactional(readOnly = true)
     public List<ActivationView> activations() {
+        if (!activationAllowed()) {
+            return List.of();
+        }
         Map<String, List<ConnectionView>> byHw = new HashMap<>();
         for (ActivationCandidate c : live()) {
             if (c.hardwareSn() != null) {
@@ -114,6 +122,21 @@ public class PendingService {
                 }).toList();
     }
 
+    /**
+     * 联网激活能不能由当前用户处理：系统设置「联网激活只由不受限用户处理」（默认开）时只有不受限的用户可以。
+     * 待激活设备还没有组织，受限用户看到的是全平台的硬件信息，还能把别的组织的设备忽略掉或抢先赋码
+     */
+    private boolean activationAllowed() {
+        return support.scope().unrestricted()
+                || !Boolean.parseBoolean(settings.get(SettingKey.ACTIVATION_UNRESTRICTED_ONLY));
+    }
+
+    private void checkActivationAllowed() {
+        if (!activationAllowed()) {
+            throw new BizException(CommonError.FORBIDDEN, Messages.get("platform.activation.unrestrictedOnly"));
+        }
+    }
+
     private List<ActivationCandidate> live() {
         CommandGateway g = gateway.getIfAvailable();
         return g == null ? List.of() : g.pendingActivations();
@@ -121,11 +144,17 @@ public class PendingService {
 
     /** 赋码：校验站点、生成入网编码，交给接入层登记并下发 1002，返回命令记录 ID。 */
     public DauService.CommandRef approve(long id, ApproveForm form) {
+        checkActivationAllowed();
         PendingDevice p = load(id, PendingDevice.ACTIVATION);
         support.site(form.siteId());
         String mn = form.mn() == null || form.mn().isBlank() ? generateMn(p) : form.mn().trim().toUpperCase(Locale.ROOT);
-        // 重新激活会覆盖已登记的数采仪（站点、密码、加密要求）：已登记的 MN 也要在当前用户的数据范围内
-        daus.findByMn(mn).ifPresent(support::checkDau);
+        // 重新激活会覆盖已登记的数采仪（站点、密码、加密要求）：已登记的 MN 也要在当前用户的数据范围内；
+        // 范围外的说"MN 不可用"，不暴露它属于别的组织
+        daus.findByMn(mn).ifPresent(existing -> {
+            if (!support.visible(existing)) {
+                throw support.mnTaken(existing, mn);
+            }
+        });
         CommandGateway g = gateway.getIfAvailable();
         if (g == null) {
             throw new BizException(CommonError.UNAVAILABLE);
@@ -169,6 +198,7 @@ public class PendingService {
 
     @Transactional
     public void ignoreActivation(long id) {
+        checkActivationAllowed();
         load(id, PendingDevice.ACTIVATION).setStatus("IGNORED");
     }
 
@@ -206,6 +236,7 @@ public class PendingService {
             throw BizException.i18n(CommonError.BAD_REQUEST, "platform.dau.keyRequired");
         }
         Dau d = new Dau();
+        d.setId(Ids.next());
         d.setMn(p.getMn());
         d.setSiteId(form.siteId());
         d.setProtocolVersion(version);
@@ -214,7 +245,7 @@ public class PendingService {
         d.setUnknownFactorPolicy("KEEP");
         String pw = LedgerSupport.trim(form.password());
         if (pw != null) {
-            d.setPasswordEnc(cipher.encrypt(pw));
+            d.setPasswordEnc(secrets.seal(SecretField.DAU_PASSWORD, d.getId(), pw));
         }
         long dauId = daus.save(d).getId();
         p.setStatus("REGISTERED");

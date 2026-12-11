@@ -1,6 +1,7 @@
 package io.github.xiaowuiot.env.access.raw;
 
 import io.github.xiaowuiot.env.access.registry.DeviceStore;
+import io.github.xiaowuiot.env.core.device.DeviceRef;
 import io.github.xiaowuiot.env.core.device.FrameMasks;
 import io.github.xiaowuiot.env.core.device.FrameMonitor;
 import io.github.xiaowuiot.env.core.event.EventBus;
@@ -42,6 +43,12 @@ import java.util.regex.Pattern;
  *   下行看到平台发出的每一条（命令、应答）；新密钥 NewSK 打码</li>
  * </ul>
  * 记到 {@link RecentFrames}（只记登记过的数采仪）、进行中的抓包（{@link RawCaptureWriter}），有订阅者时发 RAW_FRAME 事件。
+ * <p>
+ * 上行帧按「这条连接是否已经以这个 MN 通过了密码校验」分两种（authenticated）：通过的才进这台的最近报文和抓包；
+ * 没通过的（密码错误、冒用 MN、还没上线）只放进单独的小缓冲（{@link RecentFrames#addUntrusted}），事件里也不挂到
+ * 这台数采仪名下。没有会话时报文里的 MN 只用来显示，不当归属。平台下发的帧都算通过。
+ * 解码之后的上行帧要等协议库校验完密码才知道算哪种：先挂在连接上，业务处理完（或者处理中写出应答）时再记，
+ * 记录顺序和收发顺序一致。
  */
 @Slf4j
 public final class FrameTap {
@@ -49,6 +56,7 @@ public final class FrameTap {
     /** 连接上最近收到的一帧原文（未登记设备记"最近一帧"用）。 */
     public static final AttributeKey<String> LAST_FRAME = AttributeKey.valueOf("eh.lastFrame");
     private static final AttributeKey<Boolean> DECODED = AttributeKey.valueOf("eh.decoded");
+    private static final AttributeKey<PendingUp> PENDING_UP = AttributeKey.valueOf("eh.pendingUp");
     private static final Pattern MN = Pattern.compile("MN=([^;&]*)");
     private static final Pattern CN = Pattern.compile("CN=(\\d{4})");
     private static final Pattern NEW_SECRET = Pattern.compile("(NewSK|NewPW)=[^;&]*");
@@ -97,6 +105,10 @@ public final class FrameTap {
         }
     }
 
+    /** 解码后、等密码校验结果的一帧上行报文。 */
+    private record PendingUp(String mn, Hj212Packet packet, String raw, Instant time) {
+    }
+
     private boolean wanted(String mn) {
         if (mn == null || mn.isEmpty()) {
             return false;
@@ -106,23 +118,53 @@ public final class FrameTap {
                 || bus.hasSubscribers(EventType.RAW_FRAME);
     }
 
+    /** 这条连接是不是已经以这个 MN 通过了密码校验（协议库建会话就是校验通过的时候）。 */
+    static boolean authenticated(Channel ch, String mn) {
+        Session s = ch.attr(Session.KEY).get();
+        return s != null && mn != null && mn.equals(s.getDeviceId());
+    }
+
     private void record(Channel ch, String mn, HubEvent.Direction direction, String text, boolean crcOk,
-                        boolean decrypted, boolean decryptFailed, String cn) {
-        Instant now = clock.instant();
+                        boolean decrypted, boolean decryptFailed, String cn, boolean authenticated, Instant at) {
         String frame = text.length() > RecentFrames.MAX_CHARS ? text.substring(0, RecentFrames.MAX_CHARS) : text;
-        FrameMonitor.Frame f = new FrameMonitor.Frame(now, direction.name(), frame, crcOk, decrypted, decryptFailed,
-                cn);
-        if (store.find(mn).isPresent()) {
-            recent.add(mn, f);
-        }
-        RawCaptureWriter c = captures;
-        if (c != null) {
-            c.record(mn, f);
+        FrameMonitor.Frame f = new FrameMonitor.Frame(at, direction.name(), frame, crcOk, decrypted, decryptFailed,
+                cn, authenticated);
+        boolean registered = store.find(mn).isPresent();
+        if (authenticated) {
+            if (registered) {
+                recent.add(mn, f);
+            }
+            RawCaptureWriter c = captures;
+            if (c != null) {
+                c.record(mn, f);
+            }
+        } else if (registered) {
+            // 冒用登记过的 MN：不进这台的最近报文和抓包，单独留一点供排查
+            recent.addUntrusted(mn, f);
         }
         if (bus.hasSubscribers(EventType.RAW_FRAME)) {
-            // 推送出去的（WebSocket、数据推送）访问密码一律打码；最近帧、抓包保留原文，接口按权限给
-            bus.publish(new HubEvent.RawFrame(store.resolve(mn), ch.id().asShortText(), direction,
-                    FrameMasks.maskPassword(frame), crcOk, decrypted, now));
+            // 推送出去的（WebSocket、数据推送）访问密码一律打码；最近帧、抓包保留原文，接口按权限给。
+            // 没通过校验的不挂到登记的数采仪名下
+            bus.publish(new HubEvent.RawFrame(authenticated ? store.resolve(mn) : DeviceRef.unregistered(mn),
+                    ch.id().asShortText(), direction, FrameMasks.maskPassword(frame), crcOk, decrypted, at,
+                    authenticated));
+        }
+    }
+
+    /** 挂着的那帧上行报文：现在协议库已经校验过密码（或者正要写出应答），按校验结果记下。 */
+    private void flushUp(Channel ch) {
+        PendingUp up = ch.attr(PENDING_UP).getAndSet(null);
+        if (up == null) {
+            return;
+        }
+        try {
+            Hj212Packet p = up.packet();
+            // 明文报文给原文（一字不差），加密的给解密后重新组的明文
+            String text = p.isEncrypted() || up.raw() == null ? text(p) : up.raw();
+            record(ch, up.mn(), HubEvent.Direction.UP, text, true, p.isEncrypted(), false, p.getCn(),
+                    authenticated(ch, up.mn()), up.time());
+        } catch (RuntimeException e) {
+            log.debug("记录上行报文失败", e);
         }
     }
 
@@ -232,11 +274,15 @@ public final class FrameTap {
             if (Boolean.TRUE.equals(ch.attr(DECODED).get())) {
                 return;
             }
-            // 解码器丢掉了：CRC 错、密钥解不开、格式不对
+            // 解码器丢掉了：CRC 错、密钥解不开、格式不对。已经通过校验的连接记到会话的 MN 名下；
+            // 没有会话（或者报文里写的是别的 MN）时，报文里的 MN 只用来显示，不当这台的报文
             Session s = ch.attr(Session.KEY).get();
-            String mn = s != null ? s.getDeviceId() : find(MN, text);
+            String written = find(MN, text);
+            boolean authenticated = s != null && (written == null || written.equals(s.getDeviceId()));
+            String mn = authenticated ? s.getDeviceId() : written;
             if (wanted(mn)) {
-                record(ch, mn, HubEvent.Direction.UP, text, false, false, cipher, find(CN, text));
+                record(ch, mn, HubEvent.Direction.UP, text, false, false, cipher, find(CN, text), authenticated,
+                        clock.instant());
             }
             if (cipher) {
                 decryptFailed(mn);
@@ -249,34 +295,36 @@ public final class FrameTap {
     final class PacketTap extends ChannelDuplexHandler {
         @Override
         public void channelRead(ChannelHandlerContext ctx, Object msg) {
-            if (msg instanceof Hj212Packet p) {
-                Channel ch = ctx.channel();
-                if (p.isEncrypted() && garbled(p)) {
-                    // 错密钥解出的乱码（CP 末尾的明文让 CRC 碰巧对上）：不交给业务，按解不开的密文记（RawTap 接着处理）
-                    return;
-                }
-                ch.attr(DECODED).set(Boolean.TRUE);
-                try {
-                    if (wanted(p.getMn())) {
-                        // 明文报文给原文（一字不差），加密的给解密后重新组的明文
-                        String raw = ch.attr(LAST_FRAME).get();
-                        String text = p.isEncrypted() || raw == null ? text(p) : raw;
-                        record(ch, p.getMn(), HubEvent.Direction.UP, text, true, p.isEncrypted(), false, p.getCn());
-                    }
-                } catch (RuntimeException e) {
-                    log.debug("记录上行报文失败", e);
-                }
+            if (!(msg instanceof Hj212Packet p)) {
+                ctx.fireChannelRead(msg);
+                return;
             }
-            ctx.fireChannelRead(msg);
+            Channel ch = ctx.channel();
+            if (p.isEncrypted() && garbled(p)) {
+                // 错密钥解出的乱码（CP 末尾的明文让 CRC 碰巧对上）：不交给业务，按解不开的密文记（RawTap 接着处理）
+                return;
+            }
+            ch.attr(DECODED).set(Boolean.TRUE);
+            if (wanted(p.getMn())) {
+                // 密码校验在后面的业务处理器里：先挂着，处理完再按校验结果记
+                ch.attr(PENDING_UP).set(new PendingUp(p.getMn(), p, ch.attr(LAST_FRAME).get(), clock.instant()));
+            }
+            try {
+                ctx.fireChannelRead(msg);
+            } finally {
+                flushUp(ch);
+            }
         }
 
         @Override
         public void write(ChannelHandlerContext ctx, Object msg, ChannelPromise promise) {
             if (msg instanceof Hj212Packet p) {
+                // 处理上行报文时写出的应答：先把那条上行记下，顺序才对
+                flushUp(ctx.channel());
                 try {
                     if (wanted(p.getMn())) {
                         record(ctx.channel(), p.getMn(), HubEvent.Direction.DOWN, text(p), true,
-                                p.getCipherKey() != null, false, p.getCn());
+                                p.getCipherKey() != null, false, p.getCn(), true, clock.instant());
                     }
                 } catch (RuntimeException e) {
                     log.debug("记录下行报文失败", e);

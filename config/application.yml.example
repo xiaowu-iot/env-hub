@@ -33,10 +33,10 @@ eh:
       # 加密保存数采仪密钥、访问密码的主密钥文件，不存在时首次启动生成（只有当前用户可读写）；和数据库分开备份。
       # 不填时在 {data-dir}/keys/master.key；接入、平台分开部署时各节点要用同一个文件
       # master-key-file: data/keys/master.key
-      # 2025 版密钥有效期（天）和到期提醒提前量（天）
+      # 2025 版密钥有效期（天，1~3650）和到期提醒提前量（天）；超出范围启动失败
       valid-days: 90
       remind-days: 7
-      # 换钥后上一把密钥保留多少小时，用来解晚到的数据
+      # 换钥后上一把密钥保留多少小时（1~720），用来解晚到的数据
       previous-key-grace-hours: 24
       # 现场机请求换钥（1014）时自动生成新密钥下发
       auto-rotate: true
@@ -105,9 +105,9 @@ eh:
 server:
   port: 8087
 
-# 用 MySQL 8 时（默认是 data 目录下的 H2 文件库，开箱即用）：
+# 用 MySQL 8 时（默认是 data 目录下的 H2 文件库，开箱即用）。时间列一律按 UTC 存，连接的会话时区要固定成 UTC：
 # spring:
 #   datasource:
-#     url: jdbc:mysql://127.0.0.1:3306/env_hub?useUnicode=true&characterEncoding=utf8&serverTimezone=UTC
+#     url: jdbc:mysql://127.0.0.1:3306/env_hub?useUnicode=true&characterEncoding=utf8&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true
 #     username: env_hub
 #     password: change-me

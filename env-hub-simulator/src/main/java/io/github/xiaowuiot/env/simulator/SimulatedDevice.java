@@ -64,6 +64,8 @@ public final class SimulatedDevice {
     private final AtomicLong refilled = new AtomicLong();
 
     private volatile String mn;
+    /** 访问密码：平台下发 1072 执行成功后换成新的 */
+    private volatile String password;
     private volatile byte[] key;
     private volatile byte[] previousKey;
     private volatile Channel channel;
@@ -82,6 +84,7 @@ public final class SimulatedDevice {
         this.st = opt.stOrDefault();
         this.values = new ValueGenerator(opt.medium(), opt.scenario(), versionCode);
         this.mn = opt.activate() ? "" : opt.mnOf(index);
+        this.password = opt.password();
         this.hardwareSn = "6970000000001SIM" + String.format("%08d", index + 1);
         this.key = key == null ? null : key.getBytes(StandardCharsets.US_ASCII);
         this.rtdInterval = opt.rtdIntervalSeconds();
@@ -93,6 +96,11 @@ public final class SimulatedDevice {
     /** 当前 MN；等激活时为空字符串。 */
     public String mn() {
         return mn;
+    }
+
+    /** 现在用的访问密码。 */
+    public String password() {
+        return password;
     }
 
     /** 1001 里上报的硬件序号（i23005）。 */
@@ -307,7 +315,7 @@ public final class SimulatedDevice {
     }
 
     private Hj212Packet base(String cn, String systemCode) {
-        return new Hj212Packet().setQn(nextQn()).setSt(systemCode).setCn(cn).setPw(opt.password()).setMn(mn);
+        return new Hj212Packet().setQn(nextQn()).setSt(systemCode).setCn(cn).setPw(password).setMn(mn);
     }
 
     /** 上报数据：在线就发，断线就缓存，重连后补传。 */
@@ -417,6 +425,18 @@ public final class SimulatedDevice {
                 replyQn(req, 1);
                 rtdInterval = parseInt(req.getParam("RtdInterval"), rtdInterval);
                 replyExe(req, 1);
+            }
+            case Hj212Commands.SET_PASSWORD -> {
+                // 1072：回 9011、9012 之后改用新密码上报（9011、9012 还带着原来的密码）
+                String newPw = req.getParam("NewPW");
+                if (newPw == null || newPw.isEmpty()) {
+                    replyQn(req, 2);
+                    return;
+                }
+                replyQn(req, 1);
+                replyExe(req, 1);
+                password = newPw;
+                log.info("{} switched to the new access password", name());
             }
             case Hj212Commands.SECRET_KEY -> {
                 // 1014：平台用旧密钥加密下发新密钥（附录 C.8），执行成功后换用新密钥

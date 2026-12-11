@@ -7,7 +7,11 @@ import io.github.xiaowuiot.env.core.common.CommonError;
 import io.github.xiaowuiot.env.core.common.PageResult;
 import io.github.xiaowuiot.env.core.config.ConditionalOnHubRole;
 import io.github.xiaowuiot.env.core.config.HubRole;
+import io.github.xiaowuiot.env.core.crypto.KeyLimits;
+import io.github.xiaowuiot.env.core.common.Ids;
 import io.github.xiaowuiot.env.core.crypto.MasterKeyCipher;
+import io.github.xiaowuiot.env.core.crypto.SecretField;
+import io.github.xiaowuiot.env.core.crypto.SecretFields;
 import io.github.xiaowuiot.env.core.device.DeviceSession;
 import io.github.xiaowuiot.env.core.device.FrameMasks;
 import io.github.xiaowuiot.env.core.device.FrameMonitor;
@@ -70,7 +74,7 @@ public class DauService {
     private final DeviceStateRepository states;
     private final InstrumentRepository instruments;
     private final LedgerSupport support;
-    private final MasterKeyCipher cipher;
+    private final SecretFields secrets;
     private final AccessGuard guard;
     private final Clock clock;
     private final ObjectProvider<CommandGateway> gateway;
@@ -81,7 +85,7 @@ public class DauService {
     private final RawCaptureRepository captures;
 
     public DauService(DauRepository daus, DauKeyRepository keys, SiteRepository sites, DeviceStateRepository states,
-                      InstrumentRepository instruments, LedgerSupport support, MasterKeyCipher cipher,
+                      InstrumentRepository instruments, LedgerSupport support, SecretFields secrets,
                       AccessGuard guard, Clock clock, ObjectProvider<CommandGateway> gateway,
                       ObjectProvider<SessionRegistry> sessions, ObjectProvider<FrameMonitor> frames,
                       @Value("${eh.hj212.key.valid-days:90}") int validDays,
@@ -93,13 +97,13 @@ public class DauService {
         this.states = states;
         this.instruments = instruments;
         this.support = support;
-        this.cipher = cipher;
+        this.secrets = secrets;
         this.guard = guard;
         this.clock = clock;
         this.gateway = gateway;
         this.sessions = sessions;
         this.frames = frames;
-        this.keyValidity = Duration.ofDays(validDays);
+        this.keyValidity = Duration.ofDays(KeyLimits.validDays(validDays));
         this.keyRemind = Duration.ofDays(Math.max(0, remindDays));
     }
 
@@ -264,20 +268,22 @@ public class DauService {
             throw BizException.i18n(CommonError.BAD_REQUEST, "platform.dau.mnRequired");
         }
         String mn = form.mn().trim();
-        if (daus.existsByMn(mn)) {
-            throw BizException.i18n(CommonError.CONFLICT, "platform.dau.mnExists", mn);
-        }
+        support.requireSiteIfRestricted(form.siteId());
+        daus.findByMn(mn).ifPresent(existing -> {
+            throw support.mnTaken(existing, mn);
+        });
         String key = LedgerSupport.trim(form.initialKey());
         if (key != null && !guard.hasPermission("dau:key")) {
             throw new BizException(CommonError.FORBIDDEN);
         }
         Dau d = new Dau();
+        d.setId(Ids.next());
         d.setMn(mn);
         d.setStatus("ACTIVE");
         d.setUnknownFactorPolicy("KEEP");
         apply(d, form, key != null);
         if (form.password() != null && !form.password().isEmpty()) {
-            d.setPasswordEnc(cipher.encrypt(form.password()));
+            d.setPasswordEnc(secrets.seal(SecretField.DAU_PASSWORD, d.getId(), form.password()));
         }
         long id = daus.save(d).getId();
         if (key != null) {
@@ -290,6 +296,7 @@ public class DauService {
     @Transactional
     public void update(long id, DauForm form) {
         Dau d = load(id);
+        support.requireSiteIfRestricted(form.siteId());
         String oldMn = d.getMn();
         String key = LedgerSupport.trim(form.initialKey());
         if (key != null && !guard.hasPermission("dau:key")) {
@@ -297,15 +304,15 @@ public class DauService {
         }
         if (form.mn() != null && !form.mn().isBlank() && !form.mn().trim().equals(oldMn)) {
             String mn = form.mn().trim();
-            if (daus.existsByMn(mn)) {
-                throw BizException.i18n(CommonError.CONFLICT, "platform.dau.mnExists", mn);
-            }
+            daus.findByMn(mn).ifPresent(existing -> {
+                throw support.mnTaken(existing, mn);
+            });
             d.setMn(mn);
         }
         boolean hasKey = key != null || keys.findByDauIdAndKind(id, "CURRENT").isPresent();
         apply(d, form, hasKey);
         if (form.password() != null && !form.password().isEmpty()) {
-            d.setPasswordEnc(cipher.encrypt(form.password()));
+            d.setPasswordEnc(secrets.seal(SecretField.DAU_PASSWORD, d.getId(), form.password()));
         }
         if (key != null) {
             putInitial(d, key, false);
@@ -413,13 +420,12 @@ public class DauService {
             throw BizException.i18n(CommonError.BAD_REQUEST, "platform.dau.keyInvalid");
         }
         Instant now = clock.instant();
-        String sealed = cipher.encrypt(key);
         String fp = MasterKeyCipher.fingerprint(key);
         DauKey initial = created ? null : keys.findByDauIdAndKind(d.getId(), "INITIAL").orElse(null);
         if (initial == null) {
             initial = newKey(d.getId(), "INITIAL");
         }
-        initial.setKeyEnc(sealed);
+        initial.setKeyEnc(secrets.seal(SecretField.DAU_KEY, initial.getId(), key));
         initial.setFingerprint(fp);
         initial.setSkCreateTime(null);
         initial.setExpiresAt(null);
@@ -429,7 +435,7 @@ public class DauService {
             if (current == null) {
                 current = newKey(d.getId(), "CURRENT");
             }
-            current.setKeyEnc(sealed);
+            current.setKeyEnc(secrets.seal(SecretField.DAU_KEY, current.getId(), key));
             current.setFingerprint(fp);
             current.setSkCreateTime(null);
             current.setExpiresAt(now.plus(keyValidity));
@@ -440,6 +446,7 @@ public class DauService {
 
     private DauKey newKey(long dauId, String kind) {
         DauKey k = new DauKey();
+        k.setId(Ids.next());
         k.setDauId(dauId);
         k.setKind(kind);
         k.setCreatedBy(SecurityContexts.operatorName());
@@ -454,7 +461,9 @@ public class DauService {
                 .orElseThrow(() -> BizException.i18n(CommonError.BAD_REQUEST, "platform.dau.noInitialKey"));
         keys.findByDauIdAndKind(id, "PREVIOUS").ifPresent(keys::delete);
         DauKey current = keys.findByDauIdAndKind(id, "CURRENT").orElseGet(() -> newKey(id, "CURRENT"));
-        current.setKeyEnc(initial.getKeyEnc());
+        // 密文绑定在行上（初始密钥那一行），换到当前密钥这一行要解开重新加密
+        current.setKeyEnc(secrets.seal(SecretField.DAU_KEY, current.getId(),
+                secrets.open(SecretField.DAU_KEY, initial.getId(), initial.getKeyEnc())));
         current.setFingerprint(initial.getFingerprint());
         current.setSkCreateTime(null);
         current.setExpiresAt(clock.instant().plus(keyValidity));
@@ -463,6 +472,47 @@ public class DauService {
         keys.save(current);
         support.invalidateAfterCommit(d.getMn());
         return new CommandRef(null);
+    }
+
+    /** 改访问密码的后续（9012 成功后更新台账）：命令结果在 IO 线程上完成，写库挪到这里 */
+    private final java.util.concurrent.Executor followUp = java.util.concurrent.Executors.newThreadPerTaskExecutor(
+            Thread.ofVirtual().name("eh-dau-password-", 0).factory());
+
+    /**
+     * 改访问密码（1072）：下发新密码，现场机回 9012 执行成功后才更新台账里的密码（接入层同时改用新密码校验）；
+     * 被拒绝、执行失败、超时都不改。新密码不进命令记录、日志和审计。
+     */
+    public CommandRef changePassword(long id, String newPassword) {
+        Dau d = loadReadOnly(id);
+        CommandGateway g = gateway.getIfAvailable();
+        if (g == null) {
+            throw new BizException(CommonError.UNAVAILABLE);
+        }
+        long dauId = d.getId();
+        String mn = d.getMn();
+        CommandGateway.Submitted s = g.changePassword(mn, newPassword,
+                new CommandGateway.Origin(CommandGateway.Source.WEB, SecurityContexts.operatorName()));
+        s.result().thenAcceptAsync(r -> {
+            if (r.success()) {
+                savePassword(dauId, mn, newPassword);
+            } else {
+                log.info("数采仪 {} 修改访问密码没有成功（{}），台账不改", mn, r.status());
+            }
+        }, followUp);
+        return new CommandRef(s.commandId());
+    }
+
+    /** 9012 成功后更新台账（MN 期间被改过的不动），再让接入层的缓存失效，以库里的为准。 */
+    void savePassword(long dauId, String mn, String newPassword) {
+        try {
+            daus.findById(dauId).filter(x -> mn.equals(x.getMn())).ifPresent(x -> {
+                x.setPasswordEnc(secrets.seal(SecretField.DAU_PASSWORD, x.getId(), newPassword));
+                daus.save(x);
+            });
+            support.invalidateAfterCommit(mn);
+        } catch (RuntimeException e) {
+            log.warn("数采仪 {} 的新访问密码写库失败：{}", mn, e.toString());
+        }
     }
 
     /** 平台主动换钥：下发 1014 到这台数采仪当前的连接，返回命令记录 ID。 */
