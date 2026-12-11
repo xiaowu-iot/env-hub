@@ -1,5 +1,4 @@
--- 保留期清理按时间删的列：没有能用上的索引的补上
-CREATE INDEX idx_eh_online_log_offline ON eh_online_log (offline_at);
+-- 保留期清理按时间删的列：没有能用上的索引的补上（上下线记录的下线时间索引在 V138）
 CREATE INDEX idx_eh_stat_revision_time ON eh_stat_revision (revised_at);
 CREATE INDEX idx_eh_pending_seen ON eh_pending_device (last_seen);
 CREATE INDEX idx_eh_alarm_closed ON eh_alarm (status, close_at);
