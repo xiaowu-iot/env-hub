@@ -71,11 +71,15 @@ public class McpController {
         }
         String token = authorization != null && authorization.regionMatches(true, 0, "Bearer ", 0, 7)
                 ? authorization.substring(7).strip() : null;
-        Optional<McpKeyService.McpPrincipal> principal = keys.authenticate(token);
-        if (principal.isEmpty()) {
+        McpKeyService.AuthResult auth = keys.check(token);
+        if (auth.status() == McpKeyService.Status.INVALID) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .header(HttpHeaders.WWW_AUTHENTICATE, "Bearer realm=\"env-hub-mcp\"")
                     .body(server.error(null, -32001, Messages.get("ai.mcp.keyInvalid")));
+        }
+        if (auth.status() == McpKeyService.Status.FORBIDDEN) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(server.error(null, -32001, Messages.get("ai.mcp.creatorNoAiUse")));
         }
         JsonNode message;
         try {
@@ -87,7 +91,7 @@ public class McpController {
             // 2025-06-18 起规范去掉了批量请求
             return ResponseEntity.badRequest().body(server.error(null, McpServer.INVALID_REQUEST, Messages.get("ai.mcp.noBatch")));
         }
-        McpKeyService.McpPrincipal p = principal.get();
+        McpKeyService.McpPrincipal p = auth.principal();
         Optional<JsonNode> response = AiSecurity.runAs(p.authentication(), () -> server.handle(message, p));
         if (response.isEmpty()) {
             return ResponseEntity.accepted().build();

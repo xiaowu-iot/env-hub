@@ -48,6 +48,8 @@ import java.util.Optional;
 public class McpKeyService {
 
     static final String PREFIX = "ehm_";
+    /** 用 MCP 要求创建人仍有的权限点（和网页上用 AI 助手一样） */
+    static final String AI_USE = "ai:use";
     private static final Duration TOUCH_INTERVAL = Duration.ofMinutes(1);
 
     private final McpKeyRepository repository;
@@ -82,6 +84,23 @@ public class McpKeyService {
      */
     public record McpPrincipal(long keyId, String keyName, long userId, String username, boolean allowWrite,
                                PlatformAuthentication authentication) {
+    }
+
+    /** 校验结果：{@link Status#INVALID} 回 401，{@link Status#FORBIDDEN} 回 403。 */
+    public enum Status {
+        OK,
+        /** 密钥不存在、已删除、过期，创建人已停用，或绑定组织已不在创建人范围内 */
+        INVALID,
+        /** 密钥有效，但创建人已经没有使用 AI 的权限 */
+        FORBIDDEN
+    }
+
+    /**
+     * @param principal 只在 {@link Status#OK} 时有值
+     */
+    public record AuthResult(Status status, McpPrincipal principal) {
+        static final AuthResult INVALID = new AuthResult(Status.INVALID, null);
+        static final AuthResult FORBIDDEN = new AuthResult(Status.FORBIDDEN, null);
     }
 
     /**
@@ -162,38 +181,50 @@ public class McpKeyService {
     }
 
     /**
-     * 校验请求带的密钥，通过时返回执行身份。无效、过期、创建人停用、绑定组织已不在创建人范围内都返回空。
+     * 校验请求带的密钥，通过时返回执行身份。无效、过期、创建人停用、绑定组织已不在创建人范围内、
+     * 创建人已没有 {@value #AI_USE} 都返回空。
      */
     public Optional<McpPrincipal> authenticate(String token) {
+        return Optional.ofNullable(check(token).principal());
+    }
+
+    /**
+     * 校验请求带的密钥。每次请求都按创建人现在的状态查：停用了算无效（401）；还在，但角色里已经去掉了
+     * {@value #AI_USE}，算没有权限（403）。工具各自要求的权限点在列工具、调工具时再按创建人的权限过滤。
+     */
+    public AuthResult check(String token) {
         if (token == null || !token.startsWith(PREFIX) || token.length() > 128) {
-            return Optional.empty();
+            return AuthResult.INVALID;
         }
         Optional<McpKey> found = cache.get(hash(token), h -> repository.findByKeyHash(h));
         if (found.isEmpty()) {
-            return Optional.empty();
+            return AuthResult.INVALID;
         }
         McpKey k = found.get();
         Instant now = clock.instant();
         if (k.getExpiresAt() != null && !now.isBefore(k.getExpiresAt())) {
-            return Optional.empty();
+            return AuthResult.INVALID;
         }
         Optional<AuthorityCache.UserAuthority> creator = authorities.get(k.getUserId())
                 .filter(AuthorityCache.UserAuthority::enabled);
         if (creator.isEmpty()) {
-            return Optional.empty();
+            return AuthResult.INVALID;
         }
         AuthorityCache.UserAuthority u = creator.get();
         boolean allOrgs = k.getOrgId() == null;
         if (allOrgs ? !u.superAdmin() : !u.superAdmin() && !hierarchy.contains(u.orgId(), k.getOrgId())) {
             // 创建人后来调了组织或降了权，密钥不能比他现在的范围更大
-            return Optional.empty();
+            return AuthResult.INVALID;
+        }
+        if (!u.has(AI_USE)) {
+            return AuthResult.FORBIDDEN;
         }
         String username = u.username() + "@mcp";
         AuthPrincipal principal = new AuthPrincipal(u.userId(), username, k.getName(),
                 allOrgs ? u.orgId() : k.getOrgId(), allOrgs, 0L);
         touch(k.getId(), now);
-        return Optional.of(new McpPrincipal(k.getId(), k.getName(), u.userId(), username, k.isAllowWrite(),
-                new PlatformAuthentication(principal, null, u.authorities())));
+        return new AuthResult(Status.OK, new McpPrincipal(k.getId(), k.getName(), u.userId(), username,
+                k.isAllowWrite(), new PlatformAuthentication(principal, null, u.authorities())));
     }
 
     private void touch(long keyId, Instant now) {
