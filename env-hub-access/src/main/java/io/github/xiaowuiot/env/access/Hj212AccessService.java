@@ -34,7 +34,10 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 
 /**
  * HJ 212 接入服务：启动协议库的 {@link Hj212Server}，把会话、上行数据、激活、密钥接到平台上。
@@ -65,6 +68,7 @@ public final class Hj212AccessService implements SmartLifecycle {
     private final UplinkPublisher uplink;
     private final Hj212Server server;
     private volatile boolean running;
+    private final List<Consumer<Channel>> connectListeners = new CopyOnWriteArrayList<>();
 
     public Hj212AccessService(AccessProperties props, EventBus bus, DeviceStore registry, KeyVault vault,
                               ActivationService activation, Optional<RuntimeSettings> settings,
@@ -126,6 +130,9 @@ public final class Hj212AccessService implements SmartLifecycle {
                     // 装在报文监视之后：插在切帧处理器紧后面，挂起的报文放行时才经过报文监视
                     gate.install(channel);
                 }
+                for (Consumer<Channel> l : connectListeners) {
+                    l.accept(channel);
+                }
             }
 
             @Override
@@ -150,6 +157,11 @@ public final class Hj212AccessService implements SmartLifecycle {
 
     public MultiSessionManager sessions() {
         return sessions;
+    }
+
+    /** 每条连接建立时回调（往流水线里插处理器用），在 IO 线程上。 */
+    public void onConnect(Consumer<Channel> listener) {
+        connectListeners.add(listener);
     }
 
     public Hj212CommandSender commandSender() {

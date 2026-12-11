@@ -311,6 +311,13 @@ public final class JdbcDeviceStore implements DeviceStore, AutoCloseable {
     }
 
     @Override
+    public void passwordChanged(String mn, String password) {
+        cache.asMap().computeIfPresent(mn, (k, old) -> old.isDone() && !old.isCompletedExceptionally()
+                && old.join().isPresent() ? CompletableFuture.completedFuture(old.join().map(p -> p.withPassword(password)))
+                : old);
+    }
+
+    @Override
     public void restore(DeviceProfile p) {
         Runnable write = () -> {
             jdbc.update("update eh_dau set password_enc = ?, encrypt_mode = ?, site_id = ?, auto_created = ?, "

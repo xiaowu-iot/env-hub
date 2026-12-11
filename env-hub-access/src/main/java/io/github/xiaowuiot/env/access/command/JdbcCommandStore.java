@@ -2,6 +2,7 @@ package io.github.xiaowuiot.env.access.command;
 
 import io.github.xiaowuiot.env.access.store.AsyncWriter;
 import io.github.xiaowuiot.env.access.store.Db;
+import io.github.xiaowuiot.env.core.common.Ids;
 import io.netty.util.concurrent.FastThreadLocalThread;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -43,6 +44,66 @@ public final class JdbcCommandStore implements CommandStore {
             } catch (ExecutionException | TimeoutException e) {
                 log.warn("等命令记录写库超时：{}", e.toString());
             }
+        }
+    }
+
+    @Override
+    public void progress(Progress p) {
+        writer.submit("更新命令进度", () -> jdbc.update(
+                "update eh_command_record set qn = coalesce(?, qn), status = ?, qn_rtn = coalesce(?, qn_rtn), "
+                        + "data_count = ?, accepted_at = coalesce(?, accepted_at) where id = ? "
+                        + "and status in ('SENT', 'ACCEPTED', 'RECEIVING')",
+                p.qn(), p.status(), p.qnRtn(), p.dataCount(), Db.toDb(p.acceptedAt()), p.id()));
+    }
+
+    @Override
+    public void event(Event e) {
+        writer.submit("写命令时间线", () -> jdbc.update(
+                "insert into eh_command_event (id, command_id, at, kind, summary, data) values (?, ?, ?, ?, ?, ?)",
+                Ids.next(), e.commandId(), Db.toDb(e.at()), e.kind(), Db.cut(e.summary(), 255),
+                e.data() == null || e.data().isEmpty() ? null : json(e.data())));
+    }
+
+    /** 执行成功后同步台账：只改有值的字段，取值不是数字的不写。 */
+    @Override
+    public void applied(String mn, String cn, Map<String, String> params, Long clockOffsetMs) {
+        writer.submit("同步数采仪档案", () -> {
+            switch (cn) {
+                case "1000" -> {
+                    Integer over = number(params.get("OverTime"));
+                    Integer re = number(params.get("ReCount"));
+                    if (over != null && re != null) {
+                        jdbc.update("update eh_dau set timeout_sec = ?, retries = ?, version = version + 1 where mn = ?",
+                                over, re, mn);
+                    }
+                }
+                case "1062" -> {
+                    Integer v = number(params.get("RtdInterval"));
+                    if (v != null) {
+                        jdbc.update("update eh_dau set rtd_interval = ?, version = version + 1 where mn = ?", v, mn);
+                    }
+                }
+                case "1064" -> {
+                    Integer v = number(params.get("MinInterval"));
+                    if (v != null) {
+                        jdbc.update("update eh_dau set min_interval = ?, version = version + 1 where mn = ?", v, mn);
+                    }
+                }
+                default -> {
+                }
+            }
+            if (clockOffsetMs != null) {
+                jdbc.update("update eh_device_state set clock_offset_ms = ? where dau_id in "
+                        + "(select id from eh_dau where mn = ?)", clockOffsetMs, mn);
+            }
+        });
+    }
+
+    private static Integer number(String s) {
+        try {
+            return s == null ? null : Integer.valueOf(s.trim());
+        } catch (NumberFormatException e) {
+            return null;
         }
     }
 

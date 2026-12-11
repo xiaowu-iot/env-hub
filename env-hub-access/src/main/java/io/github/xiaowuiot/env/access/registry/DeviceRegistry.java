@@ -51,6 +51,11 @@ public class DeviceRegistry implements DeviceStore {
     }
 
     @Override
+    public void passwordChanged(String mn, String password) {
+        devices.computeIfPresent(mn, (k, p) -> p.withPassword(password));
+    }
+
+    @Override
     public void restore(DeviceProfile profile) {
         devices.put(profile.mn(), profile);
     }

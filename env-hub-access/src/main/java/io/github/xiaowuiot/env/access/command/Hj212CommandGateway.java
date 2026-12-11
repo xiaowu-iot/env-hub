@@ -47,6 +47,7 @@ public class Hj212CommandGateway implements CommandGateway {
     private static final DateTimeFormatter SK_TIME = DateTimeFormatter.ofPattern("yyyyMMddHHmmssSSS");
     private static final ZoneId GMT8 = ZoneId.of("Asia/Shanghai");
     private static final String MASKED = "****************";
+    private static final DateTimeFormatter SYSTEM_TIME = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
 
     private final Hj212AccessService access;
     private final DeviceStore registry;
@@ -57,6 +58,7 @@ public class Hj212CommandGateway implements CommandGateway {
     private final CommandStore records;
     private final Duration defaultTimeout;
     private final boolean autoRotate;
+    private final CommandTimeline timeline;
 
     public Hj212CommandGateway(Hj212AccessService access, DeviceStore registry, KeyVault vault,
                                ActivationService activation, EventBus bus, Clock clock, CommandStore records,
@@ -70,7 +72,15 @@ public class Hj212CommandGateway implements CommandGateway {
         this.records = records;
         this.defaultTimeout = defaultTimeout == null ? DEFAULT_TIMEOUT : defaultTimeout;
         this.autoRotate = autoRotate;
+        this.timeline = new CommandTimeline(records, clock);
         access.onKeyRequest(this::onKeyRequest);
+        // 每条连接插上时间线的取样点（看 9011、回传数据、重发）
+        access.onConnect(ch -> timeline.install(ch.pipeline()));
+    }
+
+    /** 时间线（测试用）。 */
+    CommandTimeline timeline() {
+        return timeline;
     }
 
     @Override
@@ -96,7 +106,29 @@ public class Hj212CommandGateway implements CommandGateway {
         if (params != null) {
             req.params(params);
         }
-        return dispatch(mn, cn, mask(params), () -> access.commandSender().send(req), origin);
+        Map<String, String> raw = params == null ? Map.of() : Map.copyOf(params);
+        return dispatch(mn, cn, mask(params), () -> access.commandSender().send(req), origin, raw);
+    }
+
+    @Override
+    public Submitted changePassword(String mn, String newPassword, Origin origin) {
+        if (newPassword == null || newPassword.isEmpty()) {
+            throw new BizException(CommonError.BAD_REQUEST);
+        }
+        if (access.sessions().get(mn) == null) {
+            throw new BizException(CommonError.DEVICE_OFFLINE);
+        }
+        Hj212Request req = Hj212Request.of(mn, Hj212Commands.SET_PASSWORD).param("NewPW", newPassword)
+                .execTimeoutSeconds((int) Math.max(1, defaultTimeout.toSeconds()));
+        Submitted s = dispatch(mn, Hj212Commands.SET_PASSWORD, mask(Map.of("NewPW", newPassword)),
+                () -> access.commandSender().send(req), origin, null);
+        // 9012 成功（在 IO 线程上）：接入层马上按新密码校验，现场机紧接着就会用新密码上报
+        s.result().thenAccept(r -> {
+            if (r.success()) {
+                registry.passwordChanged(mn, newPassword);
+            }
+        });
+        return s;
     }
 
     @Override
@@ -173,33 +205,58 @@ public class Hj212CommandGateway implements CommandGateway {
      */
     private Submitted dispatch(String mn, String cn, Map<String, String> payload,
                                Supplier<CompletableFuture<Hj212CommandSender.Result>> sender, Origin origin) {
+        return dispatch(mn, cn, payload, sender, origin, null);
+    }
+
+    /**
+     * @param raw 下发的原始参数（执行成功后同步台账用），不需要同步的为空
+     */
+    private Submitted dispatch(String mn, String cn, Map<String, String> payload,
+                               Supplier<CompletableFuture<Hj212CommandSender.Result>> sender, Origin origin,
+                               Map<String, String> raw) {
         Origin o = origin == null ? Origin.SYSTEM : origin;
         long id = Ids.next();
         Instant sentAt = clock.instant();
-        CompletableFuture<Hj212CommandSender.Result> sent = sender.get();
+        // 先登记时间线再发：现场机可能马上就回 9011
+        timeline.track(id, mn, cn);
+        CompletableFuture<Hj212CommandSender.Result> sent;
+        try {
+            sent = sender.get();
+        } catch (RuntimeException e) {
+            timeline.forget(id);
+            throw e;
+        }
         DeviceRef ref = registry.resolve(mn);
         Session s = access.sessions().get(mn);
         String version = s == null ? null : Versions.name((Integer) s.getAttribute(Hj212CommandSender.ATTR_VERSION));
         records.sent(new CommandStore.NewCommand(id, ref.dauId(), mn, cn, version, payload, o.source().name(),
                 o.operator(), sentAt));
+        timeline.sent(id, sentAt, payload);
         publish(mn, id, cn, null, "SENT");
         CompletableFuture<CommandResult> result = sent.handle((r, e) -> {
             Instant now = clock.instant();
             if (e == null) {
                 CommandResult cr = toResult(id, r);
                 Integer qnRtn = r.notified || r.sendTimes == 0 ? null : r.qnRtn;
+                Instant accepted = r.qnRtn == Hj212Commands.QN_READY ? timeline.acceptedAt(id, now) : null;
+                timeline.finish(id, finalKind(cr, r), finalSummary(r), finalData(r));
                 records.finished(new CommandStore.Finished(id, r.qn, cr.status(), qnRtn, r.exeRtn, r.sendTimes,
-                        cr.data().size(), null, r.qnRtn == Hj212Commands.QN_READY ? now : null, now));
+                        cr.data().size(), null, accepted, now));
+                if (cr.success() && raw != null) {
+                    records.applied(mn, cn, raw, clockOffset(cn, raw, cr, now));
+                }
                 publish(mn, id, cn, cr.qn(), cr.status());
                 return cr;
             }
             Throwable cause = e instanceof CompletionException && e.getCause() != null ? e.getCause() : e;
             if (cause instanceof TimeoutException) {
+                timeline.finish(id, "TIMEOUT", String.valueOf(cause.getMessage()), null);
                 records.finished(new CommandStore.Finished(id, null, "TIMEOUT", null, null, 0, 0,
                         cause.getMessage(), null, now));
                 publish(mn, id, cn, null, "TIMEOUT");
                 return new CommandResult(id, null, "TIMEOUT", null, null, List.of());
             }
+            timeline.finish(id, "ERROR", String.valueOf(cause.getMessage()), null);
             records.finished(new CommandStore.Finished(id, null, "ERROR", null, null, 0, 0,
                     String.valueOf(cause.getMessage()), null, now));
             publish(mn, id, cn, null, "ERROR");
@@ -210,6 +267,44 @@ public class Hj212CommandGateway implements CommandGateway {
             throw cause instanceof RuntimeException re ? new CompletionException(re) : new CompletionException(cause);
         });
         return new Submitted(id, result);
+    }
+
+    /** 时间线的最后一步：收到 9012（或 9013 通知应答）记 EXE_RTN；被拒绝的 9011 已经记过，不再记。 */
+    private static String finalKind(CommandResult cr, Hj212CommandSender.Result r) {
+        if (r.notified || r.exeRtn != null) {
+            return "EXE_RTN";
+        }
+        return null;
+    }
+
+    private static String finalSummary(Hj212CommandSender.Result r) {
+        return r.notified ? "CN=" + Hj212Commands.NOTIFY_ACK : "ExeRtn=" + r.exeRtn;
+    }
+
+    private static Map<String, String> finalData(Hj212CommandSender.Result r) {
+        return r.notified ? Map.of("CN", Hj212Commands.NOTIFY_ACK)
+                : r.exeRtn == null ? null : Map.of("ExeRtn", String.valueOf(r.exeRtn));
+    }
+
+    /**
+     * 1011 提取现场机时间（不带 PolId，即数采仪本身）：现场机时间减平台时间，毫秒。现场机时间按协议时区（北京时间）。
+     */
+    static Long clockOffset(String cn, Map<String, String> params, CommandResult cr, Instant now) {
+        if (!Hj212Commands.GET_TIME.equals(cn) || params.containsKey("PolId")) {
+            return null;
+        }
+        for (Map<String, String> d : cr.data()) {
+            String t = d.get("SystemTime");
+            if (t != null && t.length() >= 14) {
+                try {
+                    Instant device = LocalDateTime.parse(t.substring(0, 14), SYSTEM_TIME).atZone(GMT8).toInstant();
+                    return Duration.between(now, device).toMillis();
+                } catch (java.time.format.DateTimeParseException e) {
+                    return null;
+                }
+            }
+        }
+        return null;
     }
 
     private static CommandResult toResult(long id, Hj212CommandSender.Result r) {

@@ -8,4 +8,6 @@ public interface InstrumentRepository extends JpaRepository<Instrument, Long>, J
     boolean existsBySn(String sn);
 
     boolean existsByDauId(Long dauId);
+
+    java.util.List<Instrument> findByDauId(Long dauId);
 }

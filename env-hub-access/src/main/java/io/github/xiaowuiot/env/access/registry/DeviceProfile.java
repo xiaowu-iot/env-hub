@@ -30,6 +30,11 @@ public record DeviceProfile(long dauId, String mn, String password, EncryptMode 
                 hardwareSn, createdAt);
     }
 
+    public DeviceProfile withPassword(String newPassword) {
+        return new DeviceProfile(dauId, mn, newPassword, encrypt, siteId, siteName, orgId, detectedVersion, autoCreated,
+                status, hardwareSn, createdAt);
+    }
+
     public boolean passwordMatches(String pw) {
         return password == null || password.isEmpty() || password.equals(pw);
     }

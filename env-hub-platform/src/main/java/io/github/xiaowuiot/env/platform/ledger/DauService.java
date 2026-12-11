@@ -474,6 +474,47 @@ public class DauService {
         return new CommandRef(null);
     }
 
+    /** 改访问密码的后续（9012 成功后更新台账）：命令结果在 IO 线程上完成，写库挪到这里 */
+    private final java.util.concurrent.Executor followUp = java.util.concurrent.Executors.newThreadPerTaskExecutor(
+            Thread.ofVirtual().name("eh-dau-password-", 0).factory());
+
+    /**
+     * 改访问密码（1072）：下发新密码，现场机回 9012 执行成功后才更新台账里的密码（接入层同时改用新密码校验）；
+     * 被拒绝、执行失败、超时都不改。新密码不进命令记录、日志和审计。
+     */
+    public CommandRef changePassword(long id, String newPassword) {
+        Dau d = loadReadOnly(id);
+        CommandGateway g = gateway.getIfAvailable();
+        if (g == null) {
+            throw new BizException(CommonError.UNAVAILABLE);
+        }
+        long dauId = d.getId();
+        String mn = d.getMn();
+        CommandGateway.Submitted s = g.changePassword(mn, newPassword,
+                new CommandGateway.Origin(CommandGateway.Source.WEB, SecurityContexts.operatorName()));
+        s.result().thenAcceptAsync(r -> {
+            if (r.success()) {
+                savePassword(dauId, mn, newPassword);
+            } else {
+                log.info("数采仪 {} 修改访问密码没有成功（{}），台账不改", mn, r.status());
+            }
+        }, followUp);
+        return new CommandRef(s.commandId());
+    }
+
+    /** 9012 成功后更新台账（MN 期间被改过的不动），再让接入层的缓存失效，以库里的为准。 */
+    void savePassword(long dauId, String mn, String newPassword) {
+        try {
+            daus.findById(dauId).filter(x -> mn.equals(x.getMn())).ifPresent(x -> {
+                x.setPasswordEnc(secrets.seal(SecretField.DAU_PASSWORD, x.getId(), newPassword));
+                daus.save(x);
+            });
+            support.invalidateAfterCommit(mn);
+        } catch (RuntimeException e) {
+            log.warn("数采仪 {} 的新访问密码写库失败：{}", mn, e.toString());
+        }
+    }
+
     /** 平台主动换钥：下发 1014 到这台数采仪当前的连接，返回命令记录 ID。 */
     public CommandRef rotateKey(long id) {
         Dau d = loadReadOnly(id);

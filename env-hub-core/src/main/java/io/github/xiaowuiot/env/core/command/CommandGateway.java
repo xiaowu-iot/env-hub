@@ -91,6 +91,16 @@ public interface CommandGateway {
      */
     Submitted rotateKey(String mn, Origin origin);
 
+    /**
+     * 修改现场机访问密码（1072）：下发 NewPW，现场机回 9012 执行成功后接入层马上改用新密码校验；台账里的密码由调用方
+     * 在成功后更新，失败不改。新密码不出现在命令记录、日志和返回值里。
+     *
+     * @throws BizException 不在线
+     */
+    default Submitted changePassword(String mn, String newPassword, Origin origin) {
+        throw new UnsupportedOperationException("changePassword");
+    }
+
     /** 现在在线、等着赋码的 2025 数采仪（发了 1001、MN 为空）。 */
     List<ActivationCandidate> pendingActivations();
 
