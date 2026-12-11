@@ -611,6 +611,13 @@ public class ForwardAdminService {
         if (!form.end().isAfter(form.begin())) {
             throw BizException.i18n(CommonError.BAD_REQUEST, "forward.form.range");
         }
+        java.time.Duration span = java.time.Duration.between(form.begin(), form.end());
+        for (DataType type : DataType.parse(String.join(",", form.dataTypes()))) {
+            if (span.compareTo(type.maxSpan()) > 0) {
+                throw BizException.i18n(CommonError.BAD_REQUEST, "forward.form.span", type.name(),
+                        type.maxSpan().toDays());
+            }
+        }
         DataScope scope = scope();
         Set<Long> wanted = form.dauIds() == null || form.dauIds().isEmpty() ? null : Set.copyOf(form.dauIds());
         List<ForwardBinding> list = bindings.findByTargetId(targetId).stream().filter(ForwardBinding::isEnabled)

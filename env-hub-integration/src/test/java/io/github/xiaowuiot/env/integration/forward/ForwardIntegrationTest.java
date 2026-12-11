@@ -85,6 +85,8 @@ class ForwardIntegrationTest {
     private StatStore statStore;
     @Autowired
     private ForwardService forward;
+    @Autowired
+    private HistoryReader history;
 
     private final List<FakeUpstream> upstreams = new ArrayList<>();
     private final String s = Integer.toString(ThreadLocalRandom.current().nextInt(100_000, 999_999));
@@ -93,6 +95,25 @@ class ForwardIntegrationTest {
     @AfterEach
     void tearDown() {
         upstreams.forEach(FakeUpstream::close);
+    }
+
+    @Test
+    void historyReaderStopsAtTheRequestedNumberOfTimes() throws Exception {
+        token = login();
+        Dau dau = dau("2017", "123456", null, null);
+        Instant h0 = Instant.parse("2026-03-01T00:00:00Z");
+        List<StatRow> rows = new ArrayList<>();
+        for (int i = 0; i < 6; i++) {
+            rows.add(row(dau, h0.plus(Duration.ofHours(i)), "w01018", String.valueOf(40 + i)));
+            rows.add(row(dau, h0.plus(Duration.ofHours(i)), "w21003", "1." + i));
+        }
+        statStore.write(rows);
+        List<HistoryReader.Record> got = history.read(dau.id(), ForwardTypes.DataType.HOUR, h0,
+                h0.plus(Duration.ofDays(1)), 3);
+        // 只取前 3 个时刻，每个时刻的因子都完整
+        assertThat(got).extracting(HistoryReader.Record::dataTime).containsExactly(h0, h0.plus(Duration.ofHours(1)),
+                h0.plus(Duration.ofHours(2)));
+        assertThat(got).allSatisfy(r -> assertThat(r.values()).containsOnlyKeys("w01018", "w21003"));
     }
 
     // ======================= 重组：2017 → 2025 加密 =======================
@@ -239,6 +260,13 @@ class ForwardIntegrationTest {
         Hj212CommandSender.Result rejected = upstream.request(Hj212Request.of(up, "3011"));
         assertThat(rejected.qnRtn).isEqualTo(2);
 
+        // 时间段超过上限（小时数据 1 年）：条件错误，不去扫大段分表
+        Hj212CommandSender.Result tooLong = upstream.request(Hj212Request.of(up, "2061")
+                .param("BeginTime", "20200101000000").param("EndTime", "20260601090000"));
+        assertThat(tooLong.qnRtn).isEqualTo(1);
+        assertThat(tooLong.exeRtn).isEqualTo(3);
+        assertThat(tooLong.data).isEmpty();
+
         // 上级下发新密钥：用旧密钥加密的 1014，本平台回 9011、保存、9012
         Hj212CommandSender.Result rotate = upstream.request(Hj212Request.of(up, "1014")
                 .param("SKCreateTime", "20261211100000000").param("NewSK", K2));
@@ -353,6 +381,9 @@ class ForwardIntegrationTest {
                 .containsExactly("20260501080000", "20260501090000");
         // 2017 没有 RF
         assertThat(replayed).noneMatch(Hj212Packet::isRefill);
+        // 时间段有上限：实时、分钟 31 天
+        call(HttpMethod.POST, "/api/v1/forward/targets/" + target + "/replay", Map.of("dataTypes", List.of("RTD"),
+                "begin", "2026-01-01T00:00:00Z", "end", "2026-03-01T00:00:00Z"), 400);
     }
 
     // ======================= 等 9014 超时 =======================

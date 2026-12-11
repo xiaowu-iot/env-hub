@@ -116,6 +116,9 @@ eh:
     push:
       enabled: true
       max-attempts: 10
+      # Kafka 目标只能连这里列出的集群（host:port，和目标里填的一致）；不列表示不允许 Kafka 目标。
+      # Kafka 客户端会按 broker 返回的元数据去连别的地址，这一步没法做出站检查，所以只放行信任的集群
+      # kafka-allowed-servers: [kafka1.example.com:9092, kafka2.example.com:9092]
     # 推送 / HJ 212 转发的出站地址检查：本机回环、链路本地（含云主机元数据地址）默认禁止，内网默认允许
     # outbound:
     #   allow-private: false          # 部署在公有云时建议关掉内网，再用 allow-cidrs 精确放行

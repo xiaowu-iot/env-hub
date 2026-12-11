@@ -83,6 +83,11 @@ public class IntegrationProperties {
         private int replayMaxDays = 31;
         /** 按时段补推一次最多推几条，超过截断。 */
         private int replayMaxMessages = 50_000;
+        /**
+         * 允许的 Kafka 集群地址（host:port，和目标里 bootstrapServers 写的一致，不区分大小写）。Kafka 客户端会按 broker
+         * 返回的元数据去连别的地址，这一步挂不上出站检查，所以 Kafka 目标只能连管理员在配置里列出的集群；空表示不允许 Kafka 目标。
+         */
+        private List<String> kafkaAllowedServers = new ArrayList<>();
     }
 
     @Data
