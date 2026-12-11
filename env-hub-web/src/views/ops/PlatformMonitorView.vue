@@ -8,6 +8,7 @@ import EChart from '@/components/chart/EChart.vue'
 import type { ChartOption } from '@/components/chart/echarts'
 import StatCard from '@/components/common/StatCard.vue'
 import { formatBytes, formatDuration, formatNumber, formatTime } from '@/utils/format'
+import { escapeHtml } from '@/utils/html'
 
 /**
  * 平台监控：本节点的 CPU、内存、线程，数采仪连接和会话，推送积压，三方通信链路状态，以及最近一段时间的
@@ -109,9 +110,9 @@ function lineChart(
         if (!list.length) return ''
         const lines = list.map((p) => {
           const fmt = axis[series[p.seriesIndex]?.yAxisIndex ?? 0] ?? String
-          return `${p.marker}${p.seriesName}: ${fmt(p.value)}`
+          return `${p.marker}${escapeHtml(p.seriesName)}: ${escapeHtml(fmt(p.value))}`
         })
-        return [list[0]!.axisValue, ...lines].join('<br/>')
+        return [escapeHtml(list[0]!.axisValue), ...lines].join('<br/>')
       },
     },
     legend: { top: 0, right: 0, itemWidth: 14, itemHeight: 8, textStyle: { fontSize: 12 } },

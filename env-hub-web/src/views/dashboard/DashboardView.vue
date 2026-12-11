@@ -16,6 +16,7 @@ import SiteMarkers from '@/components/map/SiteMarkers.vue'
 import CommandRecordTable from '@/components/command/CommandRecordTable.vue'
 import CommandDetailDialog from '@/components/command/CommandDetailDialog.vue'
 import { formatRate, SITE_STATE_COLOR, SITE_STATES } from '@/utils/data'
+import { escapeParams } from '@/utils/html'
 import { forwardApi } from '@/api/forward'
 import type { Alarm } from '@/types/alarm'
 import type { ForwardSummary } from '@/types/forward'
@@ -98,7 +99,10 @@ const arrivalOption = computed<ChartOption>(() => {
         const p = (params as { dataIndex: number }[])[0]
         const h = p ? hours[p.dataIndex] : undefined
         return h
-          ? t('dashboard.arrivalTip', { hour: String(h.hour).padStart(2, '0'), rate: pct(h.rate) })
+          ? t(
+              'dashboard.arrivalTip',
+              escapeParams({ hour: String(h.hour).padStart(2, '0'), rate: pct(h.rate) }),
+            )
           : ''
       },
     },

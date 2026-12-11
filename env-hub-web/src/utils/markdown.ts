@@ -1,11 +1,9 @@
+import { escapeHtml } from './html'
+
 /**
  * 极简 Markdown 渲染（模型回答用）：标题、粗体、行内代码、代码块、列表、表格、段落。
  * 先整体转义 HTML 再加标签，模型输出里的任何 HTML 都不会被执行。
  */
-function escape(text: string): string {
-  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
-}
-
 function inline(text: string): string {
   return text
     .replace(/`([^`]+)`/g, '<code>$1</code>')
@@ -15,7 +13,7 @@ function inline(text: string): string {
 
 export function renderMarkdown(source: string | null | undefined): string {
   if (!source) return ''
-  const lines = escape(source).split(/\r?\n/)
+  const lines = escapeHtml(source).split(/\r?\n/)
   const out: string[] = []
   let list: 'ul' | 'ol' | null = null
   let code = false
