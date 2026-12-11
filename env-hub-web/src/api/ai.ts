@@ -81,6 +81,11 @@ export const aiApi = {
   actions: (q: { status?: ActionStatus; tool?: string } & PageParams) =>
     http.get<Page<ActionView>>('/ai/actions', q),
   action: (id: Id) => http.get<ActionView>(`/ai/actions/${id}`),
+  /** 当前用户能处理的待确认动作有几个（菜单角标用，出错不弹提示） */
+  pendingActionCount: () =>
+    http
+      .get<Page<ActionView>>('/ai/actions', { status: 'PENDING', page: 1, size: 1 }, { silent: true })
+      .then((p) => p.total),
   /** overrides 只能改 editableFields 里的字段 */
   confirmAction: (id: Id, overrides?: Record<string, unknown>) =>
     http.post<ActionView>(`/ai/actions/${id}/confirm`, overrides ? { overrides } : undefined, {

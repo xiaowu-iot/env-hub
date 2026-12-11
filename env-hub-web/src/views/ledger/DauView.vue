@@ -41,7 +41,7 @@ const activations = useList(() => activationApi.list(), { immediate: false })
 const pending = useList(() => pendingDeviceApi.list(), { immediate: false })
 const showIgnored = ref(false)
 
-/** 待激活、未登记靠轮询刷新（M1 没有 WebSocket） */
+/** 待激活、未登记定时轮询刷新 */
 useInterval(
   () => {
     if (!canSeePending.value) return

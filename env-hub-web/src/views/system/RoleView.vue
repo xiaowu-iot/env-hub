@@ -6,9 +6,14 @@ import { roleApi } from '@/api/system'
 import { useList } from '@/composables/useTable'
 import { useFormDialog } from '@/composables/useFormDialog'
 import { confirmAction } from '@/composables/useConfirm'
+import { usePermission } from '@/composables/usePermission'
 import type { PermissionView, RoleForm, RoleView } from '@/types/system'
+import GlobalOnlyNotice from '@/components/common/GlobalOnlyNotice.vue'
 
 const { t, te } = useI18n()
+/** 角色是全平台共用的：受组织范围限制的管理员（包括拿到内置「管理员」角色的）只能看，后端同样限制 */
+const { canGlobal } = usePermission()
+const manage = computed(() => canGlobal('role:manage'))
 /** 权限点、模块名按编码取翻译，没有翻译的（后端新增的）回退到后端给的名称 */
 const permissionLabel = (p: PermissionView) =>
   te(`system.permission.${p.code}`) ? t(`system.permission.${p.code}`) : p.name
@@ -86,10 +91,11 @@ onMounted(async () => {
 
 <template>
   <div class="eh-page">
+    <GlobalOnlyNotice permission="role:manage" />
     <div class="eh-card eh-table-card">
-      <div class="eh-toolbar">
+      <div v-if="manage" class="eh-toolbar">
         <div class="eh-toolbar__left">
-          <el-button v-permission="'role:manage'" type="primary" @click="dialog.open()">
+          <el-button type="primary" @click="dialog.open()">
             <el-icon><Plus /></el-icon>
             {{ t('system.role.add') }}
           </el-button>
@@ -113,18 +119,12 @@ onMounted(async () => {
             </span>
           </template>
         </el-table-column>
-        <el-table-column :label="t('common.label.actions')" width="120" fixed="right">
+        <el-table-column v-if="manage" :label="t('common.label.actions')" width="120" fixed="right">
           <template #default="{ row }">
-            <el-button v-permission="'role:manage'" link type="primary" @click="edit(row as RoleView)">
+            <el-button link type="primary" @click="edit(row as RoleView)">
               {{ t('common.action.edit') }}
             </el-button>
-            <el-button
-              v-if="!row.builtin"
-              v-permission="'role:manage'"
-              link
-              type="danger"
-              @click="remove(row as RoleView)"
-            >
+            <el-button v-if="!row.builtin" link type="danger" @click="remove(row as RoleView)">
               {{ t('common.action.delete') }}
             </el-button>
           </template>

@@ -2,10 +2,19 @@ name: ci
 
 # 后端测试 + 前端检查和构建，最后把前端打进 jar 再跑一遍完整构建。
 # 协议库 iot-protocols 还没发布到 Maven 中央仓库时，先按根 pom 里 iot-protocols.version 对应的标签取源码装到本地仓库。
+# 只改了官网、文档、Markdown 的提交不跑（官网由 pages.yml 发布）。
 
 on:
   push:
+    paths-ignore:
+      - 'site/**'
+      - 'docs/**'
+      - '**.md'
   pull_request:
+    paths-ignore:
+      - 'site/**'
+      - 'docs/**'
+      - '**.md'
 
 permissions:
   contents: read
@@ -50,13 +59,14 @@ jobs:
       - name: Install protocol library
         run: mvn -B -f .deps/iot-protocols/pom.xml -pl protocol-hj212 -am install -DskipTests
 
-      - name: Web lint, type check, i18n check, build
+      - name: Web lint, type check, i18n check, unit tests, build
         working-directory: env-hub-web
         run: |
           npm ci --no-audit --no-fund
           npm run lint
           npm run type-check
           npm run i18n:check
+          npm run test:unit
           npm run build
 
       # Testcontainers 的 MySQL 8 测试在 GitHub 的 Linux runner 上有 Docker，会真正跑

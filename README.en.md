@@ -115,7 +115,7 @@ docker compose -f docker/compose.yaml up -d      # single node + MySQL 8 (build 
 
 ## Features
 
-- **Device access**: mixed HJ 212 versions; sticky / partial packets, length in UTF-8 bytes, CRC; split packets grouped by MN + CN + PNUM + DataTime; several connections per MN; unregistered units auto-registered, held for review or rejected; 2025 SM4 encryption, key management, network activation, heartbeats, refill
+- **Device access**: mixed HJ 212 versions; sticky / partial packets, length in UTF-8 bytes, CRC; split packets grouped by MN + CN + PNUM + DataTime; several connections per MN; unregistered units auto-registered, held for review or rejected; 2025 SM4 encryption, key management, network activation, heartbeats, refill; when a field unit asks for time sync (1013), the platform sends its current time (1012)
 - **Ledger**: organizations, sites (wastewater, flue gas, ambient air, surface water, noise, dust…), DAUs, monitoring instruments (3019 unique device IDs), the Annex B factor dictionary plus custom factors, per-site factor units, decimals and limits
 - **Data**: real-time, minute, hourly, daily, running state, running time, raw data, noise, standard checks, furnace temperature and field device info (3020) all stored with every field kept; DataTime as the standard defines it; data flags interpreted per version; live board, site map, trends, multi-site queries and export
 - **Completeness and emissions**: Annex G hourly validity, negative / zero value correction, 75% daily validity, transmission and valid rates; Annex D hourly / daily emissions; a site × hour calendar with one-click backfill of missing hours, optional automatic backfill
@@ -145,9 +145,11 @@ Put the deployment configuration in `config/application.yml` next to the jar, co
 | `eh.hj212.unknown-device` | PENDING | Unregistered units: AUTO_CREATE / PENDING / REJECT |
 | `eh.hj212.key.*` | 90 days valid, reminder 7 days ahead | 2025 key lifetime and rotation grace period |
 | `eh.data.*-retention-days` | real-time 90 days, minute 400 days | Monitoring data retention; hourly and daily data are kept |
+| `eh.platform.retention.*` | see section 8 of the deployment guide | Retention of logs, command records, alarms, AI conversations and other records |
 | `eh.validity.*` | — | Missing-data cutoff, valid minutes for flue gas, oxygen-enriched sites, wastewater correction rules |
 | `eh.backfill.auto.enabled` | false | Automatic backfill |
 | `eh.integration.outbound.*` | loopback and link-local blocked | Outbound address check for push and forwarding |
+| `eh.integration.push.kafka-allowed-servers` | empty (no Kafka targets) | Kafka clusters that push targets may use |
 | `eh.ai.enabled` | false | Master switch for AI and MCP |
 | `spring.datasource.*` | H2 | Switch to MySQL 8 |
 
@@ -156,7 +158,7 @@ Put the deployment configuration in `config/application.yml` next to the jar, co
 | Document | Description |
 |---|---|
 | [Architecture](docs/en/architecture.md) | Modules, events, frame processing, data storage |
-| [Deployment](docs/en/deployment.md) | Single node, MySQL, Docker, reverse proxy, key files, secure defaults, retention |
+| [Deployment](docs/en/deployment.md) | Single node, MySQL, Docker, reverse proxy, key files, secure defaults, retention and limits |
 | [HJ 212 forwarding](docs/en/hj212-forward.md) | Pass-through and rebuild, cross-version flag mapping, resend and RF=1, history requests |
 | [Data push](docs/en/push.md) | Subscriptions, message format, templates, webhook signatures, reliable delivery |
 | [Open API](docs/en/open-api.md) | Tokens, endpoints, error codes |

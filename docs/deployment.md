@@ -103,12 +103,12 @@ Web 端口建议放在 Nginx 之类的反向代理后面，由它做 HTTPS。
 
 | 文件 | 加密什么 | 配置 |
 |---|---|---|
-| `master.key`（主密钥） | 数采仪的密钥和访问密码、模型 key | `eh.hj212.key.master-key-file` 可以指到别处 |
-| `integration.key` | 上级平台的密码和密钥、推送目标的密码和签名密钥 | 固定在 `{eh.data-dir}/keys/` |
+| `master.key`（主密钥） | 数采仪的密钥和访问密码、上级平台的密码和密钥、推送目标和通知渠道的地址令牌和密钥、模型 key | `eh.hj212.key.master-key-file` 可以指到别处 |
 | `jwt.key` | 登录令牌签名 | `eh.platform.security.jwt-secret` 可以直接给值 |
 
 - **`data/keys/` 和数据库分开备份。** 只拿到数据库解不出这些秘密；反过来，丢了密钥文件，库里对应的加密字段都解不开，只能重新录入。
-- 通知渠道（钉钉、企业微信、飞书、Webhook）的地址和加签密钥目前按原文存库，接口返回时打码；数据库本身要按敏感数据保管。
+- 通知渠道（钉钉、企业微信、飞书、Webhook）的地址、加签密钥和请求头的值同样用主密钥加密，接口返回时打码。早期版本按原文存的，启动后由后台任务逐行加密。
+- 早期版本的推送目标用过单独的 `integration.key`，现在不再生成。升级旧数据时把这个文件放在主密钥文件所在目录或 `{eh.data-dir}/keys/` 下，启动后旧密文在后台转成主密钥加密，之后就不再需要它。
 - 启动日志会打印主密钥指纹（SHA-256 前 8 位），平台监控页也能看到。
 
 ## 7. 安全相关的默认值
@@ -120,12 +120,16 @@ Web 端口建议放在 Nginx 之类的反向代理后面，由它做 HTTPS。
 | 通知 Webhook 的地址 | 禁止本机和内网 | 内网接收端用 `eh.platform.notify.outbound.allowed-hosts` 放行 |
 | 模型接口地址 | 禁止本机和内网 | 本机或内网的模型（如 Ollama）用 `eh.ai.outbound.allowed-hosts` 放行 |
 | AI 与 MCP | 关闭 | `eh.ai.enabled: true` 后才可用 |
+| Kafka 推送目标 | 不允许 | 在 `eh.integration.push.kafka-allowed-servers` 里列出信任的集群后才能建（见第 8 节） |
+| 全平台共用的配置 | 只有超级管理员能改 | 系统设置、角色、推送目标和订阅、转发上级平台和绑定、AI 模型、全组织的 MCP 密钥、全局报警规则（转发中断规则和顶级组织「全部」范围的规则）。受组织范围限制的用户（包括拿到内置「管理员」角色的下级组织管理员）只能查看（推送、转发只看到和本组织站点相关的部分），改会返回 403 |
 | 跨域 | 只放行开发用的 `http://localhost:5173` | 前后端分开部署时配 `eh.platform.web.cors-allowed-origins` |
 | 登录失败 | 同一账号连续 5 次锁 15 分钟，同一 IP 50 次 | `eh.platform.security.*`；在代理后面要先配好转发头（第 5 节） |
 
 ## 8. 保留期与上限
 
-会持续增长的数据都有保留期，过期的由平台的定时任务清理：
+### 保留期
+
+会持续增长的数据都有保留期。实时、分钟数据按整月删分表，转发队列由转发模块顺带清理；其余的由平台的清理任务每天凌晨分批删除（每批 `eh.platform.retention.batch-size` 行，默认 5000），只在持有租约的节点上跑，AI 关着时 AI 相关的表照样清。天数填 0 表示不清理。下表里 `retention.*` 是 `eh.platform.retention.*` 的简写。
 
 | 数据 | 默认 | 配置 |
 |---|---|---|
@@ -133,15 +137,56 @@ Web 端口建议放在 Nginx 之类的反向代理后面，由它做 HTTPS。
 | 分钟数据 | 400 天（整月分表删除） | `eh.data.minute-retention-days` |
 | 其他数据、现场机信息 | 400 天 | `eh.data.other-retention-days` |
 | 小时、日数据 | 不清理 | — |
+| 完整性判定结果、小时 / 日排放量 | 不清理（和小时、日数据一致） | `retention.validity-hour-days`、`retention.emission-days` |
+| 统计数据的修改留痕 | 400 天 | `retention.stat-revision-days` |
 | 临时抓包的报文 | 抓包结束后 24 小时 | `eh.hj212.raw-capture-retention` |
-| 审计日志、登录日志 | 180 天 | `eh.platform.retention.*` |
+| 上下线记录（只删已下线的） | 180 天 | `retention.online-log-days` |
+| 命令记录和命令过程（按下发时间） | 180 天 | `retention.command-days` |
+| 已结束的补采任务 | 180 天 | `retention.backfill-task-days` |
+| 未登记 / 待激活设备 | 30 天没再出现就删（还在连的会一直刷新） | `retention.pending-device-days` |
+| 已关闭的报警（按关闭时间） | 365 天 | `retention.closed-alarm-days` |
+| 审计日志、登录日志 | 180 天 | `retention.audit-log-days`、`retention.login-log-days` |
 | 通知记录 | 90 天 | `eh.platform.notify.record-retention-days` |
 | 转发队列：已发送 / 死信 | 3 天 / 30 天 | `eh.integration.forward.sent-retention` / `dead-retention` |
+| 推送死信 | 30 天 | `retention.push-dead-days` |
 | 推送分钟统计 | 7 天 | `eh.integration.push.stats-retention-days` |
+| AI 对话（连同消息，按最后活跃时间） | 180 天 | `retention.ai-conversation-days` |
+| AI 已处理、已过期的待确认动作 | 90 天 | `retention.ai-action-days` |
 | AI 调用日志、工具日志 | 30 天 | `eh.ai.log-retention-days` |
+| 接入诊断记录 | 180 天 | `eh.ai.assist.diagnosis-retention-days` |
 | 巡检报告 | 90 天 | `eh.ai.patrol.retention-days` |
 
-<!-- 修复子任务新增的保留期和上限配置项合入后补充到这里 -->
+### 查询、导出与数据时间
+
+超出上限的请求返回 400，页面上会提示原因。
+
+| 项 | 默认 | 配置 |
+|---|---|---|
+| 实时数据表、统计数据表、导出、其他数据一次查多长 | 实时 31 天，分钟 93 天，小时 1830 天，日 3660 天，其他数据 366 天 | `eh.data.query-max-span.rtd` / `minute` / `hour` / `day` / `other` |
+| 曲线、排放量一次查多长 | 实时 7 天，分钟 31 天，小时 366 天，日 1830 天 | 固定 |
+| 一次导出 | 最多 500 个站点、10 万行 | `eh.data.export-max-sites`；行数固定 |
+| 查询的时间 | 2000-01-01 到 2100-01-01 之间 | 固定 |
+| 入库的数据时间 | 不早于 1830 天前、不晚于 31 天后，超出的不入库、不建分表 | `eh.data.max-past-days` / `max-future-days`（0 表示不限） |
+| 最新值（监测总览、地图） | 数据时间比现在晚 10 分钟以上的不当最新值 | `eh.data.latest-future-tolerance` |
+
+### 补采
+
+| 项 | 默认 | 配置 |
+|---|---|---|
+| 一次最多建多少个任务 | 500（手动超过返回 400，自动补采从最近的往前取这么多） | `eh.backfill.max-tasks-per-request` |
+| 一次最多选多少个小时 / 时间段 | 2000 / 100 | `eh.backfill.max-hours` / `max-ranges` |
+| 一个时间段最长多少 | 分钟 31 天，小时 366 天，日 3660 天 | `eh.backfill.max-span.minute` / `hour` / `day` |
+| 排队多久还没发出去算过期 | 7 天（数采仪一直离线或停用时），过期的任务在页面上可以重试 | `eh.backfill.queue-timeout` |
+
+### 推送与转发
+
+| 项 | 默认 | 配置 |
+|---|---|---|
+| Kafka 目标能连的集群 | 不允许 Kafka 目标，要先列出信任的集群（`host:port`，和目标里填的一致） | `eh.integration.push.kafka-allowed-servers` |
+| 按时段补推 | 最长 31 天，最多 5 万条 | `eh.integration.push.replay-max-days` / `replay-max-messages` |
+| 按时间段补发（转发） | 最多 5 万条；时间段：实时、分钟、其他数据 31 天，小时 366 天，日 1830 天 | `eh.integration.forward.replay-max-rows`；时间段固定 |
+| 上级提取历史数据 | 一次最多回 5000 条；时间段上限同上，超出回 9012 ExeRtn=3 | `eh.integration.forward.extract-max-rows` |
+| 上级请求的并发 | 每条链路同时只处理一个提取请求；每个上级平台同时最多处理 8 个请求（提取、取时间等），多出来的回 9011 QnRtn=2 | `eh.integration.forward.max-upstream-requests` |
 
 ## 9. 出站放行清单
 

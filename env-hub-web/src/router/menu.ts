@@ -31,7 +31,7 @@ const page = (
   meta: { title: `menu.${camel(name)}`, permission, icon },
 })
 
-/** 后台菜单（顺序即菜单顺序），对应详细设计的页面清单 */
+/** 后台菜单（顺序即菜单顺序） */
 export const menu: MenuEntry[] = [
   page(
     '/dashboard',

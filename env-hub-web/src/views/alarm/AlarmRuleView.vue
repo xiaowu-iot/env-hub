@@ -7,6 +7,9 @@ import { alarmRuleApi } from '@/api/alarm'
 import { useTable } from '@/composables/useTable'
 import { useFormDialog } from '@/composables/useFormDialog'
 import { confirmAction } from '@/composables/useConfirm'
+import { usePermission } from '@/composables/usePermission'
+import { useAuthStore } from '@/stores/auth'
+import { useOrgStore } from '@/stores/org'
 import type {
   AlarmRule,
   AlarmRuleForm,
@@ -16,6 +19,7 @@ import type {
   RuleTypeDef,
 } from '@/types/alarm'
 import { ALARM_LEVELS, alarmTypeName, levelOf } from '@/utils/alarm'
+import { isGlobalRule } from '@/utils/globalRule'
 import TablePager from '@/components/common/TablePager.vue'
 import MultiObjectSelect from '@/components/ledger/MultiObjectSelect.vue'
 import RuleParamsForm from '@/components/alarm/RuleParamsForm.vue'
@@ -23,10 +27,14 @@ import RuleParamsForm from '@/components/alarm/RuleParamsForm.vue'
 /**
  * 报警规则：类型、范围（全部 / 站点 / 数采仪）、级别、参数。参数表单按 `/alarm-rules/types` 的定义渲染，
  * 前端不写死规则类型；内置规则不能删除、不能改类型，可以停用和改参数。
+ * 转发中断规则和顶级组织「全部」范围的规则对全平台生效，受组织范围限制的用户只能看（后端同样限制）。
  */
 const SCOPES: RuleScope[] = ['ALL', 'SITE', 'DAU']
 
 const { t } = useI18n()
+const auth = useAuthStore()
+const org = useOrgStore()
+const { can, canGlobal } = usePermission()
 const typeDefs = shallowRef<RuleTypeDef[]>([])
 const table = useTable((q) => alarmRuleApi.page(q), { type: '', keyword: '' })
 
@@ -40,6 +48,8 @@ const dialog = useFormDialog<AlarmRuleForm>({
   enabled: true,
 })
 const editingBuiltin = ref(false)
+/** 正在编辑的规则属于哪个组织；新建的规则属于当前用户的组织 */
+const editingOwner = ref<string | null>(null)
 const paramsRef = ref<InstanceType<typeof RuleParamsForm>>()
 const rules = computed<FormRules>(() => ({
   name: [{ required: true, message: t('alarm.rule.nameRequired') }],
@@ -52,6 +62,24 @@ const formDefs = computed<RuleParamDef[]>(() => defOf(dialog.form.type)?.params 
 /** 转发链路中断和设备无关，只能是全部范围 */
 const scopeFixed = computed(() => dialog.form.type === 'FORWARD_DOWN')
 
+/** 没有组织查看权限时拿不到组织树，判断不了，交给后端 */
+const isTopOrg = (id: string) => can('org:view') && org.index.has(id) && org.index.get(id)?.parentId == null
+const unrestricted = computed(() => canGlobal('alarm-rule:manage'))
+/** 受限用户不能改的规则：全平台共用的 */
+const locked = (row: AlarmRule) => !unrestricted.value && isGlobalRule(row, isTopOrg)
+const formLocked = computed(
+  () =>
+    !unrestricted.value &&
+    isGlobalRule(
+      {
+        type: dialog.form.type,
+        scope: scopeFixed.value ? 'ALL' : dialog.form.scope,
+        ownerOrgId: editingOwner.value,
+      },
+      isTopOrg,
+    ),
+)
+
 function changeType(type: string) {
   dialog.form.type = type
   dialog.form.params = {}
@@ -59,11 +87,13 @@ function changeType(type: string) {
 
 function create() {
   editingBuiltin.value = false
+  editingOwner.value = auth.user?.orgId ?? null
   dialog.open(null, { type: typeDefs.value[0]?.type ?? '' })
 }
 
 function edit(row: AlarmRule) {
   editingBuiltin.value = row.builtin
+  editingOwner.value = row.ownerOrgId ?? null
   dialog.open(row.id, {
     name: row.name,
     type: row.type,
@@ -158,6 +188,7 @@ function paramsText(row: AlarmRule): string {
 }
 
 onMounted(async () => {
+  void org.load()
   typeDefs.value = await alarmRuleApi.types().catch(() => [])
 })
 </script>
@@ -191,12 +222,23 @@ onMounted(async () => {
         </div>
         <span class="muted">{{ t('alarm.rule.intro') }}</span>
       </div>
+      <el-alert
+        v-if="!unrestricted"
+        type="info"
+        :closable="false"
+        show-icon
+        :title="t('alarm.rule.globalHint')"
+        class="ar-global"
+      />
       <el-table v-loading="table.loading" :data="table.rows" row-key="id">
-        <el-table-column :label="t('common.label.name')" min-width="150" show-overflow-tooltip>
+        <el-table-column :label="t('common.label.name')" min-width="220" show-overflow-tooltip>
           <template #default="{ row }">
             {{ row.name }}
             <el-tag v-if="row.builtin" size="small" type="info" class="ar-builtin">
               {{ t('alarm.rule.builtin') }}
+            </el-tag>
+            <el-tag v-if="isGlobalRule(row as AlarmRule, isTopOrg)" size="small" class="ar-builtin">
+              {{ t('alarm.rule.global') }}
             </el-tag>
           </template>
         </el-table-column>
@@ -223,6 +265,8 @@ onMounted(async () => {
             <el-switch
               :model-value="row.enabled"
               size="small"
+              :disabled="locked(row as AlarmRule)"
+              :title="locked(row as AlarmRule) ? t('common.message.superAdminOnly') : undefined"
               @change="(v: string | number | boolean) => toggle(row as AlarmRule, !!v)"
             />
           </template>
@@ -232,7 +276,12 @@ onMounted(async () => {
             <el-button link type="primary" @click="edit(row as AlarmRule)">
               {{ t('common.action.edit') }}
             </el-button>
-            <el-button v-if="!row.builtin" link type="danger" @click="remove(row as AlarmRule)">
+            <el-button
+              v-if="!row.builtin && !locked(row as AlarmRule)"
+              link
+              type="danger"
+              @click="remove(row as AlarmRule)"
+            >
               {{ t('common.action.delete') }}
             </el-button>
           </template>
@@ -294,10 +343,18 @@ onMounted(async () => {
           <el-switch v-model="dialog.form.enabled" />
         </el-form-item>
         <div v-if="editingBuiltin" class="muted ar-hint">{{ t('alarm.rule.builtinHint') }}</div>
+        <el-alert
+          v-if="formLocked"
+          type="warning"
+          :closable="false"
+          show-icon
+          :title="t('alarm.rule.globalLocked')"
+          class="ar-hint"
+        />
       </el-form>
       <template #footer>
         <el-button @click="dialog.visible = false">{{ t('common.action.cancel') }}</el-button>
-        <el-button type="primary" :loading="dialog.saving" @click="save">
+        <el-button type="primary" :loading="dialog.saving" :disabled="formLocked" @click="save">
           {{ t('common.action.save') }}
         </el-button>
       </template>
@@ -308,6 +365,10 @@ onMounted(async () => {
 <style scoped>
 .ar-builtin {
   margin-left: 6px;
+}
+
+.ar-global {
+  margin-bottom: 10px;
 }
 
 .ar-hint {

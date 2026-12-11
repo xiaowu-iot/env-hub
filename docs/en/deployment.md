@@ -103,12 +103,12 @@ Secret fields are stored encrypted; the UI and API show only fingerprints or `**
 
 | File | Encrypts | Setting |
 |---|---|---|
-| `master.key` (master key) | Unit keys and access passwords, model API keys | `eh.hj212.key.master-key-file` can point elsewhere |
-| `integration.key` | Upper platform passwords and keys, push target passwords and signing secrets | Fixed at `{eh.data-dir}/keys/` |
+| `master.key` (master key) | Unit keys and access passwords, upper platform passwords and keys, tokens and secrets of push targets and notification channels, model API keys | `eh.hj212.key.master-key-file` can point elsewhere |
 | `jwt.key` | Login token signatures | `eh.platform.security.jwt-secret` can provide the value |
 
 - **Back up `data/keys/` separately from the database.** The database alone does not reveal these secrets; conversely, without the key files the encrypted fields cannot be read and must be entered again.
-- Notification channel addresses and signing secrets (DingTalk, WeCom, Feishu, webhook) are currently stored as-is and masked in API responses; treat the database itself as sensitive.
+- Notification channel addresses, signing secrets and header values (DingTalk, WeCom, Feishu, webhook) are encrypted with the master key as well and masked in API responses. Values stored as plain text by earlier versions are encrypted row by row by a background job after startup.
+- Earlier versions encrypted push targets with a separate `integration.key`, which is no longer generated. When upgrading old data, put that file in the directory of the master key file or in `{eh.data-dir}/keys/`; after startup the old ciphertext is re-encrypted with the master key in the background, and the file is no longer needed.
 - The startup log prints the master key fingerprint (first 8 hex digits of SHA-256), which the platform monitor page shows as well.
 
 ## 7. Security-related defaults
@@ -120,12 +120,16 @@ Secret fields are stored encrypted; the UI and API show only fingerprints or `**
 | Notification webhook addresses | Local and private addresses blocked | Allow internal receivers with `eh.platform.notify.outbound.allowed-hosts` |
 | Model API addresses | Local and private addresses blocked | Allow local or internal models (such as Ollama) with `eh.ai.outbound.allowed-hosts` |
 | AI and MCP | Off | Available after `eh.ai.enabled: true` |
+| Kafka push targets | Not allowed | Can be created once trusted clusters are listed in `eh.integration.push.kafka-allowed-servers` (section 8) |
+| Platform-wide configuration | Super administrator only | System settings, roles, push targets and subscriptions, forwarding upper platforms and bindings, AI models, MCP keys for all organizations, and global alarm rules (forwarding-down rules and "all DAUs" rules of a top-level organization). Users limited to an organization scope, including child-organization administrators holding the built-in Administrator role, can only view them (push and forwarding show only what relates to their own sites); changes return 403 |
 | CORS | Only `http://localhost:5173` for development | Set `eh.platform.web.cors-allowed-origins` when the UI is served elsewhere |
 | Failed logins | Account locked for 15 minutes after 5 failures; 50 failures per IP | `eh.platform.security.*`; behind a proxy, configure forwarded headers first (section 5) |
 
 ## 8. Retention and limits
 
-Data that keeps growing has a retention period and is cleaned up by scheduled jobs on the platform:
+### Retention
+
+Data that keeps growing has a retention period. Real-time and minute data are dropped a whole monthly table at a time, and the forwarding queue is trimmed by the forwarding module itself; everything else is deleted in batches by the platform's cleanup job early every morning (`eh.platform.retention.batch-size` rows per batch, 5,000 by default). The job runs only on the node holding the lease, and cleans the AI tables even when AI is turned off. A value of 0 means keep forever. In the table, `retention.*` is short for `eh.platform.retention.*`.
 
 | Data | Default | Setting |
 |---|---|---|
@@ -133,15 +137,56 @@ Data that keeps growing has a retention period and is cleaned up by scheduled jo
 | Minute data | 400 days (monthly tables dropped) | `eh.data.minute-retention-days` |
 | Other data, field device info | 400 days | `eh.data.other-retention-days` |
 | Hourly and daily data | Kept | — |
+| Completeness results, hourly / daily emissions | Kept (like hourly and daily data) | `retention.validity-hour-days`, `retention.emission-days` |
+| Change history of statistics | 400 days | `retention.stat-revision-days` |
 | Frames from temporary captures | 24 hours after the capture ends | `eh.hj212.raw-capture-retention` |
-| Audit and login logs | 180 days | `eh.platform.retention.*` |
+| Online / offline records (closed ones only) | 180 days | `retention.online-log-days` |
+| Command records and their events (by send time) | 180 days | `retention.command-days` |
+| Finished backfill tasks | 180 days | `retention.backfill-task-days` |
+| Unregistered / pending-activation units | Removed after 30 days without being seen (connected ones keep refreshing) | `retention.pending-device-days` |
+| Closed alarms (by close time) | 365 days | `retention.closed-alarm-days` |
+| Audit and login logs | 180 days | `retention.audit-log-days`, `retention.login-log-days` |
 | Notification records | 90 days | `eh.platform.notify.record-retention-days` |
 | Forwarding queue: sent / dead letters | 3 days / 30 days | `eh.integration.forward.sent-retention` / `dead-retention` |
+| Push dead letters | 30 days | `retention.push-dead-days` |
 | Push per-minute statistics | 7 days | `eh.integration.push.stats-retention-days` |
+| AI conversations (with messages, by last activity) | 180 days | `retention.ai-conversation-days` |
+| Handled or expired AI pending actions | 90 days | `retention.ai-action-days` |
 | AI call and tool logs | 30 days | `eh.ai.log-retention-days` |
+| Access diagnosis records | 180 days | `eh.ai.assist.diagnosis-retention-days` |
 | Patrol reports | 90 days | `eh.ai.patrol.retention-days` |
 
-<!-- Retention and limit settings added by the fix tasks go here once merged -->
+### Queries, exports and data time
+
+Requests beyond these limits get a 400 response, and the UI shows the reason.
+
+| Item | Default | Setting |
+|---|---|---|
+| Time span of one query on the real-time table, statistics tables, exports and other data | Real-time 31 days, minute 93 days, hourly 1,830 days, daily 3,660 days, other data 366 days | `eh.data.query-max-span.rtd` / `minute` / `hour` / `day` / `other` |
+| Time span of one curve or emissions query | Real-time 7 days, minute 31 days, hourly 366 days, daily 1,830 days | Fixed |
+| One export | Up to 500 sites and 100,000 rows | `eh.data.export-max-sites`; the row limit is fixed |
+| Query time range | Between 2000-01-01 and 2100-01-01 | Fixed |
+| Data time accepted for storage | No earlier than 1,830 days ago and no later than 31 days ahead; anything outside is not stored and creates no tables | `eh.data.max-past-days` / `max-future-days` (0 for no limit) |
+| Latest values (overview, map) | Data timed more than 10 minutes in the future is not used as the latest value | `eh.data.latest-future-tolerance` |
+
+### Backfill
+
+| Item | Default | Setting |
+|---|---|---|
+| Tasks created per request | 500 (manual requests above this get a 400; automatic backfill takes the most recent ones) | `eh.backfill.max-tasks-per-request` |
+| Hours / time ranges selected per request | 2,000 / 100 | `eh.backfill.max-hours` / `max-ranges` |
+| Longest single time range | Minute 31 days, hourly 366 days, daily 3,660 days | `eh.backfill.max-span.minute` / `hour` / `day` |
+| Queue time before a task expires | 7 days (when the unit stays offline or disabled); expired tasks can be retried in the UI | `eh.backfill.queue-timeout` |
+
+### Push and forwarding
+
+| Item | Default | Setting |
+|---|---|---|
+| Kafka clusters a target may use | Kafka targets are not allowed until you list trusted clusters (`host:port`, written as in the target) | `eh.integration.push.kafka-allowed-servers` |
+| Replay by time range (push) | Up to 31 days and 50,000 messages | `eh.integration.push.replay-max-days` / `replay-max-messages` |
+| Resend by time range (forwarding) | Up to 50,000 frames; range: real-time, minute and other data 31 days, hourly 366 days, daily 1,830 days | `eh.integration.forward.replay-max-rows`; ranges are fixed |
+| History requests from upper platforms | Up to 5,000 records per request; same range limits, beyond which 9012 ExeRtn=3 is returned | `eh.integration.forward.extract-max-rows` |
+| Concurrent upper-platform requests | One history request at a time per link; up to 8 requests at a time per upper platform (history, time and so on), extra ones get 9011 QnRtn=2 | `eh.integration.forward.max-upstream-requests` |
 
 ## 9. Outbound access
 

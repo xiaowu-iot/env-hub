@@ -14,7 +14,7 @@ import ExplainFrameDialog from '@/components/ai/ExplainFrameDialog.vue'
 import { useAiAvailable } from '@/composables/useAiAvailable'
 
 /**
- * 最近报文：接入层内存里每台数采仪最近 N 帧（上下行），点开逐段解析。M1 没有 WebSocket，3 秒轮询一次。
+ * 最近报文：接入层内存里每台数采仪最近 N 帧（上下行），点开逐段解析，3 秒轮询一次。
  * 也可以切到临时抓包：报文存库 24 小时，抓包进行中同样轮询。
  */
 const props = defineProps<{ dauId: Id; active?: boolean }>()

@@ -81,7 +81,9 @@ Packages start with `io.github.xiaowuiot.env.<module>`. Access and platform inte
 | Integration | `forward:view` `forward:manage` `push:view` `push:manage` `openapi:view` `openapi:manage` |
 | AI | `ai:use` `ai:manage` `mcp:manage` `patrol:view` `patrol:manage` |
 
-The built-in role "Administrator" has every permission; "Monitor" is read-only (overview, monitoring data, alarms, ledger). MCP keys are currently managed under `ai:manage`.
+The built-in role "Administrator" has every permission; "Monitor" is read-only (overview, monitoring data, alarms, ledger).
+
+Besides permissions there is a data scope: everyone except the super administrator sees only their own organization and its children. Platform-wide configuration (system settings, roles, push targets and subscriptions, forwarding upper platforms and bindings, AI models, MCP keys for all organizations, global alarm rules) can be changed only by the super administrator. Users limited to an organization scope, including child-organization administrators holding the built-in Administrator role, can only view it even with the matching permission: the backend returns 403 and the UI hides or disables write actions (`auth.canGlobal`).
 
 ## 8. Configuration
 

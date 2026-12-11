@@ -5,6 +5,7 @@ import type { FormInstance, FormRules } from 'element-plus'
 import { ElMessage } from 'element-plus'
 import { authApi } from '@/api/auth'
 import { useAuthStore } from '@/stores/auth'
+import { passwordMessageKey } from '@/utils/password'
 
 const { t } = useI18n()
 
@@ -16,7 +17,12 @@ const rules = computed<FormRules>(() => ({
   oldPassword: [{ required: true, message: t('system.profile.oldPasswordRequired') }],
   newPassword: [
     { required: true, message: t('system.profile.newPasswordRequired') },
-    { min: 8, max: 64, message: t('system.profile.passwordLength') },
+    {
+      validator: (_r, v: string, cb) => {
+        const key = passwordMessageKey(v ?? '')
+        return key ? cb(new Error(t(key))) : cb()
+      },
+    },
   ],
   confirm: [
     {

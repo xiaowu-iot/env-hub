@@ -3,6 +3,7 @@ import { computed, onMounted, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { aiApi } from '@/api/ai'
+import { useInterval } from '@/composables/useInterval'
 import { useAiStore } from '@/stores/ai'
 import type { ConversationView } from '@/types/ai'
 import { formatRelative } from '@/utils/format'
@@ -11,7 +12,7 @@ import AiStatusAlert from './AiStatusAlert.vue'
 
 /**
  * 右下角的全局助手入口：AI 开着时显示（AI 助手页本身不显示），点开是一个抽屉，和助手页用同一个对话面板。
- * 关掉抽屉时中止正在进行的回答。
+ * 关掉抽屉时中止正在进行的回答。待确认动作（含 MCP 客户端提出的）每分钟查一次个数，有就在入口和菜单上显示角标。
  */
 const { t } = useI18n()
 const route = useRoute()
@@ -22,6 +23,7 @@ const history = shallowRef<ConversationView[]>([])
 const historyVisible = ref(false)
 
 onMounted(() => void ai.loadStatus())
+useInterval(() => void ai.loadStatus().then(() => ai.refreshPending()), 60_000, { immediate: true })
 
 const visible = computed(() => ai.enabled && route.name !== 'ai-assistant')
 
@@ -47,18 +49,40 @@ function openPage() {
   ai.drawerOpen = false
   void router.push('/ai-assistant')
 }
+
+function openActions() {
+  ai.drawerOpen = false
+  void router.push({ path: '/ai-assistant', query: { tab: 'actions' } })
+}
 </script>
 
 <template>
   <template v-if="visible">
-    <div class="ai-fab" :title="t('ai.chat.fab')" @click="ai.drawerOpen = true">
+    <el-badge
+      :value="ai.pendingActions"
+      :hidden="!ai.pendingActions"
+      :max="99"
+      class="ai-fab"
+      :title="ai.pendingActions ? t('ai.action.pendingCount', { n: ai.pendingActions }) : t('ai.chat.fab')"
+      @click="ai.drawerOpen = true"
+    >
       <el-icon :size="22"><MagicStick /></el-icon>
-    </div>
+    </el-badge>
     <el-drawer v-model="ai.drawerOpen" size="500px" :with-header="false" class="ai-drawer">
       <div class="ai-drawer__wrap">
         <header class="ai-drawer__head">
           <el-icon :size="18" color="var(--el-color-primary)"><MagicStick /></el-icon>
           <span class="flex-1">{{ t('menu.aiAssistant') }}</span>
+          <el-button
+            v-if="ai.pendingActions"
+            type="warning"
+            plain
+            size="small"
+            :title="t('ai.action.pendingCount', { n: ai.pendingActions })"
+            @click="openActions"
+          >
+            {{ t('ai.action.tab') }} {{ ai.pendingActions }}
+          </el-button>
           <el-button text size="small" :title="t('ai.chat.history')" @click="openHistory">
             <el-icon><Clock /></el-icon>
           </el-button>

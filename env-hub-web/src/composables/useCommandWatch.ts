@@ -18,8 +18,7 @@ export function isFinal(status: CommandStatus | undefined): boolean {
 }
 
 /**
- * 跟踪一条命令的状态（换钥、激活下发后用）：每 2 秒查一次，到终态或超过上限时间停。
- * M1 没有 WebSocket，先轮询。
+ * 跟踪一条命令的状态（换钥、激活下发后用）：每 2 秒查一次接口，到终态或超过上限时间停。
  */
 export function useCommandWatch(options: { interval?: number; maxMs?: number } = {}) {
   const interval = options.interval ?? 2000

@@ -9,6 +9,7 @@ import type { PushTargetView } from '@/types/push'
 import PushTargetTab from './push/PushTargetTab.vue'
 import PushSubscriptionTab from './push/PushSubscriptionTab.vue'
 import PushDeliveryTab from './push/PushDeliveryTab.vue'
+import GlobalOnlyNotice from '@/components/common/GlobalOnlyNotice.vue'
 
 /**
  * 数据推送：推送目标、订阅（含预览）、投递日志三个页签，页签记在地址栏 `?tab=`。
@@ -63,6 +64,7 @@ onMounted(() => void loadTargets())
 
 <template>
   <div class="eh-page">
+    <GlobalOnlyNotice permission="push:manage" />
     <el-tabs v-model="tab" class="eh-card">
       <el-tab-pane :label="t('push.tabs.targets')" name="targets">
         <PushTargetTab :targets="targets" :loading="loading" @changed="onTargetsChanged" @stats="showStats" />

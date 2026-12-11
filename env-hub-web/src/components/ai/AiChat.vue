@@ -82,6 +82,7 @@ function onEvent(item: ChatItem, e: ChatEvent, signal: AbortSignal) {
     }
     case 'confirm':
       if (!item.actions.some((a) => a.id === e.action.id)) item.actions.push(e.action)
+      void ai.refreshPending()
       break
     case 'error':
       item.error = e.message || t('ai.chat.failed')
@@ -183,6 +184,7 @@ async function load(c: ConversationView) {
 function replaceAction(item: ChatItem, updated: ActionView) {
   const i = item.actions.findIndex((a) => a.id === updated.id)
   if (i >= 0) item.actions[i] = updated
+  void ai.refreshPending()
 }
 
 function onKeydown(evt: Event | KeyboardEvent) {

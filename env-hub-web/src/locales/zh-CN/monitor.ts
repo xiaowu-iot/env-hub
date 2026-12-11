@@ -225,6 +225,11 @@ export default {
       FAILED: '失败',
       TIMEOUT: '超时',
       CANCELLED: '已取消',
+      EXPIRED: '已过期',
+    },
+    errorCode: {
+      QUEUE_TIMEOUT: '排队太久没发出去（数采仪一直离线或停用），设备恢复后可以重试',
+      TIMEOUT: '上次下发超时，排队重发',
     },
     source: {
       MANUAL: '手动',

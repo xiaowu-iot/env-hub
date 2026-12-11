@@ -63,6 +63,9 @@ export default {
     loading: 'Loading…',
     required: 'Please enter {field}',
     pleaseConfirm: 'Please confirm',
+    superAdminOnly: 'Only the super administrator can change this',
+    globalReadOnly:
+      'These settings are shared by the whole platform. Only the super administrator can change them; you can view them here.',
   },
   error: {
     requestFailed: 'Request failed',

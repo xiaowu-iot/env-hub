@@ -12,6 +12,7 @@ import { useAiStore } from '@/stores/ai'
 import type { ModelForm, ModelProvider, ModelView } from '@/types/ai'
 import { formatTime } from '@/utils/format'
 import AiStatusAlert from '@/components/ai/AiStatusAlert.vue'
+import GlobalOnlyNotice from '@/components/common/GlobalOnlyNotice.vue'
 import McpKeyTab from './McpKeyTab.vue'
 import CallLogTab from './CallLogTab.vue'
 import ToolLogTab from './ToolLogTab.vue'
@@ -141,6 +142,7 @@ const providerLabel = (p: string) => (p === 'CLAUDE' ? 'Claude' : t('ai.model.op
     <div class="eh-card eh-table-card">
       <el-tabs v-model="tab">
         <el-tab-pane v-if="showAi" :label="t('ai.model.tab')" name="models">
+          <GlobalOnlyNotice permission="ai:manage" />
           <div class="eh-toolbar">
             <div class="eh-toolbar__left">
               <el-button v-if="manageModels" type="primary" @click="create">

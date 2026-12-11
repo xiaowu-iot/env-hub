@@ -113,7 +113,7 @@ docker compose -f docker/compose.yaml up -d      # 单节点 + MySQL 8（先按�
 
 ## 功能一览
 
-- **设备接入**：HJ 212 三个版本混接；粘包半包、长度按 UTF-8 字节、CRC；分包按 MN + CN + PNUM + DataTime 归组；同一 MN 多条连接；未登记数采仪自动建档、待审核或拒绝；2025 SM4 加密、密钥管理、联网激活、心跳、补传
+- **设备接入**：HJ 212 三个版本混接；粘包半包、长度按 UTF-8 字节、CRC；分包按 MN + CN + PNUM + DataTime 归组；同一 MN 多条连接；未登记数采仪自动建档、待审核或拒绝；2025 SM4 加密、密钥管理、联网激活、心跳、补传；现场机请求校时（1013）时平台自动下发当前时间（1012）
 - **台账**：组织、站点（废水、废气、空气、地表水、噪声、扬尘……）、数采仪、自动监测设备（3019 设备唯一标识）、附录 B 因子字典和自定义因子、站点因子的单位、小数位、限值
 - **数据**：实时、分钟、小时、日、运行状态、运行时间、原始数据、噪声、标样核查、炉膛温度、现场机信息（3020）全部入库，字段全保留；DataTime 按标准语义；数据标记按版本解释；实时看板、站点地图、历史曲线、多站点查询和导出
 - **数据完整性与排放量**：附录 G 小时有效判定、负值零值修正、日有效 75%、传输率和有效率；附录 D 小时 / 日排放量；站点 × 小时日历，缺数一键补采，可开自动补采
@@ -143,9 +143,11 @@ docker compose -f docker/compose.yaml up -d      # 单节点 + MySQL 8（先按�
 | `eh.hj212.unknown-device` | PENDING | 未登记数采仪：AUTO_CREATE / PENDING / REJECT |
 | `eh.hj212.key.*` | 90 天有效、提前 7 天提醒 | 2025 密钥有效期、换钥过渡期 |
 | `eh.data.*-retention-days` | 实时 90 天、分钟 400 天 | 监测数据保留期，小时和日数据不清理 |
+| `eh.platform.retention.*` | 见部署文档第 8 节 | 日志、命令记录、报警、AI 对话等流水的保留期 |
 | `eh.validity.*` | — | 缺数判定时间、废气有效分钟数、富氧燃烧站点、废水修正规则 |
 | `eh.backfill.auto.enabled` | false | 自动补采 |
 | `eh.integration.outbound.*` | 禁止回环和链路本地 | 推送、转发的出站地址检查 |
+| `eh.integration.push.kafka-allowed-servers` | 空（不允许 Kafka 目标） | 允许推送的 Kafka 集群 |
 | `eh.ai.enabled` | false | AI 与 MCP 总开关 |
 | `spring.datasource.*` | H2 | 换 MySQL 8 |
 
@@ -154,7 +156,7 @@ docker compose -f docker/compose.yaml up -d      # 单节点 + MySQL 8（先按�
 | 文档 | 说明 |
 |---|---|
 | [架构说明](docs/architecture.md) | 模块、事件、报文处理流程、数据存储 |
-| [部署](docs/deployment.md) | 单节点、MySQL、Docker、反向代理、密钥文件、安全默认值、保留期 |
+| [部署](docs/deployment.md) | 单节点、MySQL、Docker、反向代理、密钥文件、安全默认值、保留期与上限 |
 | [HJ 212 转发](docs/hj212-forward.md) | 原样透传与重组、跨版本标记映射、补发与 RF=1、上级提取 |
 | [数据推送](docs/push.md) | 订阅、报文格式、模板、Webhook 签名、可靠投递 |
 | [开放接口](docs/open-api.md) | 令牌、接口清单、错误码 |

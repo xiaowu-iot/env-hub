@@ -8,6 +8,7 @@ import { useTable } from '@/composables/useTable'
 import { useFormDialog } from '@/composables/useFormDialog'
 import { confirmAction } from '@/composables/useConfirm'
 import { useOrgStore } from '@/stores/org'
+import { passwordMessageKey } from '@/utils/password'
 import type { Id } from '@/types/common'
 import type { RoleView, UserForm, UserQuery, UserView } from '@/types/system'
 import { formatTime } from '@/utils/format'
@@ -44,7 +45,12 @@ const rules = computed<FormRules>(() => ({
     ? []
     : [
         { required: true, message: t('system.user.passwordRequired') },
-        { min: 8, message: t('system.user.passwordMin') },
+        {
+          validator: (_r, v: string, cb) => {
+            const key = passwordMessageKey(v ?? '')
+            return key ? cb(new Error(t(key))) : cb()
+          },
+        },
       ],
   email: [{ type: 'email', message: t('system.user.emailInvalid') }],
   orgId: [{ required: true, message: t('ledger.rule.orgRequired') }],
@@ -79,8 +85,10 @@ async function resetPassword(row: UserView) {
       t('system.user.resetPassword'),
       {
         inputType: 'password',
-        inputPattern: /^.{8,64}$/,
-        inputErrorMessage: t('system.profile.passwordLength'),
+        inputValidator: (v: string) => {
+          const key = passwordMessageKey(v ?? '')
+          return key ? t(key) : true
+        },
       },
     )
     await userApi.resetPassword(row.id, value)

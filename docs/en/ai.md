@@ -12,7 +12,7 @@ eh:
     enabled: true
 ```
 
-Then add a model under AI Assistant → Model settings (permission `ai:manage`):
+Then add a model under AI Assistant → Model settings (permission `ai:manage`). Models are shared by the whole platform: only the super administrator can add, change, delete, set the default or test them; administrators limited to an organization scope can only view them:
 
 | Item | Description |
 |---|---|
@@ -54,8 +54,10 @@ Then add a model under AI Assistant → Model settings (permission `ai:manage`):
 When the assistant or MCP calls a write tool (`send_command`, `handle_alarm`), only a pending action is created:
 
 - In the assistant a confirmation card appears; you may edit the allowed fields (command parameters, alarm remark), then confirm or reject (optionally with a reason).
-- Only the requester or someone with `ai:manage` can act on it; confirmation re-checks the confirmer's permissions and data scope.
-- Actions expire after 30 minutes by default (`eh.ai.action.ttl`).
+- The Pending actions tab on the AI assistant page lists every action awaiting confirmation, including those created over MCP; while actions are pending, the menu and the floating button in the bottom-right corner show their count.
+- Only the requester or someone with `ai:manage` can act on it (users limited to an organization scope only for requesters within that scope); confirmation re-checks the confirmer's permissions and data scope.
+- Actions expire after 30 minutes by default (`eh.ai.action.ttl`); handled and expired actions are kept for 90 days (`eh.platform.retention.ai-action-days`).
+- An action that was executing when the process stopped (restart or crash) is marked failed with the reason "execution interrupted" at the next startup and is not run again automatically, so a command is never sent twice.
 - MN assignment, key change and password change are not available to AI.
 - Creation, confirmation and rejection are audited, and tool calls have their own log.
 
@@ -71,4 +73,4 @@ When the assistant or MCP calls a write tool (`send_command`, `handle_alarm`), o
 
 ## 6. Permissions
 
-`ai:use` to use the assistant and AI assist features; `ai:manage` for models, MCP keys and logs; `patrol:view` / `patrol:manage` to view / handle ops patrol. Each assistant and MCP tool also requires the permission of its business area, see section 4 of [MCP](mcp.md).
+`ai:use` to use the assistant and AI assist features; `ai:manage` for models (changes are reserved for the super administrator), the call logs and handling other people's pending actions; `mcp:manage` for MCP keys; `patrol:view` / `patrol:manage` to view / handle ops patrol. Each assistant and MCP tool also requires the permission of its business area, see section 4 of [MCP](mcp.md).

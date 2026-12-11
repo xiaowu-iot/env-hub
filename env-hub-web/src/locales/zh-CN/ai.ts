@@ -44,6 +44,8 @@ export default {
   },
   mcp: {
     tab: 'MCP 密钥',
+    noAiUse:
+      '你没有「使用 AI 助手」权限（ai:use）：可以建密钥，但用这些密钥调用会被拒绝（403）。密钥按创建人当前的权限执行，请先让管理员给你的角色加上这个权限。',
     endpoint: '接入地址',
     header: '请求头',
     guide:
@@ -117,6 +119,22 @@ export default {
     validUntil: '{time} 前有效',
     reasonPlaceholder: '拒绝原因（可不填）',
     decidedBy: '{user} 于 {time} 处理',
+    chatTab: '对话',
+    tab: '待确认动作',
+    pendingCount: '有 {n} 个待确认动作',
+    intro:
+      '助手和 MCP 客户端提出的写操作都要有人确认后才执行；发起人本人或有「管理模型接入」权限的人可以处理。',
+    allStatuses: '全部状态',
+    createdAt: '生成时间',
+    requester: '发起人',
+    content: '内容',
+    handled: '处理人 / 有效期',
+    expiresAt: '{time} 前有效',
+    handle: '处理',
+    view: '详情',
+    detailTitle: '待确认动作',
+    permission: '所需权限',
+    empty: '没有待确认动作',
     status: {
       PENDING: '待确认',
       EXECUTING: '执行中',

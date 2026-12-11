@@ -296,7 +296,9 @@ export interface ValidityMonth {
   days: ValidityDay[]
 }
 
-export type BackfillStatus = 'QUEUED' | 'RUNNING' | 'SUCCESS' | 'NO_DATA' | 'FAILED' | 'TIMEOUT' | 'CANCELLED'
+/** EXPIRED：排队太久（数采仪一直离线或停用）没发出去，可以重试 */
+export type BackfillStatus =
+  'QUEUED' | 'RUNNING' | 'SUCCESS' | 'NO_DATA' | 'FAILED' | 'TIMEOUT' | 'CANCELLED' | 'EXPIRED'
 
 export interface BackfillTask {
   id: Id

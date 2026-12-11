@@ -80,6 +80,11 @@ export default {
       'Data from shutdown, maintenance, fault and calibration periods, and resent data, are not checked for alarms',
     allTypes: 'All types',
     builtin: 'Built-in',
+    global: 'Platform-wide',
+    globalHint:
+      'Forwarding-down rules, and rules owned by a top-level organization that cover all DAUs, apply to the whole platform (tagged "Platform-wide" in the list). Only the super administrator can create or change them.',
+    globalLocked:
+      'This rule applies to the whole platform (a forwarding-down rule, or a rule owned by a top-level organization that covers all DAUs). Only the super administrator can change it.',
     builtinHint:
       'Built-in rules cannot be deleted. You can change their parameters, level and scope, or disable them.',
     scopeLabel: 'Applies to',

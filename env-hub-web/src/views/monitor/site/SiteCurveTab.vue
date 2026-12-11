@@ -68,15 +68,21 @@ async function load() {
   const current = ++seq
   loading.value = true
   const [begin, end] = range.value.map((d) => d.toISOString()) as [string, string]
+  // 曲线接口不自动弹错（多个因子并发查，会一次弹好几条）；被后端拒绝时（比如时间跨度超限）只提示第一条
+  let failure: string | null = null
   try {
     const results = await Promise.all(
       codes.value.map((code) =>
         dataApi
           .series({ siteId: props.siteId, factorCode: code, period: period.value, begin, end, zs: zs.value })
-          .catch(() => null),
+          .catch((e: unknown) => {
+            failure ??= e instanceof Error ? e.message : String(e)
+            return null
+          }),
       ),
     )
     if (current !== seq) return
+    if (failure) ElMessage.warning(failure)
     downsampled.value = results.some((r) => r?.downsampled)
     series.value = codes.value.map((code, i) => {
       const r = results[i]

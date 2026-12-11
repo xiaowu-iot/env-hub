@@ -45,6 +45,8 @@ export default {
   },
   mcp: {
     tab: 'MCP keys',
+    noAiUse:
+      'You do not have the "Use AI assistant" permission (ai:use). You can create keys, but calls made with them will be rejected (403), because a key runs with the current permissions of its creator. Ask an administrator to add this permission to your role.',
     endpoint: 'Endpoint',
     header: 'Header',
     guide:
@@ -121,6 +123,22 @@ export default {
     failed: 'Execution failed',
     validUntil: 'Valid until {time}',
     reasonPlaceholder: 'Reason for rejecting (optional)',
+    chatTab: 'Chat',
+    tab: 'Pending actions',
+    pendingCount: '{n} pending action(s)',
+    intro:
+      'Write operations proposed by the assistant or MCP clients run only after someone confirms them. The requester or anyone with the "Manage model access" permission can handle them.',
+    allStatuses: 'All statuses',
+    createdAt: 'Created',
+    requester: 'Requested by',
+    content: 'Action',
+    handled: 'Handled by / valid until',
+    expiresAt: 'Valid until {time}',
+    handle: 'Review',
+    view: 'Details',
+    detailTitle: 'Pending action',
+    permission: 'Required permission',
+    empty: 'No pending actions',
     decidedBy: 'Handled by {user} at {time}',
     status: {
       PENDING: 'Pending',

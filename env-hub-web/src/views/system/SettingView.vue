@@ -3,8 +3,10 @@ import { useI18n } from 'vue-i18n'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { settingApi } from '@/api/setting'
+import { usePermission } from '@/composables/usePermission'
 import { useSettingsStore } from '@/stores/settings'
 import type { SettingItem } from '@/types/setting'
+import GlobalOnlyNotice from '@/components/common/GlobalOnlyNotice.vue'
 
 const { t } = useI18n()
 
@@ -13,6 +15,9 @@ const { t } = useI18n()
  * 后端新增设置项不用改页面也能改。
  */
 const settings = useSettingsStore()
+/** 系统设置是全平台共用的：受组织范围限制的用户只能看，后端同样限制 */
+const { canGlobal } = usePermission()
+const editable = computed(() => canGlobal('setting:manage'))
 const items = ref<SettingItem[]>([])
 const draft = reactive<Record<string, string>>({})
 const loading = ref(false)
@@ -69,9 +74,10 @@ onMounted(load)
 
 <template>
   <div v-loading="loading" class="eh-page">
+    <GlobalOnlyNotice permission="setting:manage" />
     <div class="eh-card">
       <h3 class="eh-card__title">{{ t('system.setting.basic') }}</h3>
-      <el-form label-width="210px" style="max-width: 820px">
+      <el-form label-width="210px" style="max-width: 820px" :disabled="!editable">
         <el-form-item :label="t('system.setting.platformName')">
           <el-input v-model="draft['platform.name']" maxlength="64" />
         </el-form-item>
@@ -87,7 +93,7 @@ onMounted(load)
     </div>
     <div class="eh-card">
       <h3 class="eh-card__title">{{ t('system.setting.map') }}</h3>
-      <el-form label-width="210px" style="max-width: 820px">
+      <el-form label-width="210px" style="max-width: 820px" :disabled="!editable">
         <el-form-item :label="t('system.setting.tileProvider')">
           <el-radio-group v-model="draft['map.tile-provider']">
             <el-radio value="amap">{{ t('system.setting.amap') }}</el-radio>
@@ -132,7 +138,7 @@ onMounted(load)
     </div>
     <div v-if="others.length" class="eh-card">
       <h3 class="eh-card__title">{{ t('system.setting.other') }}</h3>
-      <el-form label-width="210px" style="max-width: 820px">
+      <el-form label-width="210px" style="max-width: 820px" :disabled="!editable">
         <el-form-item v-for="i in others" :key="i.key" :label="i.label">
           <el-input v-model="draft[i.key]" maxlength="512">
             <template #append>
@@ -143,7 +149,7 @@ onMounted(load)
         </el-form-item>
       </el-form>
     </div>
-    <div>
+    <div v-if="editable">
       <el-button type="primary" :loading="saving" @click="save">{{ t('system.setting.save') }}</el-button>
     </div>
   </div>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { FormRules } from 'element-plus'
 import { forwardApi } from '@/api/forward'
@@ -8,6 +8,7 @@ import type { ForwardTarget, ForwardTargetForm } from '@/types/forward'
 import {
   DATA_TYPE_CN,
   dataTypeName,
+  defaultHeartbeat,
   defaultTargetForm,
   FORWARD_DATA_TYPES,
   normalizeTargetForm,
@@ -32,20 +33,36 @@ const rules = computed<FormRules>(() => ({
   dataTypes: [{ type: 'array', required: true, min: 1, message: t('forward.target.dataTypesRequired') }],
 }))
 
-/** 编辑时原来的地址和绑定数：改了主机或端口，绑定的上级密码、密钥要清除后重填（后端同样检查） */
+/**
+ * 编辑时原来的地址、模式和绑定数（后端同样检查）：
+ * - 改了主机或端口，绑定的上级密码、密钥要清除后重填；
+ * - 原样透传（已有绑定）的报文里带着设备自己的访问密码，改地址要明确确认新地址可信。
+ */
 const original = ref<{ host: string; port: number; bound: number } | null>(null)
 const clearSecrets = ref(false)
-const moved = computed(
+const confirmRaw = ref(false)
+const addressChanged = computed(
   () =>
     !!original.value &&
-    original.value.bound > 0 &&
     (dialog.form.host.trim().toLowerCase() !== original.value.host.toLowerCase() ||
       dialog.form.port !== original.value.port),
+)
+const moved = computed(() => addressChanged.value && (original.value?.bound ?? 0) > 0)
+const rawRedirect = computed(() => moved.value && dialog.form.mode === 'RAW')
+
+/** 新建时换模式或目标版本，心跳还是原来的缺省值就跟着换（重组成 2017 为 0） */
+watch(
+  () => [dialog.form.mode, dialog.form.targetVersion] as const,
+  ([mode, version], [prevMode, prevVersion]) => {
+    if (!dialog.editing && dialog.form.heartbeatSec === defaultHeartbeat(prevMode, prevVersion))
+      dialog.form.heartbeatSec = defaultHeartbeat(mode, version)
+  },
 )
 
 function open(target?: ForwardTarget) {
   advanced.value = []
   clearSecrets.value = false
+  confirmRaw.value = false
   original.value = target ? { host: target.host, port: target.port, bound: target.bindingCount ?? 0 } : null
   if (!target) dialog.open()
   else dialog.open(target.id, targetToForm(target))
@@ -54,7 +71,11 @@ function open(target?: ForwardTarget) {
 async function save() {
   const ok = await dialog.submit((f, id) => {
     // 原样透传转发的是设备原始报文（加密设备转原始密文），版本跟随设备、不再按目标加密
-    const form = { ...normalizeTargetForm(f), clearSecrets: moved.value && clearSecrets.value }
+    const form = {
+      ...normalizeTargetForm(f),
+      clearSecrets: moved.value && clearSecrets.value,
+      confirmRawRedirect: rawRedirect.value && confirmRaw.value,
+    }
     return id ? forwardApi.updateTarget(id, form) : forwardApi.createTarget(form)
   })
   if (ok) emit('saved')
@@ -93,6 +114,10 @@ defineExpose({ open })
           :title="t('forward.target.secretAgain', { n: original?.bound ?? 0 })"
         />
         <el-checkbox v-model="clearSecrets">{{ t('forward.target.clearSecrets') }}</el-checkbox>
+      </el-form-item>
+      <el-form-item v-if="rawRedirect" label=" ">
+        <el-alert type="warning" :closable="false" show-icon :title="t('forward.target.rawRedirect')" />
+        <el-checkbox v-model="confirmRaw">{{ t('forward.target.confirmRawRedirect') }}</el-checkbox>
       </el-form-item>
       <el-form-item :label="t('forward.target.mode')">
         <el-radio-group v-model="dialog.form.mode">
@@ -186,7 +211,12 @@ defineExpose({ open })
     </el-form>
     <template #footer>
       <el-button @click="dialog.visible = false">{{ t('common.action.cancel') }}</el-button>
-      <el-button type="primary" :loading="dialog.saving" :disabled="moved && !clearSecrets" @click="save">
+      <el-button
+        type="primary"
+        :loading="dialog.saving"
+        :disabled="(moved && !clearSecrets) || (rawRedirect && !confirmRaw)"
+        @click="save"
+      >
         {{ t('common.action.save') }}
       </el-button>
     </template>

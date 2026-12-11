@@ -88,6 +88,7 @@ declare module 'vue' {
     FactorValue: typeof import('./components/data/FactorValue.vue')['default']
     FlagBadge: typeof import('./components/data/FlagBadge.vue')['default']
     FrameView: typeof import('./components/hj212/FrameView.vue')['default']
+    GlobalOnlyNotice: typeof import('./components/common/GlobalOnlyNotice.vue')['default']
     JsonBlock: typeof import('./components/common/JsonBlock.vue')['default']
     KeyValueEditor: typeof import('./components/common/KeyValueEditor.vue')['default']
     LanguageSwitch: typeof import('./components/common/LanguageSwitch.vue')['default']

@@ -8,7 +8,7 @@ import { formatTime } from '@/utils/format'
 import TablePager from '@/components/common/TablePager.vue'
 import CommandStatusTag from '@/components/ledger/CommandStatusTag.vue'
 
-/** 数采仪的命令记录（命令中心在 M2，这里先只读） */
+/** 数采仪的命令记录（只读，下发命令在命令中心） */
 const props = defineProps<{ dauId: Id }>()
 const { t, te } = useI18n()
 

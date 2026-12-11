@@ -58,12 +58,11 @@ Options are written `--name=value`; switches take no value. Unknown or invalid o
 | 1002 assign MN | If the hardware serial matches, switches to the new MN, replies 9011 and 9012 and starts uploading; otherwise QnRtn=2 |
 | 1011 read time | Current time |
 | 1061 / 1063 | Real-time / minute interval |
+| 1062 / 1064 set interval | Validates the value, switches to the new interval at once and replies 9012. The real-time interval may be 30–3600 seconds for 2017 and 1–3600 seconds for 2025; the minute interval accepts only the values listed in the standard; anything else gets ExeRtn=3 |
 | 1072 change password | Uses the new password from then on |
 | 1014 key change | Encrypts with the new key from then on, keeping the old one for decryption |
-| 2051 / 2061 / 2031 history request | One record per period in the range (generated on the spot, not real history), up to 100 per command, then 9012 |
+| 2051 / 2061 / 2031 history request | One record per period in the range (generated on the spot, not real history), then 9012. Up to 1,500 records per command (a platform backfill command needs at most 120 minute, 24 hourly or 31 daily records); beyond that no data is sent and 9012 returns ExeRtn=3 |
 | Anything else | 9011 and 9012 success, no actual effect |
-
-1062 / 1064 are acknowledged but do not change the actual upload intervals.
 
 ## 5. Output
 
