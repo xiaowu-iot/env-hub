@@ -39,7 +39,7 @@ public class HubProperties {
 
     @Data
     public static class Storage {
-        /** local 或 s3 */
+        /** 只支持 local（本地目录）；要用对象存储时自己提供 {@code FileStore} 的 Bean */
         private String type = "local";
         /** 本地存储目录，默认 {dataDir}/files */
         private Path localDir;
