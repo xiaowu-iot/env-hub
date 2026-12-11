@@ -1,8 +1,12 @@
 package io.github.xiaowuiot.env.access.registry;
 
+import com.github.benmanes.caffeine.cache.AsyncLoadingCache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 import io.github.xiaowuiot.env.access.AccessProperties.EncryptMode;
 import io.github.xiaowuiot.env.access.store.AsyncWriter;
 import io.github.xiaowuiot.env.access.store.Db;
+import io.github.xiaowuiot.env.access.store.IoThreads;
+import io.github.xiaowuiot.env.access.store.LoadLimiter;
 import io.github.xiaowuiot.env.core.command.CommandGateway;
 import io.github.xiaowuiot.env.core.common.Ids;
 import io.github.xiaowuiot.env.core.crypto.SecretField;
@@ -21,16 +25,30 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 /**
  * 数据库台账的数采仪登记：读 {@code eh_dau}（连站点表取站点名、组织），写识别到的版本、自动建档、联网激活，
  * 未登记和待激活设备写 {@code eh_pending_device}。只依赖 JdbcTemplate，只开接入角色的节点也用它。
  * <p>
- * 每条上行报文都要查档案：按 MN 缓存（查不到的也缓存），{@value #TTL_SECONDS} 秒过期；台账接口改了之后调
- * {@link #invalidate} 立即失效（同一进程），分开部署的节点靠过期同步。访问密码在库里是密文，缓存里是明文、不打日志。
+ * 每条上行报文都要查档案，Netty IO 线程上不能等数据库：
+ * <ul>
+ *   <li>按 MN 缓存（查不到的也缓存），最多 {@value #MAX_CACHED} 条，满了淘汰最近最少用的；{@value #TTL_SECONDS} 秒后
+ *   再读时先给旧值、后台刷新</li>
+ *   <li>没命中时在单独的线程池里查库，同一 MN 同时没命中只查一次；IO 线程上不等，先当"还没查到"
+ *   （接入层的 {@link ProfileGate} 会把这条连接的报文先挂起，查到再放行）；别的线程上等查完</li>
+ *   <li>IO 线程上触发的查库每秒有上限，换着 MN 刷报文的打不到数据库</li>
+ *   <li>自动建档、赋码失败的回滚在 IO 线程上只改内存，写库交给写库线程</li>
+ * </ul>
+ * 台账接口改了之后调 {@link #invalidate} 立即失效（同一进程），分开部署的节点靠刷新同步。
+ * 访问密码在库里是密文，缓存里是明文、不打日志。
  * <p>
  * 未登记设备每来一帧都要计数：先在内存里攒着，每 {@value #FLUSH_SECONDS} 秒批量写一次，不让刷报文的连接把数据库拖垮。
  */
@@ -39,7 +57,9 @@ public final class JdbcDeviceStore implements DeviceStore, AutoCloseable {
 
     static final int TTL_SECONDS = 30;
     static final int FLUSH_SECONDS = 5;
-    private static final int MAX_CACHED = 100_000;
+    static final int MAX_CACHED = 100_000;
+    /** IO 线程上每秒最多触发多少次查库（缓存里没有的 MN） */
+    public static final int LOADS_PER_SECOND = 200;
     private static final int MAX_FRAME_CHARS = 4096;
     /** eh_pending_device.mn 的列宽 */
     static final int MAX_MN_CHARS = 24;
@@ -47,9 +67,6 @@ public final class JdbcDeviceStore implements DeviceStore, AutoCloseable {
     private static final String SELECT = "select d.id, d.mn, d.password_enc, d.encrypt_mode, d.site_id, s.name site_name, "
             + "s.org_id, d.detected_version, d.auto_created, d.status, d.hw_sn, d.created_at "
             + "from eh_dau d left join eh_site s on s.id = d.site_id ";
-
-    private record Cached(Optional<DeviceProfile> profile, long expiresAt) {
-    }
 
     /** 未登记设备在内存里攒着的计数，定时写库。 */
     private static final class Seen {
@@ -64,9 +81,9 @@ public final class JdbcDeviceStore implements DeviceStore, AutoCloseable {
     private final SecretFields secrets;
     private final Clock clock;
     private final AsyncWriter writer;
-    private final Map<String, Cached> cache = new ConcurrentHashMap<>();
-    /** 失效的代数：每次 {@link #invalidate} 加一 */
-    private final AtomicLong generation = new AtomicLong();
+    private final ExecutorService loader;
+    private final AsyncLoadingCache<String, Optional<DeviceProfile>> cache;
+    private final LoadLimiter limiter = new LoadLimiter(LOADS_PER_SECOND);
     private final Map<String, Seen> seen = new HashMap<>();
     private final Set<String> knownPending = ConcurrentHashMap.newKeySet();
     private final java.util.concurrent.ScheduledExecutorService flusher;
@@ -78,12 +95,28 @@ public final class JdbcDeviceStore implements DeviceStore, AutoCloseable {
         this.secrets = secrets;
         this.clock = clock;
         this.writer = writer;
+        this.loader = loaderPool("eh-device-load");
+        this.cache = Caffeine.newBuilder().maximumSize(MAX_CACHED)
+                .refreshAfterWrite(Duration.ofSeconds(TTL_SECONDS))
+                .expireAfterAccess(Duration.ofMinutes(30))
+                .executor(loader)
+                .buildAsync(this::load);
         this.flusher = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
             Thread t = new Thread(r, "eh-pending-flush");
             t.setDaemon(true);
             return t;
         });
-        flusher.scheduleWithFixedDelay(this::flushSeen, FLUSH_SECONDS, FLUSH_SECONDS, java.util.concurrent.TimeUnit.SECONDS);
+        flusher.execute(this::loadPendingQuietly);
+        flusher.scheduleWithFixedDelay(this::flushSeen, FLUSH_SECONDS, FLUSH_SECONDS, TimeUnit.SECONDS);
+    }
+
+    /** 查库用的线程池：几个线程、有界队列，排满了的加载直接失败（下一帧再试）。 */
+    public static ExecutorService loaderPool(String name) {
+        return new ThreadPoolExecutor(4, 4, 0, TimeUnit.MILLISECONDS, new LinkedBlockingQueue<>(10_000), r -> {
+            Thread t = new Thread(r, name);
+            t.setDaemon(true);
+            return t;
+        });
     }
 
     /** 失效时顺带通知别的缓存（密钥、抓包任务）。 */
@@ -98,27 +131,44 @@ public final class JdbcDeviceStore implements DeviceStore, AutoCloseable {
         if (mn == null || mn.isEmpty()) {
             return Optional.empty();
         }
-        long now = System.nanoTime();
-        Cached c = cache.get(mn);
-        if (c != null && c.expiresAt - now > 0) {
-            return c.profile;
+        CompletableFuture<Optional<DeviceProfile>> f = cache.getIfPresent(mn);
+        if (f != null && f.isDone() && !f.isCompletedExceptionally()) {
+            return f.join();
         }
-        long gen = generation.get();
-        Optional<DeviceProfile> p = load(mn);
-        if (cache.size() >= MAX_CACHED) {
-            // 换着 MN 刷的话缓存会一直涨：满了整个清掉，代价只是多查几次库
-            cache.clear();
+        if (IoThreads.current()) {
+            // IO 线程上不等：后台加载（每秒有上限），这一次先当没查到
+            if (f == null && limiter.tryAcquire()) {
+                prefetch(mn);
+            }
+            return Optional.empty();
         }
-        cacheIfCurrent(mn, gen, new Cached(p, now + Duration.ofSeconds(TTL_SECONDS).toNanos()));
-        return p;
+        return IoThreads.await(f != null ? f : cache.get(mn), Optional.empty());
     }
 
-    /**
-     * 读库期间有过失效（平台刚提交了修改）：这次读到的可能是改之前的，不放进缓存，否则旧档案（停用前的状态、
-     * 旧密码）要等缓存过期才更新。和 {@link #invalidate} 先加代数、后删缓存配合，在同一个键的锁里判断。
-     */
-    private void cacheIfCurrent(String mn, long gen, Cached fresh) {
-        cache.compute(mn, (k, old) -> generation.get() == gen ? fresh : old);
+    @Override
+    public boolean known(String mn) {
+        if (mn == null || mn.isEmpty()) {
+            return true;
+        }
+        CompletableFuture<Optional<DeviceProfile>> f = cache.getIfPresent(mn);
+        return f != null && f.isDone() && !f.isCompletedExceptionally();
+    }
+
+    @Override
+    public CompletableFuture<?> prefetch(String mn) {
+        CompletableFuture<Optional<DeviceProfile>> f = cache.get(mn);
+        // 加载失败（数据库连不上、队列满）不留在缓存里，下一帧再试
+        f.whenComplete((v, e) -> {
+            if (e != null) {
+                cache.asMap().remove(mn, f);
+            }
+        });
+        return f;
+    }
+
+    /** 直接查库，不走缓存（非 IO 线程用，比如启动时预登记）。 */
+    public Optional<DeviceProfile> loadNow(String mn) {
+        return load(mn);
     }
 
     private Optional<DeviceProfile> load(String mn) {
@@ -128,10 +178,10 @@ public final class JdbcDeviceStore implements DeviceStore, AutoCloseable {
 
     private RowMapper<DeviceProfile> mapper() {
         return (rs, i) -> new DeviceProfile(rs.getLong("id"), rs.getString("mn"),
-                secrets.open(SecretField.DAU_PASSWORD, rs.getLong("id"), rs.getString("password_enc")), encrypt(rs.getString("encrypt_mode")),
-                Db.longOrNull(rs, "site_id"), rs.getString("site_name"), Db.longOrNull(rs, "org_id"),
-                rs.getString("detected_version"), rs.getBoolean("auto_created"), status(rs.getString("status")),
-                rs.getString("hw_sn"), Db.time(rs, "created_at"));
+                secrets.open(SecretField.DAU_PASSWORD, rs.getLong("id"), rs.getString("password_enc")),
+                encrypt(rs.getString("encrypt_mode")), Db.longOrNull(rs, "site_id"), rs.getString("site_name"),
+                Db.longOrNull(rs, "org_id"), rs.getString("detected_version"), rs.getBoolean("auto_created"),
+                status(rs.getString("status")), rs.getString("hw_sn"), Db.time(rs, "created_at"));
     }
 
     private static EncryptMode encrypt(String s) {
@@ -150,6 +200,11 @@ public final class JdbcDeviceStore implements DeviceStore, AutoCloseable {
         }
     }
 
+    /** 缓存里换上新值（自动建档、回滚时 IO 线程上只改内存）。正在加载的、刚失效的都被覆盖。 */
+    private void cachePut(String mn, Optional<DeviceProfile> profile) {
+        cache.put(mn, CompletableFuture.completedFuture(profile));
+    }
+
     @Override
     public int count() {
         Integer n = jdbc.queryForObject("select count(*) from eh_dau where mn is not null", Integer.class);
@@ -157,7 +212,7 @@ public final class JdbcDeviceStore implements DeviceStore, AutoCloseable {
     }
 
     @Override
-    public int count(java.util.function.Predicate<Long> orgFilter) {
+    public int count(Predicate<Long> orgFilter) {
         int[] total = {0};
         jdbc.query("select s.org_id, count(*) n from eh_dau d left join eh_site s on s.id = d.site_id "
                 + "where d.mn is not null group by s.org_id", rs -> {
@@ -171,8 +226,8 @@ public final class JdbcDeviceStore implements DeviceStore, AutoCloseable {
     @Override
     public void invalidate(String mn) {
         if (mn != null) {
-            generation.incrementAndGet();
-            cache.remove(mn);
+            // 正在加载的那次结果不会再放回缓存（Caffeine 保证），下次读重新查库
+            cache.synchronous().invalidate(mn);
             for (Consumer<String> l : invalidationListeners) {
                 l.accept(mn);
             }
@@ -181,14 +236,15 @@ public final class JdbcDeviceStore implements DeviceStore, AutoCloseable {
 
     @Override
     public void detected(String mn, String version) {
-        long gen = generation.get();
         Optional<DeviceProfile> p = find(mn);
         if (p.isEmpty() || version.equals(p.get().detectedVersion())) {
             return;
         }
         DeviceProfile updated = p.get().withDetectedVersion(version);
-        cacheIfCurrent(mn, gen, new Cached(Optional.of(updated),
-                System.nanoTime() + Duration.ofSeconds(TTL_SECONDS).toNanos()));
+        // 只在缓存里还是这一份时替换（期间失效过就不动，下次读会重新查库）
+        cache.asMap().computeIfPresent(mn, (k, old) -> old.isDone() && !old.isCompletedExceptionally()
+                && old.join().filter(x -> x.dauId() == updated.dauId()).isPresent()
+                ? CompletableFuture.completedFuture(Optional.of(updated)) : old);
         writer.submit("记录识别到的版本", () -> jdbc.update(
                 "update eh_dau set detected_version = ?, updated_at = ? where id = ?",
                 version, Db.toDb(clock.instant()), updated.dauId()));
@@ -208,31 +264,83 @@ public final class JdbcDeviceStore implements DeviceStore, AutoCloseable {
                             + "auto_created = ?, status = ?, updated_at = ?, version = version + 1 where id = ?",
                     pw, encrypt.name(), r.siteId(), r.auto(), status.name(), Db.toDb(now), id);
         } else {
-            jdbc.update("insert into eh_dau (id, site_id, mn, protocol_version, password_enc, encrypt_mode, status, "
-                            + "unknown_factor_policy, auto_created, created_at, updated_at, version) "
-                            + "values (?, ?, ?, 'AUTO', ?, ?, ?, 'KEEP', ?, ?, ?, 0)",
-                    id, r.siteId(), r.mn(), pw, encrypt.name(), status.name(), r.auto(), Db.toDb(now),
-                    Db.toDb(now));
+            insert(id, r.mn(), r.siteId(), pw, encrypt, status, r.auto(), now);
         }
-        jdbc.update("update eh_pending_device set status = 'REGISTERED', updated_at = ? "
-                + "where kind = 'UNKNOWN' and mn = ?", Db.toDb(now), r.mn());
+        registeredPending(r.mn(), now);
         invalidate(r.mn());
         return find(r.mn()).orElseThrow();
     }
 
+    private void insert(long id, String mn, Long siteId, String sealedPassword, EncryptMode encrypt, DauStatus status,
+                        boolean auto, Instant now) {
+        jdbc.update("insert into eh_dau (id, site_id, mn, protocol_version, password_enc, encrypt_mode, status, "
+                        + "unknown_factor_policy, auto_created, created_at, updated_at, version) "
+                        + "values (?, ?, ?, 'AUTO', ?, ?, ?, 'KEEP', ?, ?, ?, 0)",
+                id, siteId, mn, sealedPassword, encrypt.name(), status.name(), auto, Db.toDb(now), Db.toDb(now));
+    }
+
+    private void registeredPending(String mn, Instant now) {
+        jdbc.update("update eh_pending_device set status = 'REGISTERED', updated_at = ? "
+                + "where kind = 'UNKNOWN' and mn = ?", Db.toDb(now), mn);
+        knownPending.remove(mn);
+    }
+
+    /**
+     * 自动建档：内存里马上有档案（后面的报文直接通过），写库交给写库线程。写库失败（比如同时在台账里登记了同一个 MN）
+     * 时让缓存失效，下次按库里的为准。
+     */
+    @Override
+    public DeviceProfile autoCreate(String mn, String password) {
+        Instant now = clock.instant();
+        long id = Ids.next();
+        DeviceProfile p = new DeviceProfile(id, mn, password, EncryptMode.NONE, null, null, null, null, true,
+                DauStatus.ACTIVE, null, now);
+        cachePut(mn, Optional.of(p));
+        writer.submit("自动建档", () -> {
+            try {
+                insert(id, mn, null, password == null || password.isEmpty() ? null
+                        : secrets.seal(SecretField.DAU_PASSWORD, id, password), EncryptMode.NONE, DauStatus.ACTIVE,
+                        true, now);
+                registeredPending(mn, now);
+            } catch (RuntimeException e) {
+                log.warn("自动建档 {} 写库失败，按库里的档案为准：{}", mn, e.toString());
+                invalidate(mn);
+            }
+        });
+        return p;
+    }
+
     @Override
     public void restore(DeviceProfile p) {
-        jdbc.update("update eh_dau set password_enc = ?, encrypt_mode = ?, site_id = ?, auto_created = ?, status = ?, "
-                        + "hw_sn = ?, updated_at = ?, version = version + 1 where id = ?",
-                p.password() == null || p.password().isEmpty() ? null
-                        : secrets.seal(SecretField.DAU_PASSWORD, p.dauId(), p.password()),
-                p.encrypt().name(), p.siteId(), p.autoCreated(), p.status().name(), p.hardwareSn(),
-                Db.toDb(clock.instant()), p.dauId());
-        invalidate(p.mn());
+        Runnable write = () -> {
+            jdbc.update("update eh_dau set password_enc = ?, encrypt_mode = ?, site_id = ?, auto_created = ?, "
+                            + "status = ?, hw_sn = ?, updated_at = ?, version = version + 1 where id = ?",
+                    p.password() == null || p.password().isEmpty() ? null
+                            : secrets.seal(SecretField.DAU_PASSWORD, p.dauId(), p.password()),
+                    p.encrypt().name(), p.siteId(), p.autoCreated(), p.status().name(), p.hardwareSn(),
+                    Db.toDb(clock.instant()), p.dauId());
+            invalidate(p.mn());
+        };
+        if (IoThreads.current()) {
+            // 赋码失败的回滚在 IO 线程上（9012 在那里完成）：内存先恢复，写库排队
+            cachePut(p.mn(), Optional.of(p));
+            writer.submit("恢复登记", write);
+        } else {
+            write.run();
+        }
     }
 
     @Override
     public boolean remove(String mn) {
+        if (IoThreads.current()) {
+            cachePut(mn, Optional.empty());
+            writer.submit("删除登记", () -> removeNow(mn));
+            return true;
+        }
+        return removeNow(mn);
+    }
+
+    private boolean removeNow(String mn) {
         jdbc.update("delete from eh_dau_key where dau_id in (select id from eh_dau where mn = ?)", mn);
         int n = jdbc.update("delete from eh_dau where mn = ?", mn);
         invalidate(mn);
@@ -269,9 +377,20 @@ public final class JdbcDeviceStore implements DeviceStore, AutoCloseable {
         }
     }
 
+    private void loadPendingQuietly() {
+        try {
+            loadPending();
+        } catch (RuntimeException e) {
+            log.warn("读取未登记设备列表失败：{}", e.toString());
+        }
+    }
+
     @Override
     public boolean acceptsUnknown(String mn) {
-        loadPending();
+        if (!pendingLoaded && !IoThreads.current()) {
+            // 启动时已经在后台读了；IO 线程上不等，用已经读到的（还没读完时按列表未满算）
+            loadPending();
+        }
         return knownPending.contains(mn) || knownPending.size() < MAX_PENDING;
     }
 
@@ -388,5 +507,6 @@ public final class JdbcDeviceStore implements DeviceStore, AutoCloseable {
     public void close() {
         flushSeen();
         flusher.shutdownNow();
+        loader.shutdownNow();
     }
 }

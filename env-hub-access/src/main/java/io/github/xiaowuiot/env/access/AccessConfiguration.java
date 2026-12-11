@@ -14,6 +14,7 @@ import io.github.xiaowuiot.env.access.raw.RecentFrames;
 import io.github.xiaowuiot.env.access.registry.DeviceRegistry;
 import io.github.xiaowuiot.env.access.registry.DeviceStore;
 import io.github.xiaowuiot.env.access.registry.JdbcDeviceStore;
+import io.github.xiaowuiot.env.access.registry.ProfileGate;
 import io.github.xiaowuiot.env.access.session.Hj212SessionRegistry;
 import io.github.xiaowuiot.env.access.state.AccessBackground;
 import io.github.xiaowuiot.env.access.state.DeviceStateTracker;
@@ -44,6 +45,7 @@ import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 
 /**
  * 接入模块主配置：只在启用 {@code access} 角色时装配。
@@ -65,7 +67,7 @@ public class AccessConfiguration {
 
     @Bean
     KeyVault keyVault(AccessProperties props, HubProperties hub, Clock clock, ObjectProvider<JdbcTemplate> jdbc,
-                      ObjectProvider<PlatformTransactionManager> tx, SecretFields secrets) {
+                      ObjectProvider<PlatformTransactionManager> tx, SecretFields secrets, AsyncWriter writer) {
         AccessProperties.Key k = props.getKey();
         Duration validity = Duration.ofDays(KeyLimits.validDays(k.getValidDays()));
         Duration grace = Duration.ofHours(KeyLimits.graceHours(k.getPreviousKeyGraceHours()));
@@ -74,7 +76,7 @@ public class AccessConfiguration {
             PlatformTransactionManager manager = tx.getIfAvailable();
             TransactionOperations ops = manager != null ? new TransactionTemplate(manager)
                     : TransactionOperations.withoutTransaction();
-            return new JdbcKeyVault(template, ops, secrets, clock, validity, grace);
+            return new JdbcKeyVault(template, ops, secrets, clock, validity, grace, writer);
         }
         Path file = k.getMasterKeyFile() != null ? k.getMasterKeyFile()
                 : hub.getDataDir().resolve("keys").resolve("master.key");
@@ -107,7 +109,8 @@ public class AccessConfiguration {
                 continue;
             }
             String mn = d.getMn().trim();
-            if (store.find(mn).isPresent()) {
+            boolean exists = store instanceof JdbcDeviceStore j ? j.loadNow(mn).isPresent() : store.find(mn).isPresent();
+            if (exists) {
                 continue;
             }
             boolean hasKey = d.getKey() != null && !d.getKey().isBlank();
@@ -125,7 +128,8 @@ public class AccessConfiguration {
         if (store instanceof JdbcDeviceStore s) {
             // 档案删了（或 MN 改了）：这个 MN 在内存里的最近帧一起清掉
             s.onInvalidate(mn -> {
-                if (s.find(mn).isEmpty()) {
+                // 失效通知在接口、写库线程上（不在 IO 线程），直接查库确认
+                if (s.loadNow(mn).isEmpty()) {
                     recent.forget(mn);
                 }
             });
@@ -171,7 +175,19 @@ public class AccessConfiguration {
                                           ProtocolZone zone, Clock clock, ObjectProvider<MeterRegistry> meters,
                                           FrameTap tap) {
         return new Hj212AccessService(props, bus, registry, vault, activation,
-                Optional.ofNullable(settings.getIfAvailable()), zone, clock, meters.getIfAvailable(), tap);
+                Optional.ofNullable(settings.getIfAvailable()), zone, clock, meters.getIfAvailable(), tap,
+                profileGate(registry, vault));
+    }
+
+    /** 数据库台账：档案、密钥没进缓存时挂起报文、后台查库；内存登记不需要。 */
+    private static ProfileGate profileGate(DeviceStore registry, KeyVault vault) {
+        if (!(registry instanceof JdbcDeviceStore store)) {
+            return null;
+        }
+        JdbcKeyVault keys = vault instanceof JdbcKeyVault jv ? jv : null;
+        return new ProfileGate(mn -> store.known(mn) && (keys == null || keys.known(mn)),
+                mn -> keys == null ? store.prefetch(mn) : CompletableFuture.allOf(
+                        store.prefetch(mn).toCompletableFuture(), keys.prefetch(mn).toCompletableFuture()));
     }
 
     @Bean

@@ -19,6 +19,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -53,6 +54,7 @@ import static org.awaitility.Awaitility.await;
  *   <li>未登记的一台：进未登记列表（带最近一帧），数据不进总线</li>
  * </ul>
  */
+@Import(IoThreadJdbcGuard.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "eh.hj212.port=0",
         "eh.media.port=0",
@@ -108,6 +110,8 @@ class Hj212EndToEndTest {
         if (subscription != null) {
             subscription.close();
         }
+        // 整个过程（上线、加密、激活、换钥、未登记、命令）Netty IO 线程上一次都没有碰数据库
+        assertThat(IoThreadJdbcGuard.VIOLATIONS).isEmpty();
     }
 
     @Test

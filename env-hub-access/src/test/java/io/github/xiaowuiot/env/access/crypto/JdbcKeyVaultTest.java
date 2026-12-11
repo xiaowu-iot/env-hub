@@ -1,5 +1,6 @@
 package io.github.xiaowuiot.env.access.crypto;
 
+import io.github.xiaowuiot.env.access.store.AsyncWriter;
 import io.github.xiaowuiot.env.core.crypto.MasterKeyCipher;
 import io.github.xiaowuiot.env.core.crypto.SecretField;
 import io.github.xiaowuiot.env.core.crypto.SecretFields;
@@ -64,7 +65,7 @@ class JdbcKeyVaultTest {
             }
         };
         JdbcKeyVault vault = new JdbcKeyVault(jdbc, TransactionOperations.withoutTransaction(), secrets,
-                Clock.systemUTC(), Duration.ofDays(90), Duration.ofHours(24));
+                Clock.systemUTC(), Duration.ofDays(90), Duration.ofHours(24), new AsyncWriter("test-db"));
         duringLoad[0] = () -> {
             stored[0] = secrets.seal(SecretField.DAU_KEY, 0, NEW);
             vault.invalidate(MN);

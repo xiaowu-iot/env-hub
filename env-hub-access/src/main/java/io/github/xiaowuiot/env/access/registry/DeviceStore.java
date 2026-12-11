@@ -6,6 +6,7 @@ import io.github.xiaowuiot.env.core.device.DeviceDirectory;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.Predicate;
 
 /**
@@ -14,7 +15,8 @@ import java.util.function.Predicate;
  *   <li>{@link JdbcDeviceStore}：读写数据库台账（带缓存），正常部署用这个</li>
  *   <li>{@link DeviceRegistry}：内存实现，测试和没有数据库的场景用</li>
  * </ul>
- * 每条上行报文都会查，实现必须是内存读取（缓存）。
+ * 每条上行报文都会查：{@link #find} 在 Netty IO 线程上只读内存，没加载过的先当没查到、后台加载（{@link #known} 为 false），
+ * 由 {@link ProfileGate} 把这条连接的报文挂起到加载完；在别的线程上没命中会等加载完。
  */
 public interface DeviceStore extends DeviceDirectory {
 
@@ -24,6 +26,19 @@ public interface DeviceStore extends DeviceDirectory {
     int MAX_PENDING = 10_000;
 
     Optional<DeviceProfile> find(String mn);
+
+    /**
+     * 这个 MN 的档案在内存里已经有确定的结果（登记了或者确定没登记）。IO 线程上 {@link #find} 为空、这里又是 false 时，
+     * 只是还没查到，不能当成"没登记"处理（比如自动建档）。
+     */
+    default boolean known(String mn) {
+        return true;
+    }
+
+    /** 后台加载这个 MN 的档案（已有的不重复加载），完成后 {@link #known} 为 true。 */
+    default CompletableFuture<?> prefetch(String mn) {
+        return CompletableFuture.completedFuture(null);
+    }
 
     /** 登记的数采仪数量。 */
     int count();
@@ -43,6 +58,11 @@ public interface DeviceStore extends DeviceDirectory {
      * 登记或覆盖一台数采仪（自动建档、联网激活、配置预登记），返回档案。已有的保留 ID、识别到的版本。
      */
     DeviceProfile register(Registration registration);
+
+    /** 按「自动建档」策略登记一台（IO 线程上调用：实现不能等数据库）。 */
+    default DeviceProfile autoCreate(String mn, String password) {
+        return register(Registration.of(mn, password, null, null, true));
+    }
 
     /** 把档案恢复成之前的样子（赋码失败回滚用）。 */
     void restore(DeviceProfile previous);

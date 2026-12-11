@@ -8,6 +8,7 @@ import io.github.xiaowuiot.env.access.crypto.VaultKeyLookup;
 import io.github.xiaowuiot.env.access.registry.DeviceProfile;
 import io.github.xiaowuiot.env.access.raw.FrameTap;
 import io.github.xiaowuiot.env.access.registry.DeviceStore;
+import io.github.xiaowuiot.env.access.registry.ProfileGate;
 import io.github.xiaowuiot.env.access.session.MultiSessionManager;
 import io.github.xiaowuiot.env.core.common.Addresses;
 import io.github.xiaowuiot.env.core.config.RuntimeSettings;
@@ -68,16 +69,17 @@ public final class Hj212AccessService implements SmartLifecycle {
     public Hj212AccessService(AccessProperties props, EventBus bus, DeviceStore registry, KeyVault vault,
                               ActivationService activation, Optional<RuntimeSettings> settings,
                               io.github.xiaowuiot.env.core.config.ProtocolZone zone, Clock clock, MeterRegistry meters) {
-        this(props, bus, registry, vault, activation, settings, zone, clock, meters, null);
+        this(props, bus, registry, vault, activation, settings, zone, clock, meters, null, null);
     }
 
     /**
-     * @param tap 报文监视的取样点，null 表示不监视
+     * @param tap  报文监视的取样点，null 表示不监视
+     * @param gate 档案、密钥没进缓存时挂起报文、后台查库，null 表示不用（内存登记）
      */
     public Hj212AccessService(AccessProperties props, EventBus bus, DeviceStore registry, KeyVault vault,
                               ActivationService activation, Optional<RuntimeSettings> settings,
                               io.github.xiaowuiot.env.core.config.ProtocolZone zone, Clock clock, MeterRegistry meters,
-                              FrameTap tap) {
+                              FrameTap tap, ProfileGate gate) {
         this.props = props;
         this.bus = bus;
         this.registry = registry;
@@ -119,6 +121,10 @@ public final class Hj212AccessService implements SmartLifecycle {
             public void onConnect(String protocol, Channel channel) {
                 if (tap != null) {
                     tap.install(channel);
+                }
+                if (gate != null) {
+                    // 装在报文监视之后：插在切帧处理器紧后面，挂起的报文放行时才经过报文监视
+                    gate.install(channel);
                 }
             }
 
@@ -178,13 +184,19 @@ public final class Hj212AccessService implements SmartLifecycle {
 
     // ---------------- 密码校验与未登记设备 ----------------
 
+    /** 在 IO 线程上调用：只读内存（{@link io.github.xiaowuiot.env.access.registry.ProfileGate} 已经把档案查好）。 */
     private boolean checkPassword(String mn, String pw) {
         Optional<DeviceProfile> p = registry.find(mn);
         if (p.isPresent()) {
             return !p.get().disabled() && p.get().passwordMatches(pw);
         }
+        if (!registry.known(mn)) {
+            // 还没查到（查库限流了）：这一帧先不收，不能当成没登记去自动建档
+            return false;
+        }
         if (unknownDevicePolicy() == UnknownDevicePolicy.AUTO_CREATE) {
-            registry.register(DeviceStore.Registration.of(mn, pw, null, null, true));
+            // 内存里先建好，写库交给写库线程
+            registry.autoCreate(mn, pw);
             log.info("未登记的数采仪 {} 按策略自动建档", mn);
             return true;
         }
@@ -193,6 +205,10 @@ public final class Hj212AccessService implements SmartLifecycle {
 
     /** 密码校验没通过：未登记的记进列表、发事件（每条连接一次），拒绝策略还要断开连接；停用的断开。 */
     private void onRejected(Channel channel, String mn) {
+        if (mn != null && !registry.known(mn)) {
+            // 档案还没查到（查库限流了）：不知道是密码错还是没登记，先不记
+            return;
+        }
         Optional<DeviceProfile> profile = mn == null ? Optional.empty() : registry.find(mn);
         if (profile.isPresent() && profile.get().disabled()) {
             log.info("数采仪 {} 已停用，断开 {}", mn, Addresses.format(channel.remoteAddress()));

@@ -23,6 +23,11 @@
             <groupId>io.github.xiaowuiot</groupId>
             <artifactId>protocol-hj212</artifactId>
         </dependency>
+        <!-- 档案、密钥缓存：容量满了按最近最少用淘汰，过期后先用旧值、后台刷新 -->
+        <dependency>
+            <groupId>com.github.ben-manes.caffeine</groupId>
+            <artifactId>caffeine</artifactId>
+        </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-webmvc</artifactId>

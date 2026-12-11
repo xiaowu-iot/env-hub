@@ -7,6 +7,7 @@ import io.github.xiaowuiot.env.core.config.HubRole;
 import io.github.xiaowuiot.env.core.config.RuntimeSettings;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import jakarta.annotation.PostConstruct;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -85,6 +86,18 @@ public class SettingService implements RuntimeSettings {
             });
         } else {
             refresh();
+        }
+    }
+
+    /**
+     * 启动时就读进内存：接入层在 Netty IO 线程上按键读设置（未登记策略），第一次读不能落到数据库上。
+     */
+    @PostConstruct
+    void load() {
+        try {
+            refresh();
+        } catch (RuntimeException e) {
+            log.warn("读取系统设置失败，暂用默认值：{}", e.toString());
         }
     }
 
