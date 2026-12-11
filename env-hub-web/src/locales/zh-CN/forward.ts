@@ -104,6 +104,9 @@ export default {
     upstreamKeyPh: '16 位字母或数字',
     keyInvalid: '密钥是 16 位字母或数字',
     keepPh: '已设置，留空不改',
+    clearPassword: '清除上级密码',
+    clearKey: '清除上级密钥',
+    keyCreatedAt: '创建于 {time}',
     notSet: '未设置',
     fingerprint: '上级密钥指纹',
     keyNeeded: '这个上级平台要求加密，必须填密钥',
@@ -141,6 +144,8 @@ export default {
     acked: '9014 已收到',
     ackedAt: '{time} 收到 9014',
     errorNext: '{error}（下次 {time}）',
+    frameNote: '这是待发的数据段明文，访问密码已打码；发送时按目标版本组包（需要时加密）。',
+    deviceEncrypted: '设备发来的是密文，原样透传时发送前重新加密。',
     refillNote: '这是补发的数据，目标为 2025 时带 RF=1',
   },
   replay: {

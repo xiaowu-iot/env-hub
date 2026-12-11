@@ -3,8 +3,8 @@ import type { Id, Instant } from './common'
 /** RAW 原样透传（同一 MN / 密码 / 密钥，加密设备转原始密文）；REBUILD 按绑定换上级 MN、PW、ST 重新组包 */
 export type ForwardMode = 'RAW' | 'REBUILD'
 
-/** 目标版本：重组时按它组包；原样透传跟随设备 */
-export type ForwardVersion = '2017' | '2025'
+/** 目标版本：重组时按它组包；原样透传固定为 AUTO（跟随设备） */
+export type ForwardVersion = '2017' | '2025' | 'AUTO'
 
 /** OTHER：2021、3020 等其他数据 */
 export type ForwardDataType = 'RTD' | 'MINUTE' | 'HOUR' | 'DAY' | 'OTHER'
@@ -43,6 +43,12 @@ export interface ForwardTarget {
   maxAttempts?: number | null
   backlogLimit?: number | null
   remark?: string | null
+  /** 连接数：每台一条连接时是绑定的设备数，共用时是 1；任一断开即 DOWN */
+  linksUp?: number | null
+  linksTotal?: number | null
+  bindingCount?: number | null
+  createdAt?: Instant
+  updatedAt?: Instant
 }
 
 export interface ForwardTargetForm {
@@ -100,11 +106,15 @@ export interface ForwardBinding {
   enabled: boolean
   /** 后端给了就显示「已设置」，没给按上级 MN 有无推断 */
   hasPassword?: boolean | null
+  /** 上级密钥创建时间（1014 的 SKCreateTime 原样） */
+  upstreamKeyCreatedAt?: string | null
+  targetName?: string | null
+  siteId?: Id | null
   /** 设备版本，后端给了就显示版本徽标 */
   version?: string | null
 }
 
-/** 上级密码、密钥只写：留空表示不改 */
+/** 上级密码、密钥只写：不传（null）不改，空串清除 */
 export interface ForwardBindingForm {
   targetId: Id | ''
   dauId: Id | ''
@@ -133,14 +143,16 @@ export interface ForwardOutbox {
   lastError: string | null
   ackedAt: Instant | null
   createdAt: Instant
-  /** 下面几项后端给了就显示 */
-  upstreamMn?: string | null
-  dataType?: ForwardDataType | null
+  upstreamMn: string | null
+  targetName: string | null
+  bindingId: Id | null
+  siteName: string | null
+  /** 最近一次发送用的 QN */
+  qn: string | null
+  dataType: ForwardDataType | null
   /** 补发（目标为 2025 时带 RF=1） */
-  refill?: boolean | null
-  sentAt?: Instant | null
-  /** 待发的数据段或整帧明文（访问密码已打码），给了才有「报文」按钮 */
-  frame?: string | null
+  refill: boolean
+  sentAt: Instant | null
 }
 
 export interface ForwardSummary {
@@ -153,4 +165,14 @@ export interface ForwardSummary {
   host?: string | null
   port?: number | null
   mode?: ForwardMode | null
+  /** 在线连接数 / 连接总数 */
+  linksUp?: number | null
+  linksTotal?: number | null
+}
+
+/** 转发队列一条的详情：待发的数据段明文（访问密码打码）；deviceEncrypted 表示设备发来的是密文（原样透传时发送前重新加密） */
+export interface ForwardOutboxDetail {
+  item: ForwardOutbox
+  frame: string | null
+  deviceEncrypted: boolean
 }

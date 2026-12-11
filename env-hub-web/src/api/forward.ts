@@ -4,6 +4,7 @@ import type {
   ForwardBinding,
   ForwardBindingForm,
   ForwardOutbox,
+  ForwardOutboxDetail,
   ForwardOutboxStatus,
   ForwardReplayForm,
   ForwardSummary,
@@ -36,12 +37,15 @@ export const forwardApi = {
         size: 1000,
       }),
     ),
+  binding: (id: Id) => http.get<ForwardBinding>(`/forward/bindings/${id}`),
   createBinding: (form: ForwardBindingForm) => http.post<Id>('/forward/bindings', form),
   updateBinding: (id: Id, form: ForwardBindingForm) => http.put(`/forward/bindings/${id}`, form),
   removeBinding: (id: Id) => http.delete(`/forward/bindings/${id}`),
 
-  outbox: (q: { targetId?: Id | ''; status?: ForwardOutboxStatus | '' } & PageParams) =>
+  outbox: (q: { targetId?: Id | ''; dauId?: Id | ''; status?: ForwardOutboxStatus | '' } & PageParams) =>
     http.get<Page<ForwardOutbox>>('/forward/outbox', q),
+  /** 一条的详情：待发的数据段明文（访问密码打码） */
+  outboxDetail: (id: Id) => http.get<ForwardOutboxDetail>(`/forward/outbox/${id}`),
   retry: (id: Id) => http.post(`/forward/outbox/${id}/retry`),
 
   summary: () => http.get<ForwardSummary[]>('/forward/summary', undefined, { silent: true }),

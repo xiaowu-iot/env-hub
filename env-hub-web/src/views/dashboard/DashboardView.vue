@@ -281,6 +281,9 @@ const linksEnabled = computed(() => (links.value ?? []).filter((l) => l.status !
             <span class="dash__link-state">
               <el-tag :type="linkStatusOf(l.status).type" size="small">
                 {{ linkStatusOf(l.status).label }}
+                <template v-if="l.linksTotal && l.status !== 'DISABLED'">
+                  {{ l.linksUp ?? 0 }}/{{ l.linksTotal }}
+                </template>
               </el-tag>
               <span :class="l.backlog > 100 ? 'text-danger' : 'muted'" class="dash__link-addr">
                 {{ t('dashboard.backlog', { n: formatNumber(l.backlog, 0) }) }}

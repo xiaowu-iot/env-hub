@@ -85,7 +85,8 @@ export function targetToForm(x: ForwardTarget, enabled = x.enabled): ForwardTarg
     host: x.host,
     port: x.port,
     mode: x.mode,
-    targetVersion: x.targetVersion ?? d.targetVersion,
+    // 原样透传是 AUTO（跟随设备），表单里切回重组时默认 2025
+    targetVersion: !x.targetVersion || x.targetVersion === 'AUTO' ? d.targetVersion : x.targetVersion,
     encrypt: x.encrypt,
     dataTypes: [...(x.dataTypes ?? [])],
     waitAck: x.waitAck,
@@ -97,5 +98,17 @@ export function targetToForm(x: ForwardTarget, enabled = x.enabled): ForwardTarg
     maxAttempts: x.maxAttempts ?? d.maxAttempts,
     backlogLimit: x.backlogLimit ?? d.backlogLimit,
     remark: x.remark ?? '',
+  }
+}
+
+/** 提交前整理：原样透传的版本固定 AUTO、不加密；只有 2025 目标能加密 */
+export function normalizeTargetForm(f: ForwardTargetForm): ForwardTargetForm {
+  const raw = f.mode === 'RAW'
+  const version = raw ? 'AUTO' : f.targetVersion === 'AUTO' ? '2025' : f.targetVersion
+  return {
+    ...f,
+    host: f.host.trim(),
+    targetVersion: version,
+    encrypt: !raw && version === '2025' && f.encrypt,
   }
 }

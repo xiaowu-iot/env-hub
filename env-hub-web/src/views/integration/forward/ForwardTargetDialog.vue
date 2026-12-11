@@ -10,6 +10,7 @@ import {
   dataTypeName,
   defaultTargetForm,
   FORWARD_DATA_TYPES,
+  normalizeTargetForm,
   targetToForm,
 } from '@/utils/forward'
 
@@ -39,12 +40,8 @@ function open(target?: ForwardTarget) {
 
 async function save() {
   const ok = await dialog.submit((f, id) => {
-    // 原样透传转发的是设备原始报文（加密设备转原始密文），不再按目标加密
-    const form: ForwardTargetForm = {
-      ...f,
-      host: f.host.trim(),
-      encrypt: f.mode === 'RAW' || f.targetVersion !== '2025' ? false : f.encrypt,
-    }
+    // 原样透传转发的是设备原始报文（加密设备转原始密文），版本跟随设备、不再按目标加密
+    const form = normalizeTargetForm(f)
     return id ? forwardApi.updateTarget(id, form) : forwardApi.createTarget(form)
   })
   if (ok) emit('saved')
@@ -131,7 +128,7 @@ defineExpose({ open })
             <el-input-number
               v-model="dialog.form.ackTimeoutSec"
               :min="1"
-              :max="600"
+              :max="120"
               controls-position="right"
             />
             <span class="muted ml-6 ft-hint-inline">{{ t('forward.target.resendCount') }}</span>

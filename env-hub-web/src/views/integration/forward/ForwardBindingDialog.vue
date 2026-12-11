@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, shallowRef } from 'vue'
+import { computed, ref, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { FormRules } from 'element-plus'
 import { forwardApi } from '@/api/forward'
@@ -36,6 +36,10 @@ const dialog = useFormDialog<ForwardBindingForm>({
 /** 正在编辑的绑定（显示密钥指纹用） */
 const editing = shallowRef<ForwardBinding | null>(null)
 const hasKey = computed(() => !!editing.value?.upstreamKeyFingerprint)
+const hasPassword = computed(() => !!editing.value?.hasPassword)
+/** 编辑时勾选「清除」：只写字段传空串表示清除，不传表示不改 */
+const clearPassword = ref(false)
+const clearKey = ref(false)
 
 const target = computed(() => props.targets.find((x) => x.id === dialog.form.targetId) ?? null)
 const rebuild = computed(() => target.value?.mode !== 'RAW')
@@ -64,6 +68,8 @@ const rules = computed<FormRules>(() => ({
 
 function open(binding?: ForwardBinding, targetId?: Id) {
   editing.value = binding ?? null
+  clearPassword.value = false
+  clearKey.value = false
   if (!binding) {
     dialog.open(null, { targetId: targetId ?? props.targets[0]?.id ?? '' })
     return
@@ -86,8 +92,10 @@ async function save() {
   const ok = await dialog.submit((f, id) => {
     const form: ForwardBindingForm = { ...f, upstreamMn: f.upstreamMn.trim() }
     // 密码、密钥只写：留空表示不改，不发这个字段
-    if (!form.upstreamPassword) delete form.upstreamPassword
-    if (!form.upstreamKey) delete form.upstreamKey
+    if (clearPassword.value) form.upstreamPassword = ''
+    else if (!form.upstreamPassword) delete form.upstreamPassword
+    if (clearKey.value) form.upstreamKey = ''
+    else if (!form.upstreamKey) delete form.upstreamKey
     if (!rebuild.value) {
       form.upstreamMn = ''
       form.upstreamSt = ''
@@ -135,13 +143,20 @@ defineExpose({ open })
             type="password"
             show-password
             autocomplete="new-password"
-            maxlength="64"
-            :placeholder="dialog.editing ? t('forward.binding.keepPh') : t('forward.binding.upstreamPwPh')"
+            maxlength="32"
+            :disabled="clearPassword"
+            :placeholder="
+              dialog.editing && hasPassword ? t('forward.binding.keepPh') : t('forward.binding.upstreamPwPh')
+            "
           />
+          <el-checkbox v-if="dialog.editing && hasPassword" v-model="clearPassword" class="fb-clear">
+            {{ t('forward.binding.clearPassword') }}
+          </el-checkbox>
         </el-form-item>
         <el-form-item :label="t('forward.binding.upstreamKey')" prop="upstreamKey">
           <el-input
             v-model="dialog.form.upstreamKey"
+            :disabled="clearKey"
             type="password"
             show-password
             autocomplete="new-password"
@@ -155,10 +170,16 @@ defineExpose({ open })
             <template v-if="editing?.upstreamKeyFingerprint">
               {{ t('forward.binding.fingerprint') }}
               <span class="mono">{{ editing.upstreamKeyFingerprint }}</span>
+              <template v-if="editing.upstreamKeyCreatedAt">
+                ({{ t('forward.binding.keyCreatedAt', { time: editing.upstreamKeyCreatedAt }) }})
+              </template>
               ·
             </template>
             {{ needKey ? t('forward.binding.keyNeeded') : t('forward.binding.keyOptional') }}
           </div>
+          <el-checkbox v-if="dialog.editing && hasKey" v-model="clearKey" class="fb-clear">
+            {{ t('forward.binding.clearKey') }}
+          </el-checkbox>
         </el-form-item>
         <el-form-item :label="t('forward.binding.upstreamSt')">
           <StSelect v-model="dialog.form.upstreamSt" :placeholder="t('forward.binding.upstreamStPh')" />
@@ -212,6 +233,10 @@ defineExpose({ open })
   float: right;
   margin-left: 12px;
   font-size: 12px;
+}
+
+.fb-clear {
+  margin-top: 2px;
 }
 
 .fb-hint {

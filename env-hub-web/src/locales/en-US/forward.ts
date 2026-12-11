@@ -107,6 +107,9 @@ export default {
     upstreamKeyPh: '16 letters or digits',
     keyInvalid: 'The key must be 16 letters or digits',
     keepPh: 'Already set; leave blank to keep',
+    clearPassword: 'Clear upper password',
+    clearKey: 'Clear upper key',
+    keyCreatedAt: 'created {time}',
     notSet: 'Not set',
     fingerprint: 'Upper key fingerprint',
     keyNeeded: 'This upper platform requires encryption, so a key is required',
@@ -146,6 +149,9 @@ export default {
     acked: '9014 received',
     ackedAt: '9014 received at {time}',
     errorNext: '{error} (next at {time})',
+    frameNote:
+      'This is the plain data segment waiting to be sent, with the access password masked; it is framed (and encrypted if needed) for the target version when sent.',
+    deviceEncrypted: 'The device sent ciphertext; in pass-through mode it is encrypted again before sending.',
     refillNote: 'This is resent data; for 2025 targets it carries RF=1',
   },
   replay: {

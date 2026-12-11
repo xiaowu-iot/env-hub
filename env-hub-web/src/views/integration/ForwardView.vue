@@ -8,18 +8,27 @@ import { usePermission } from '@/composables/usePermission'
 import { useTable } from '@/composables/useTable'
 import { confirmAction } from '@/composables/useConfirm'
 import type { Id } from '@/types/common'
-import type { ForwardBinding, ForwardOutbox, ForwardOutboxStatus, ForwardTarget } from '@/types/forward'
+import type {
+  ForwardBinding,
+  ForwardOutbox,
+  ForwardOutboxDetail,
+  ForwardOutboxStatus,
+  ForwardTarget,
+} from '@/types/forward'
 import {
   dataTypeName,
   LINK_COLOR,
   linkStatusOf,
   OUTBOX_STATUSES,
   outboxStatusOf,
+  normalizeTargetForm,
   targetToForm,
 } from '@/utils/forward'
 import { formatNumber, formatTime } from '@/utils/format'
 import TablePager from '@/components/common/TablePager.vue'
 import FrameView from '@/components/hj212/FrameView.vue'
+import VersionTag from '@/components/ledger/VersionTag.vue'
+import DauSelect from '@/components/ledger/DauSelect.vue'
 import ForwardTargetDialog from './forward/ForwardTargetDialog.vue'
 import ForwardBindingDialog from './forward/ForwardBindingDialog.vue'
 import ForwardReplayDialog from './forward/ForwardReplayDialog.vue'
@@ -65,12 +74,11 @@ async function loadBindings() {
 
 const targetName = (id: Id) => targets.value.find((x) => x.id === id)?.name ?? id
 const targetOf = (id: Id) => targets.value.find((x) => x.id === id) ?? null
-const bindingCount = (id: Id) => bindings.value.filter((b) => b.targetId === id).length
+const bindingCount = (x: ForwardTarget) =>
+  x.bindingCount ?? bindings.value.filter((b) => b.targetId === x.id).length
 const shownBindings = computed(() =>
   bindingFilter.value ? bindings.value.filter((b) => b.targetId === bindingFilter.value) : bindings.value,
 )
-const dauName = (dauId: Id | null) =>
-  (dauId && bindings.value.find((b) => b.dauId === dauId)?.siteName) || null
 
 // ---------------- 上级平台 ----------------
 const testing = ref<Id | null>(null)
@@ -91,7 +99,7 @@ async function test(x: ForwardTarget) {
 
 async function toggleTarget(x: ForwardTarget, enabled: boolean) {
   try {
-    await forwardApi.updateTarget(x.id, targetToForm(x, enabled))
+    await forwardApi.updateTarget(x.id, normalizeTargetForm(targetToForm(x, enabled)))
     ElMessage.success(enabled ? t('forward.target.enabledMsg') : t('forward.target.disabledMsg'))
   } catch {
     // 已提示
@@ -165,7 +173,7 @@ async function removeBinding(b: ForwardBinding) {
 }
 
 const passwordText = (b: ForwardBinding) => {
-  if (targetOf(b.targetId)?.mode === 'RAW' || !b.upstreamMn) return '—'
+  if (targetOf(b.targetId)?.mode === 'RAW') return '—'
   return b.hasPassword === false ? t('forward.binding.notSet') : '******'
 }
 
@@ -176,6 +184,7 @@ const factorText = (b: ForwardBinding) =>
 const outboxStatus = ref<ForwardOutboxStatus | ''>('')
 const outbox = useTable((q) => forwardApi.outbox({ ...q, status: outboxStatus.value }), {
   targetId: '' as Id | '',
+  dauId: '' as Id | '',
 })
 
 function switchOutboxStatus(s: ForwardOutboxStatus | '') {
@@ -212,7 +221,19 @@ async function retry(row: ForwardOutbox) {
   }
 }
 
-const frame = shallowRef<ForwardOutbox | null>(null)
+const frame = shallowRef<ForwardOutboxDetail | null>(null)
+const frameLoading = ref<Id | null>(null)
+
+async function showFrame(row: ForwardOutbox) {
+  frameLoading.value = row.id
+  try {
+    frame.value = await forwardApi.outboxDetail(row.id)
+  } catch {
+    // 已提示
+  } finally {
+    frameLoading.value = null
+  }
+}
 
 function openReplay() {
   replayDialog.value?.open(outbox.query.targetId || undefined)
@@ -246,7 +267,12 @@ onMounted(() => {
         <div class="fwc__head">
           <i class="dot" :style="{ background: LINK_COLOR[x.status] ?? '#9ca3af' }" />
           <span class="fwc__name ellipsis" :title="x.name">{{ x.name }}</span>
-          <el-tag :type="linkStatusOf(x.status).type" size="small">{{ linkStatusOf(x.status).label }}</el-tag>
+          <el-tag :type="linkStatusOf(x.status).type" size="small">
+            {{ linkStatusOf(x.status).label }}
+            <template v-if="x.linksTotal && x.status !== 'DISABLED'">
+              {{ x.linksUp ?? 0 }}/{{ x.linksTotal }}
+            </template>
+          </el-tag>
         </div>
         <div class="mono fwc__addr">{{ x.host }}:{{ x.port }}</div>
         <div
@@ -277,7 +303,7 @@ onMounted(() => {
           <el-tag v-for="d in x.dataTypes" :key="d" size="small" effect="plain">{{ dataTypeName(d) }}</el-tag>
           <span class="muted fwc__meta">
             <template v-if="x.waitAck">{{ t('forward.target.waitAckShort') }} ·</template>
-            {{ t('forward.target.boundCount', { n: bindingCount(x.id) }) }}
+            {{ t('forward.target.boundCount', { n: bindingCount(x) }) }}
           </span>
         </div>
         <div class="fwc__nums">
@@ -373,11 +399,14 @@ onMounted(() => {
       </h3>
       <el-table v-loading="bindingsLoading" :data="shownBindings" row-key="id" size="small">
         <el-table-column :label="t('forward.binding.target')" min-width="140" show-overflow-tooltip>
-          <template #default="{ row }">{{ targetName(row.targetId) }}</template>
+          <template #default="{ row }">{{ row.targetName ?? targetName(row.targetId) }}</template>
         </el-table-column>
         <el-table-column :label="t('forward.binding.dau')" min-width="190" show-overflow-tooltip>
           <template #default="{ row }">
-            <div>{{ row.siteName ?? '—' }}</div>
+            <div>
+              {{ row.siteName ?? '—' }}
+              <VersionTag v-if="row.version" :version="row.version" />
+            </div>
             <div class="muted mono fw-sub">{{ row.mn ?? row.dauId }}</div>
           </template>
         </el-table-column>
@@ -460,6 +489,12 @@ onMounted(() => {
           >
             <el-option v-for="x in targets" :key="x.id" :label="x.name" :value="x.id" />
           </el-select>
+          <DauSelect
+            v-model="outbox.query.dauId"
+            size="small"
+            style="width: 200px"
+            @change="outbox.search()"
+          />
           <el-button
             v-if="can('forward:manage')"
             size="small"
@@ -496,17 +531,26 @@ onMounted(() => {
         size="small"
       >
         <el-table-column :label="t('forward.binding.target')" min-width="140" show-overflow-tooltip>
-          <template #default="{ row }">{{ targetName(row.targetId) }}</template>
+          <template #default="{ row }">{{ row.targetName ?? targetName(row.targetId) }}</template>
         </el-table-column>
         <el-table-column :label="t('forward.outbox.device')" min-width="170" show-overflow-tooltip>
           <template #default="{ row }">
-            <div>{{ dauName(row.dauId) ?? '—' }}</div>
+            <div>{{ row.siteName ?? '—' }}</div>
             <div class="muted mono fw-sub">{{ row.mn ?? '' }}</div>
           </template>
         </el-table-column>
-        <el-table-column label="CN" width="64">
+        <el-table-column :label="t('forward.binding.upstreamMn')" min-width="190" show-overflow-tooltip>
+          <template #default="{ row }">
+            <span v-if="row.upstreamMn" class="mono fw-sub">{{ row.upstreamMn }}</span>
+            <span v-else class="muted">{{ t('forward.binding.sameMn') }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="CN" width="78">
           <template #default="{ row }">
             <span class="mono">{{ row.cn }}</span>
+            <el-tooltip v-if="row.refill" :content="t('forward.outbox.refillNote')" placement="top">
+              <el-tag size="small" type="warning" effect="plain" class="fw-rf">RF</el-tag>
+            </el-tooltip>
           </template>
         </el-table-column>
         <el-table-column label="DataTime" width="150">
@@ -536,7 +580,12 @@ onMounted(() => {
         </el-table-column>
         <el-table-column :label="t('common.label.actions')" width="110" fixed="right">
           <template #default="{ row }">
-            <el-button v-if="row.frame" link type="primary" @click="frame = row as ForwardOutbox">
+            <el-button
+              link
+              type="primary"
+              :loading="frameLoading === row.id"
+              @click="showFrame(row as ForwardOutbox)"
+            >
               {{ t('forward.outbox.frame') }}
             </el-button>
             <el-button
@@ -571,10 +620,25 @@ onMounted(() => {
       width="760px"
       @close="frame = null"
     >
-      <template v-if="frame?.frame">
-        <FrameView v-if="frame.frame.startsWith('##')" :frame="frame.frame" detail />
-        <pre v-else class="mono fw-frame">{{ frame.frame }}</pre>
-        <div v-if="frame.refill" class="muted fw-note">{{ t('forward.outbox.refillNote') }}</div>
+      <template v-if="frame">
+        <div class="muted fw-frame-meta">
+          {{ frame.item.targetName ?? targetName(frame.item.targetId) }} ·
+          <span class="mono">{{ frame.item.upstreamMn ?? frame.item.mn }}</span>
+          <template v-if="frame.item.qn">
+            · QN
+            <span class="mono">{{ frame.item.qn }}</span>
+          </template>
+        </div>
+        <template v-if="frame.frame">
+          <FrameView v-if="frame.frame.startsWith('##')" :frame="frame.frame" detail />
+          <pre v-else class="mono fw-frame">{{ frame.frame }}</pre>
+        </template>
+        <el-empty v-else :description="t('common.message.noData')" :image-size="48" />
+        <div class="muted fw-note">{{ t('forward.outbox.frameNote') }}</div>
+        <div v-if="frame.deviceEncrypted" class="muted fw-note">
+          {{ t('forward.outbox.deviceEncrypted') }}
+        </div>
+        <div v-if="frame.item.refill" class="muted fw-note">{{ t('forward.outbox.refillNote') }}</div>
       </template>
     </el-dialog>
   </div>
@@ -735,6 +799,15 @@ onMounted(() => {
 
 .fw-sub {
   font-size: 11.5px;
+}
+
+.fw-rf {
+  margin-left: 4px;
+}
+
+.fw-frame-meta {
+  margin-bottom: 8px;
+  font-size: 12.5px;
 }
 
 .fw-frame {
