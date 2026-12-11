@@ -75,6 +75,11 @@ public class DeviceRegistry implements DeviceStore {
     }
 
     @Override
+    public int count(java.util.function.Predicate<Long> orgFilter) {
+        return (int) devices.values().stream().filter(p -> orgFilter.test(p.orgId())).count();
+    }
+
+    @Override
     public void detected(String mn, String version) {
         devices.computeIfPresent(mn, (k, p) -> version.equals(p.detectedVersion()) ? p : p.withDetectedVersion(version));
     }

@@ -368,10 +368,20 @@ class LedgerIntegrationTest extends IntegrationTestSupport {
         jdbc.update("insert into eh_pending_device (id, kind, hw_sn, first_seen, last_seen, frame_count, status, "
                 + "created_at, updated_at, version) values (?, 'ACTIVATION', ?, ?, ?, 1, 'NEW', ?, ?, 0)",
                 pendingId, "HW" + s, now, now, now, now);
-        // 用别的组织已登记的 MN 重新激活：400「MN 不可用」（不到下发那一步，也不说它已登记）
-        JsonNode taken = call(HttpMethod.POST, "/api/v1/activations/" + pendingId + "/approve", userA,
-                Map.of("siteId", siteA, "mn", hexMn, "reactivate", true), 400);
-        assertThat(taken.get("message").asString()).contains("不可用").doesNotContain("登记");
+        // 默认联网激活只由不受限的用户处理：受限用户看不到待激活列表，不能赋码、不能忽略
+        assertThat(call(HttpMethod.GET, "/api/v1/activations", userA, null, 200).get("data")).isEmpty();
+        assertThat(call(HttpMethod.GET, "/api/v1/activations", admin, null, 200).toString()).contains("HW" + s);
+        call(HttpMethod.POST, "/api/v1/activations/" + pendingId + "/approve", userA, Map.of("siteId", siteA), 403);
+        call(HttpMethod.POST, "/api/v1/activations/" + pendingId + "/ignore", userA, null, 403);
+        call(HttpMethod.PUT, "/api/v1/settings", admin, Map.of("activation.unrestricted-only", "false"), 200);
+        try {
+            // 放开以后：用别的组织已登记的 MN 重新激活，400「MN 不可用」（不到下发那一步，也不说它已登记）
+            JsonNode taken = call(HttpMethod.POST, "/api/v1/activations/" + pendingId + "/approve", userA,
+                    Map.of("siteId", siteA, "mn", hexMn, "reactivate", true), 400);
+            assertThat(taken.get("message").asString()).contains("不可用").doesNotContain("登记");
+        } finally {
+            call(HttpMethod.PUT, "/api/v1/settings", admin, Map.of("activation.unrestricted-only", "true"), 200);
+        }
 
         // 命令记录：数采仪删除后受限用户按 ID 也读不到
         long deletedDau = Ids.next();

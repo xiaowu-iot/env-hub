@@ -157,6 +157,18 @@ public final class JdbcDeviceStore implements DeviceStore, AutoCloseable {
     }
 
     @Override
+    public int count(java.util.function.Predicate<Long> orgFilter) {
+        int[] total = {0};
+        jdbc.query("select s.org_id, count(*) n from eh_dau d left join eh_site s on s.id = d.site_id "
+                + "where d.mn is not null group by s.org_id", rs -> {
+            if (orgFilter.test(Db.longOrNull(rs, "org_id"))) {
+                total[0] += rs.getInt("n");
+            }
+        });
+        return total[0];
+    }
+
+    @Override
     public void invalidate(String mn) {
         if (mn != null) {
             generation.incrementAndGet();

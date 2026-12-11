@@ -6,6 +6,7 @@ import io.github.xiaowuiot.env.core.device.DeviceDirectory;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Predicate;
 
 /**
  * 接入层的数采仪登记（core {@link DeviceDirectory} 的实现）：按 MN 查档案、密码和加密要求，未登记和待激活设备的记录。
@@ -26,6 +27,9 @@ public interface DeviceStore extends DeviceDirectory {
 
     /** 登记的数采仪数量。 */
     int count();
+
+    /** 某些组织（按所在站点的组织；没挂站点的组织为空）下登记的数采仪数量，受限用户的概况用。 */
+    int count(Predicate<Long> orgFilter);
 
     /** 加密要求；没登记按 OPTIONAL（只有像密文时才试解密）。 */
     default EncryptMode encryptMode(String mn) {

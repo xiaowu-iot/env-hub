@@ -248,6 +248,10 @@ class Hj212EndToEndTest {
         assertThat(send("POST", "/api/v1/access/commands", Map.of("mn", NEW_MN_2025, "cn", "1014",
                 "params", Map.of("NewSK", "abcdefghijklmnop"))).statusCode()).isEqualTo(400);
         assertThat(ok("GET", "/api/v1/access/sessions", null).toString()).contains(MN_2017);
+        JsonNode all = ok("GET", "/api/v1/access/overview", null).get("data");
+        assertThat(all.get("devices").asInt()).isGreaterThanOrEqualTo(2);
+        assertThat(all.get("connections").asInt()).isGreaterThanOrEqualTo(2);
+        assertThat(all.get("pending").isNull()).isFalse();
         long otherOrg = id(ok("POST", "/api/v1/orgs", Map.of("name", "别的组织", "parentId", 1)));
         long opsRole = id(ok("POST", "/api/v1/roles", Map.of("code", "ops-e2e", "name", "运维",
                 "permissions", List.of("dau:view", "monitor:view", "command:send"))));
@@ -260,6 +264,12 @@ class Hj212EndToEndTest {
         token = json.readTree(other.body()).get("data").get("tokens").get("accessToken").asString();
         assertThat(ok("GET", "/api/v1/access/sessions", null).toString()).doesNotContain(MN_2017)
                 .doesNotContain(NEW_MN_2025);
+        // 接入概况：受限用户只数自己范围内的，未登记、待激活数不给
+        JsonNode scoped = ok("GET", "/api/v1/access/overview", null).get("data");
+        assertThat(scoped.get("devices").asInt()).isZero();
+        assertThat(scoped.get("connections").asInt()).isZero();
+        assertThat(scoped.get("pending").isNull()).isTrue();
+        assertThat(scoped.get("pendingActivations").isNull()).isTrue();
         assertThat(send("POST", "/api/v1/access/commands", Map.of("mn", MN_2017, "cn", "1011")).statusCode())
                 .isEqualTo(403);
         token = adminToken;
