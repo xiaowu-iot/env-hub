@@ -223,6 +223,9 @@ export interface ValiditySummary {
   missingHours: number
   invalidHours: number
   stoppedHours: number
+  /** 修正过的小时（已含在有效小时里） */
+  correctedHours?: number
+  validHours?: number
 }
 
 export interface ValidityHour {
@@ -234,6 +237,7 @@ export interface ValidityHour {
   invalidFactors: string[]
   /** 这一小时有因子按 8.1.1 修正过（状态可能仍是 VALID） */
   corrected?: boolean
+  correctedFactors?: string[]
 }
 
 /** 一个小时里各因子的判定（点日历格子看） */
@@ -244,23 +248,48 @@ export interface ValidityDetailRow {
   factorName: string | null
   /** 同日历状态；后端给空时按「不判定」显示 */
   status: ValidityStatus | null
+  /** 原因代码，显示用 reasonText */
   reason: string | null
+  reasonText?: string | null
   originalValue: string | number | null
   correctedValue: string | number | null
   flag: string | null
 }
 
-/** 传输有效率、有效率：0~100 百分数，分母为 0 时为空；details 为后端给的明细，原样显示 */
-export interface ValidityRate {
+/** 有效传输率的几项计数 */
+export interface ValidityRateCounts {
+  /** 传输率 = 收到的 / 应传的 */
   transmissionRate: number | null
+  /** 有效率 = 有效的（含修正）/ 收到的 */
   validRate: number | null
-  details?: unknown
+  /** 传输有效率 = 有效的 / 应传的（页面上显示这个） */
+  transmissionValidRate: number | null
+  expectedHours: number
+  receivedHours: number
+  validHours: number
+  correctedHours: number
+  invalidHours: number
+  missingHours: number
+  stoppedHours: number
+  expectedDays: number
+  validDays: number
+}
+
+/** 站点一个月的有效传输率（比例都是 0~100，分母为 0 时为空），details 是各因子的同样几项 */
+export interface ValidityRate extends ValidityRateCounts {
+  siteId?: Id
+  month?: string
+  /** 日数据有效率 = 有效日数据组 / 应有日数据组 */
+  dayValidRate: number | null
+  details: (ValidityRateCounts & { factorCode: string; factorName: string | null })[]
 }
 
 export interface ValidityDay {
   /** YYYY-MM-DD（平台时区） */
   date: string
   hours: ValidityHour[]
+  /** 日数据有效性（75% 规则）：VALID / INVALID / STOPPED / PENDING，没判定为空 */
+  status?: 'VALID' | 'INVALID' | 'STOPPED' | 'PENDING' | null
 }
 
 export interface ValidityMonth {
@@ -316,8 +345,20 @@ export interface EmissionFactor {
   unit: string | null
   /** 时段均值（日为加权平均） */
   avg: number | string | null
-  /** 计算方法说明 */
+  /** D.5 / D.6 / D.7 废水，GAS 废气，FLOW 流量 */
   method: string | null
+  /** 有效性：小时同完整性状态，日为 VALID / INVALID / STOPPED */
+  status: string | null
+  /** 参与计算的水量 / 气量 m³ 及来源（COU 流量累计值 / AVG 平均流量 × 1 小时） */
+  volume: number | string | null
+  volumeSource: string | null
+  /** 设备上报的日均值（只有日） */
+  reportedAvg: number | string | null
+  /** 参与日计算的小时数（只有日） */
+  hours: number | null
+  /** 日计算用的是有效小时；false 为当天没有有效小时、用全部数据算的（只有日） */
+  fromValidData: boolean | null
+  dauId: Id | null
 }
 
 export interface EmissionRow {

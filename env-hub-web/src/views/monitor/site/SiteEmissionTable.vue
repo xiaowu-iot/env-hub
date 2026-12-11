@@ -58,10 +58,41 @@ const codes = computed(() => {
 
 const unitOf = (code: string) => table.rows.find((r) => r.factors?.[code]?.unit)?.factors[code]?.unit ?? ''
 const methodOf = (code: string) =>
-  table.rows.find((r) => r.factors?.[code]?.method)?.factors[code]?.method ?? ''
+  methodName(table.rows.find((r) => r.factors?.[code]?.method)?.factors[code]?.method)
 /** 表格行在模板里是 Element Plus 的通用行类型，只取 factors */
 type RowLike = Partial<Pick<EmissionRow, 'factors'>>
 const cell = (row: RowLike, code: string) => row.factors?.[code]
+
+const METHODS = ['D.5', 'D.6', 'D.7', 'GAS', 'FLOW']
+const methodName = (m: string | null | undefined) =>
+  m ? (METHODS.includes(m) ? t(`monitor.emission.method.${m.replace('.', '')}`) : m) : ''
+
+/** 计算值的说明：方法、参与计算的水量 / 气量、小时数、有效性 */
+function cellTip(row: RowLike, code: string): string {
+  const f = cell(row, code)
+  if (!f) return ''
+  const parts: string[] = []
+  if (f.method) parts.push(methodName(f.method))
+  if (f.volume != null)
+    parts.push(
+      t('monitor.emission.volume', {
+        v: formatValue(f.volume),
+        src: f.volumeSource ? t(`monitor.emission.volumeSource.${f.volumeSource}`) : '',
+      }),
+    )
+  if (f.hours != null) parts.push(t('monitor.emission.hours', { n: f.hours }))
+  if (f.reportedAvg != null) parts.push(t('monitor.emission.reportedAvg', { v: formatValue(f.reportedAvg) }))
+  if (f.fromValidData === false) parts.push(t('monitor.emission.notFromValid'))
+  if (f.status && f.status !== 'VALID' && f.status !== 'CORRECTED')
+    parts.push(t('monitor.emission.statusLine', { status: t(`monitor.validity.status.${f.status}`) }))
+  return parts.join(t('monitor.emission.tipSep'))
+}
+
+/** 用无效数据算的、或本身判为无效 / 停运的，计算值灰显 */
+const weak = (row: RowLike, code: string) => {
+  const f = cell(row, code)
+  return !!f && (f.fromValidData === false || (!!f.status && !['VALID', 'CORRECTED'].includes(f.status)))
+}
 
 /** 计算值和上报值的偏差（%），任一不是数字时为空 */
 function deviation(row: RowLike, code: string): number | null {
@@ -118,7 +149,11 @@ const timePattern = computed(() => (period.value === 'DAY' ? 'YYYY-MM-DD' : 'MM-
         </template>
         <el-table-column :label="t('monitor.emission.calc')" min-width="96" align="right">
           <template #default="{ row }">
-            <span class="mono">{{ formatValue(cell(row, code)?.calcCou) }}</span>
+            <el-tooltip :disabled="!cellTip(row, code)" :content="cellTip(row, code)" placement="top">
+              <span class="mono" :class="{ sem__weak: weak(row, code) }">
+                {{ formatValue(cell(row, code)?.calcCou) }}
+              </span>
+            </el-tooltip>
           </template>
         </el-table-column>
         <el-table-column :label="t('monitor.emission.reported')" min-width="96" align="right">
@@ -166,6 +201,10 @@ const timePattern = computed(() => (period.value === 'DAY' ? 'YYYY-MM-DD' : 'MM-
   margin-left: 4px;
   font-size: 11px;
   font-weight: 400;
+}
+
+.sem__weak {
+  color: var(--el-text-color-placeholder);
 }
 
 .sem__note {

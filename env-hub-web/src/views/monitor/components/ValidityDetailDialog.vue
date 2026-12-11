@@ -115,7 +115,7 @@ const show = (v: string | number | null | undefined) => (v == null || v === '' ?
       </el-table-column>
       <el-table-column :label="t('monitor.validity.reason')" min-width="200" show-overflow-tooltip>
         <template #default="{ row }">
-          <span class="muted">{{ row.reason ?? '' }}</span>
+          <span class="muted">{{ row.reasonText ?? row.reason ?? '' }}</span>
         </template>
       </el-table-column>
       <template #empty>

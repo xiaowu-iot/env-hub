@@ -97,11 +97,18 @@ function title(day: ValidityDay, h: number): string {
     parts.push(t('monitor.validity.missingFactors', { list: names(x.missingFactors) }))
   if (x.invalidFactors?.length)
     parts.push(t('monitor.validity.invalidFactors', { list: names(x.invalidFactors) }))
-  if (x.corrected) parts.push(t('monitor.validity.correctedHint'))
+  if (x.correctedFactors?.length)
+    parts.push(t('monitor.validity.correctedFactors', { list: names(x.correctedFactors) }))
+  else if (x.corrected) parts.push(t('monitor.validity.correctedHint'))
   if (canPick(day, h)) parts.push(t('monitor.validity.pickHint'))
   else if (hasDetail(day, h)) parts.push(t('monitor.validity.detailHint'))
   return parts.join('\n')
 }
+
+/** 日数据有效性（75% 规则）标在日期前面 */
+const dayColor = (s: string) => VALIDITY_COLOR[s as keyof typeof VALIDITY_COLOR] ?? 'transparent'
+const dayTitle = (day: ValidityDay) =>
+  day.status ? t('monitor.validity.dayStatus', { status: t(`monitor.validity.status.${day.status}`) }) : ''
 
 const cellStyle = (day: ValidityDay, h: number) => {
   const st = hourOf(day, h)?.status ?? 'PENDING'
@@ -116,7 +123,10 @@ const cellStyle = (day: ValidityDay, h: number) => {
       <div v-for="h in HOURS" :key="h" class="vcal-h">{{ String(h).padStart(2, '0') }}</div>
     </div>
     <div v-for="(day, row) in days" :key="day.date" class="vcal-row">
-      <div class="vcal-label mono">{{ day.date.slice(5) }}</div>
+      <div class="vcal-label mono" :title="dayTitle(day)">
+        <i v-if="day.status" class="vcal-day" :style="{ background: dayColor(day.status) }" />
+        {{ day.date.slice(5) }}
+      </div>
       <div
         v-for="h in HOURS"
         :key="h"
@@ -173,6 +183,15 @@ const cellStyle = (day: ValidityDay, h: number) => {
   align-items: center;
   font-size: 11.5px;
   color: var(--el-text-color-secondary);
+}
+
+.vcal-day {
+  display: inline-block;
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin-right: 3px;
+  border-radius: 50%;
 }
 
 .vcal-cell {
