@@ -143,8 +143,12 @@ public class JdbcOutboxStore implements OutboxStore {
     }
 
     @Override
-    public PageResult<DeadLetter> deadLetters(Long targetId, Instant from, Instant to, int page, int size) {
-        Where w = deadWhere(targetId, from, to);
+    public PageResult<DeadLetter> deadLetters(Long targetId, Instant from, Instant to, int page, int size,
+                                              Collection<Long> orgIds) {
+        if (orgIds != null && orgIds.isEmpty()) {
+            return PageResult.empty(page, size);
+        }
+        Where w = orgFilter(deadWhere(targetId, from, to), orgIds);
         Long total = jdbc.queryForObject("SELECT COUNT(*) FROM eh_push_outbox WHERE " + w.sql, Long.class,
                 w.args.toArray());
         if (total == null || total == 0) {
@@ -160,9 +164,17 @@ public class JdbcOutboxStore implements OutboxStore {
     }
 
     @Override
-    public PageResult<Record> page(Long targetId, String status, Instant from, Instant to, int page, int size) {
+    public PageResult<Record> page(Long targetId, String status, Instant from, Instant to, int page, int size,
+                                   Collection<Long> orgIds) {
+        if (orgIds != null && orgIds.isEmpty()) {
+            return PageResult.empty(page, size);
+        }
         StringBuilder sql = new StringBuilder("1 = 1");
         List<Object> args = new ArrayList<>();
+        if (orgIds != null) {
+            sql.append(" AND ").append(orgCondition(orgIds.size()));
+            args.addAll(orgIds);
+        }
         if (targetId != null) {
             sql.append(" AND target_id = ?");
             args.add(targetId);
@@ -249,6 +261,21 @@ public class JdbcOutboxStore implements OutboxStore {
             args.add(ts(to));
         }
         return new Where(sql.toString(), args);
+    }
+
+    /** 只要这些组织的站点的消息：站点 ID 为空（没登记的数采仪）的不要。 */
+    private static Where orgFilter(Where w, Collection<Long> orgIds) {
+        if (orgIds == null) {
+            return w;
+        }
+        List<Object> args = new ArrayList<>(w.args);
+        args.addAll(orgIds);
+        return new Where(w.sql + " AND " + orgCondition(orgIds.size()), args);
+    }
+
+    private static String orgCondition(int n) {
+        return "site_id IN (SELECT s.id FROM eh_site s WHERE s.org_id IN (" + String.join(", ",
+                java.util.Collections.nCopies(n, "?")) + "))";
     }
 
     private record Where(String sql, List<Object> args) {

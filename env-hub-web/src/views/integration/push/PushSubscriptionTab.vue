@@ -87,7 +87,7 @@ const isStandardFormat = (f?: PushFormat | null) =>
   (f.numberScale == null && (f.timeFormat ?? 'ISO_UTC') === 'ISO_UTC' && (f.naming ?? 'CAMEL') === 'CAMEL')
 
 const { t } = useI18n()
-const { can } = usePermission()
+const { canGlobal } = usePermission()
 const org = useOrgStore()
 const operators = computed(() => OPERATOR_DEFS.map((o) => ({ ...o, label: t(`push.sub.op.${o.value}`) })))
 const timeFormats = computed(() =>
@@ -360,7 +360,7 @@ defineExpose({ reload: () => list.load() })
         >
           <el-option v-for="x in targets" :key="x.id" :label="x.name" :value="x.id" />
         </el-select>
-        <el-button v-if="can('push:manage')" type="primary" :disabled="!targets.length" @click="create">
+        <el-button v-if="canGlobal('push:manage')" type="primary" :disabled="!targets.length" @click="create">
           <el-icon><Plus /></el-icon>
           {{ t('push.sub.add') }}
         </el-button>
@@ -403,12 +403,17 @@ defineExpose({ reload: () => list.load() })
           <el-switch
             :model-value="row.enabled"
             size="small"
-            :disabled="!can('push:manage')"
+            :disabled="!canGlobal('push:manage')"
             @change="toggle(row as SubscriptionView)"
           />
         </template>
       </el-table-column>
-      <el-table-column v-if="can('push:manage')" :label="t('common.label.actions')" width="170" fixed="right">
+      <el-table-column
+        v-if="canGlobal('push:manage')"
+        :label="t('common.label.actions')"
+        width="170"
+        fixed="right"
+      >
         <template #default="{ row }">
           <el-button
             v-if="canReplay(row as SubscriptionView)"

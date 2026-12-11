@@ -18,6 +18,8 @@ import io.github.xiaowuiot.env.integration.push.outbox.JdbcOutboxStore;
 import io.github.xiaowuiot.env.integration.push.outbox.OutboxStore;
 import io.github.xiaowuiot.env.integration.support.ConfigChanged;
 import io.github.xiaowuiot.env.integration.support.RecentErrors;
+import io.github.xiaowuiot.env.integration.support.ScopeGuard;
+import io.github.xiaowuiot.env.platform.common.DataScope;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.ApplicationEventPublisher;
@@ -34,6 +36,9 @@ import java.util.Map;
 
 /**
  * 推送目标的管理：增删改查、启停、测试连通、统计、死信。
+ * <p>
+ * 推送目标是全平台共用的配置：增删改、启停、测试、重投只允许不受数据范围限制的用户（{@link ScopeGuard#requireUnrestricted()}）。
+ * 受限用户看不到目标列表、统计和失败明细（链路名称、错误里有对端地址），投递日志和死信只看本组织站点的、不带错误信息。
  */
 @Slf4j
 @Service
@@ -50,11 +55,12 @@ public class PushTargetService {
     private final Clock clock;
     private final OutboxStore outbox;
     private final PushStatStore stats;
+    private final ScopeGuard scopes;
 
     public PushTargetService(PushTargetRepository targets, PushSubscriptionRepository subscriptions,
                              PushTargetCodec codec, DelivererFactory deliverers, ObjectProvider<PushDispatcher> dispatcher,
                              ApplicationEventPublisher events, IntegrationProperties props, Clock clock,
-                             JdbcTemplate jdbc) {
+                             JdbcTemplate jdbc, ScopeGuard scopes) {
         this.targets = targets;
         this.subscriptions = subscriptions;
         this.codec = codec;
@@ -65,25 +71,34 @@ public class PushTargetService {
         this.clock = clock;
         this.outbox = new JdbcOutboxStore(jdbc, clock);
         this.stats = new PushStatStore(jdbc);
+        this.scopes = scopes;
     }
 
+    /** 目标列表；受限用户看不到（返回空）。 */
     @Transactional(readOnly = true)
     public List<TargetView> list() {
+        if (!scopes.unrestricted()) {
+            return List.of();
+        }
         return targets.findAll().stream().map(this::view).toList();
     }
 
     @Transactional(readOnly = true)
     public TargetView get(long id) {
+        scopes.requireUnrestricted();
         return view(find(id));
     }
 
     @Transactional
     public TargetView create(TargetForm form) {
+        scopes.requireUnrestricted();
         if (targets.existsByName(form.name().trim())) {
             throw BizException.i18n(IntegrationError.NAME_EXISTS, "push.target.nameExists", form.name());
         }
         validate(form.config());
         PushTarget t = new PushTarget();
+        // 先定行 ID：秘密字段加密时绑定这一行
+        t.setId(Ids.next());
         apply(t, form, form.config());
         targets.save(t);
         changed(t.getId());
@@ -93,11 +108,12 @@ public class PushTargetService {
 
     @Transactional
     public TargetView update(long id, TargetForm form) {
+        scopes.requireUnrestricted();
         PushTarget t = find(id);
         if (targets.existsByNameAndIdNot(form.name().trim(), id)) {
             throw BizException.i18n(IntegrationError.NAME_EXISTS, "push.target.nameExists", form.name());
         }
-        // 秘密字段只写不读：表单里没改（空或打码）的沿用库里的
+        // 秘密字段只写不读：表单里没改（空或打码）的沿用库里的；换了地址的要求重新填写，不能把旧秘密发给新地址
         PushTargetConfig config = form.config().keepSecretsFrom(codec.read(t));
         validate(config);
         apply(t, form, config);
@@ -108,6 +124,7 @@ public class PushTargetService {
 
     @Transactional
     public void delete(long id) {
+        scopes.requireUnrestricted();
         PushTarget t = find(id);
         subscriptions.deleteAll(subscriptions.findByTargetId(id));
         targets.delete(t);
@@ -119,6 +136,7 @@ public class PushTargetService {
 
     @Transactional
     public TargetView setEnabled(long id, boolean enabled) {
+        scopes.requireUnrestricted();
         PushTarget t = find(id);
         t.setEnabled(enabled);
         targets.saveAndFlush(t);
@@ -128,6 +146,7 @@ public class PushTargetService {
 
     /** 测试未保存的配置（新建前点「测试」）。秘密字段为打码值时，用 baseId 对应目标里存的值。 */
     public TestResult test(PushTargetConfig config, Long baseId) {
+        scopes.requireUnrestricted();
         PushTargetConfig effective = baseId == null ? config : config.keepSecretsFrom(codec.read(find(baseId)));
         validate(effective);
         return send(effective, "env-hub-test-" + Ids.next());
@@ -140,6 +159,7 @@ public class PushTargetService {
     }
 
     public TestResult test(long id) {
+        scopes.requireUnrestricted();
         PushTarget t = find(id);
         return send(codec.read(t), "env-hub-push-" + id + "-test");
     }
@@ -167,6 +187,7 @@ public class PushTargetService {
     // ---------------- 统计 ----------------
 
     public List<PushStatStore.Minute> minuteStats(long id, Instant from, Instant to) {
+        scopes.requireUnrestricted();
         find(id);
         Instant end = to == null ? clock.instant() : to;
         Instant start = from == null ? end.minus(Duration.ofHours(1)) : from;
@@ -176,8 +197,9 @@ public class PushTargetService {
         return stats.query(id, start, end);
     }
 
-    /** 统计汇总：一个目标或全部目标，默认最近 1 小时，最长 7 天。 */
+    /** 统计汇总：一个目标或全部目标，默认最近 1 小时，最长 7 天。全平台的数字，只给不受限用户。 */
     public PushDtos.StatsView statsSummary(Long targetId, Instant from, Instant to) {
+        scopes.requireUnrestricted();
         Instant end = to == null ? clock.instant() : to;
         Instant start = from == null ? end.minus(Duration.ofHours(1)) : from;
         if (Duration.between(start, end).compareTo(Duration.ofDays(7)) > 0) {
@@ -206,6 +228,7 @@ public class PushTargetService {
     }
 
     public List<RecentErrors.Entry> recentFailures(long id) {
+        scopes.requireUnrestricted();
         find(id);
         PushDispatcher d = dispatcher.getIfAvailable();
         return d == null ? List.of() : d.recentFailures(id);
@@ -213,11 +236,21 @@ public class PushTargetService {
 
     // ---------------- 死信 ----------------
 
+    /** 死信；受限用户只看本组织站点的（没挂站点的看不到），不带错误信息。 */
     public PageResult<OutboxStore.DeadLetter> deadLetters(Long targetId, Instant from, Instant to, int page, int size) {
-        return outbox.deadLetters(targetId, from, to, Math.max(1, page), Math.clamp(size, 1, 200));
+        DataScope scope = scopes.scope();
+        PageResult<OutboxStore.DeadLetter> result = outbox.deadLetters(targetId, from, to, Math.max(1, page),
+                Math.clamp(size, 1, 200), scope.unrestricted() ? null : scope.orgIds());
+        if (scope.unrestricted()) {
+            return result;
+        }
+        return new PageResult<>(result.items().stream().map(d -> new OutboxStore.DeadLetter(d.id(), d.targetId(),
+                d.subscriptionId(), d.eventType(), d.mn(), d.siteId(), d.occurredAt(), d.attempts(), null, d.payload(),
+                d.createdAt(), d.updatedAt())).toList(), result.total(), result.page(), result.size());
     }
 
     public void redeliver(long messageId) {
+        scopes.requireUnrestricted();
         if (!outbox.redeliver(messageId, clock.instant())) {
             throw BizException.notFound(Messages.get("push.deadLetter"));
         }
@@ -225,6 +258,7 @@ public class PushTargetService {
     }
 
     public int redeliver(RedeliverRequest request) {
+        scopes.requireUnrestricted();
         if (!request.to().isAfter(request.from())) {
             throw BizException.badRequest(Messages.get("push.range.endAfterStart"));
         }
@@ -236,13 +270,24 @@ public class PushTargetService {
 
     // ---------------- 投递日志（outbox） ----------------
 
+    /** 投递日志；受限用户只看本组织站点的（没挂站点的看不到），不带错误信息。 */
     public PageResult<OutboxStore.Record> outbox(Long targetId, String status, Instant from, Instant to, int page,
                                                  int size) {
-        return outbox.page(targetId, status, from, to, Math.max(1, page), Math.clamp(size, 1, 200));
+        DataScope scope = scopes.scope();
+        PageResult<OutboxStore.Record> result = outbox.page(targetId, status, from, to, Math.max(1, page),
+                Math.clamp(size, 1, 200), scope.unrestricted() ? null : scope.orgIds());
+        if (scope.unrestricted()) {
+            return result;
+        }
+        return new PageResult<>(result.items().stream().map(r -> new OutboxStore.Record(r.id(), r.targetId(),
+                r.subscriptionId(), r.eventType(), r.mn(), r.siteId(), r.occurredAt(), r.status(), r.attempts(),
+                r.nextAttemptAt(), null, r.payload(), r.createdAt(), r.updatedAt())).toList(), result.total(),
+                result.page(), result.size());
     }
 
     /** 立即重试一条：死信重新排队，待重发的提前到现在。 */
     public void retry(long messageId) {
+        scopes.requireUnrestricted();
         Long targetId = outbox.retryNow(messageId, clock.instant());
         if (targetId == null) {
             throw BizException.notFound(Messages.get("push.outboxEntry"));
@@ -262,7 +307,7 @@ public class PushTargetService {
     private void apply(PushTarget t, TargetForm form, PushTargetConfig config) {
         t.setName(form.name().trim());
         t.setType(config.typeCode());
-        t.setConfig(codec.write(config));
+        t.setConfig(codec.write(config, t.getId()));
         if (form.enabled() != null) {
             t.setEnabled(form.enabled());
         }

@@ -32,8 +32,21 @@ const rules = computed<FormRules>(() => ({
   dataTypes: [{ type: 'array', required: true, min: 1, message: t('forward.target.dataTypesRequired') }],
 }))
 
+/** 编辑时原来的地址和绑定数：改了主机或端口，绑定的上级密码、密钥要清除后重填（后端同样检查） */
+const original = ref<{ host: string; port: number; bound: number } | null>(null)
+const clearSecrets = ref(false)
+const moved = computed(
+  () =>
+    !!original.value &&
+    original.value.bound > 0 &&
+    (dialog.form.host.trim().toLowerCase() !== original.value.host.toLowerCase() ||
+      dialog.form.port !== original.value.port),
+)
+
 function open(target?: ForwardTarget) {
   advanced.value = []
+  clearSecrets.value = false
+  original.value = target ? { host: target.host, port: target.port, bound: target.bindingCount ?? 0 } : null
   if (!target) dialog.open()
   else dialog.open(target.id, targetToForm(target))
 }
@@ -41,7 +54,7 @@ function open(target?: ForwardTarget) {
 async function save() {
   const ok = await dialog.submit((f, id) => {
     // 原样透传转发的是设备原始报文（加密设备转原始密文），版本跟随设备、不再按目标加密
-    const form = normalizeTargetForm(f)
+    const form = { ...normalizeTargetForm(f), clearSecrets: moved.value && clearSecrets.value }
     return id ? forwardApi.updateTarget(id, form) : forwardApi.createTarget(form)
   })
   if (ok) emit('saved')
@@ -71,6 +84,15 @@ defineExpose({ open })
             <el-input-number v-model="dialog.form.port" :min="1" :max="65535" controls-position="right" />
           </el-form-item>
         </div>
+      </el-form-item>
+      <el-form-item v-if="moved" label=" ">
+        <el-alert
+          type="warning"
+          :closable="false"
+          show-icon
+          :title="t('forward.target.secretAgain', { n: original?.bound ?? 0 })"
+        />
+        <el-checkbox v-model="clearSecrets">{{ t('forward.target.clearSecrets') }}</el-checkbox>
       </el-form-item>
       <el-form-item :label="t('forward.target.mode')">
         <el-radio-group v-model="dialog.form.mode">
@@ -164,7 +186,7 @@ defineExpose({ open })
     </el-form>
     <template #footer>
       <el-button @click="dialog.visible = false">{{ t('common.action.cancel') }}</el-button>
-      <el-button type="primary" :loading="dialog.saving" @click="save">
+      <el-button type="primary" :loading="dialog.saving" :disabled="moved && !clearSecrets" @click="save">
         {{ t('common.action.save') }}
       </el-button>
     </template>

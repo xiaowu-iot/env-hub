@@ -1,10 +1,14 @@
 import type { Directive } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 
-/** 组合式用法：`const { can } = usePermission()`，模板里 `v-if="can('device:manage')"` */
+/** 组合式用法：`const { can, canGlobal } = usePermission()`，模板里 `v-if="can('device:manage')"` */
 export function usePermission() {
   const auth = useAuthStore()
-  return { can: (p: string | readonly string[]) => auth.can(p) }
+  return {
+    can: (p: string | readonly string[]) => auth.can(p),
+    /** 全平台共用的配置能不能改：见 auth.canGlobal */
+    canGlobal: (p: string | readonly string[]) => auth.canGlobal(p),
+  }
 }
 
 /**

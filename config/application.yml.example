@@ -183,6 +183,9 @@ eh:
       enabled: true
       # 一条消息总共投递几次（推送目标上没单独配置时），超过进死信
       max-attempts: 10
+      # Kafka 目标只能连这里列出的集群（host:port，和目标里填的一致）；不列表示不允许 Kafka 目标。
+      # Kafka 客户端会按 broker 返回的元数据去连别的地址，这一步没法做出站检查，所以只放行信任的集群
+      # kafka-allowed-servers: [kafka1.example.com:9092, kafka2.example.com:9092]
     # 开放接口令牌默认限流（每分钟请求数），令牌上可以单独设置
     # open-api:
     #   default-rate-limit: 600

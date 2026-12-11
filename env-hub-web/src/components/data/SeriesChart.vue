@@ -6,6 +6,7 @@ import EChart from '@/components/chart/EChart.vue'
 import { PALETTE, type ChartOption } from '@/components/chart/echarts'
 import type { DataPeriod, SeriesPoint } from '@/types/data'
 import { formatValue } from '@/utils/data'
+import { escapeHtml, escapeParams } from '@/utils/html'
 
 export interface ChartSeries {
   code: string
@@ -131,10 +132,12 @@ const option = computed<ChartOption>(() => {
             const lines = list.map((item) => {
               const s = props.series[item.seriesIndex]
               const p = item.data.point
-              let line = `${item.marker}${item.seriesName}: <b>${formatValue(p.v)}</b> ${s?.unit ?? ''}`
+              // 因子名、单位、标记来自后端（标记是设备原样上报的），拼进 HTML 前一律转义
+              let line = `${item.marker}${escapeHtml(item.seriesName)}: <b>${escapeHtml(formatValue(p.v))}</b> ${escapeHtml(s?.unit)}`
               if (p.min != null && p.max != null)
-                line += ` <span style="opacity:.7">(${formatValue(p.min)} ~ ${formatValue(p.max)})</span>`
-              if (p.flag && p.flag !== 'N') line += ` · ${t('monitor.chart.flagged', { flag: p.flag })}`
+                line += ` <span style="opacity:.7">(${escapeHtml(formatValue(p.min))} ~ ${escapeHtml(formatValue(p.max))})</span>`
+              if (p.flag && p.flag !== 'N')
+                line += ` · ${t('monitor.chart.flagged', escapeParams({ flag: p.flag }))}`
               else if (s && isOver(s, p))
                 line += ` · <span style="color:${OVER_COLOR}">${t('monitor.value.over')}</span>`
               if (p.refill) line += ` · ${t('monitor.data.refill')}`

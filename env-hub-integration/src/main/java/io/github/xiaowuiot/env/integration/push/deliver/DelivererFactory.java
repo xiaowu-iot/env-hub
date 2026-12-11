@@ -2,6 +2,9 @@ package io.github.xiaowuiot.env.integration.push.deliver;
 
 import io.github.xiaowuiot.env.core.config.ConditionalOnHubRole;
 import io.github.xiaowuiot.env.core.config.HubRole;
+import io.github.xiaowuiot.env.core.common.BizException;
+import io.github.xiaowuiot.env.core.i18n.Messages;
+import io.github.xiaowuiot.env.integration.IntegrationError;
 import io.github.xiaowuiot.env.integration.IntegrationProperties;
 import io.github.xiaowuiot.env.integration.push.PushTargetConfig;
 import io.github.xiaowuiot.env.integration.support.OutboundGuard;
@@ -13,7 +16,10 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.Locale;
+import java.util.Set;
 import java.util.concurrent.Executors;
+import java.util.stream.Collectors;
 
 /**
  * 按目标配置创建投递器。新增目标类型时在 switch 里加一个分支（不加编译不过）。
@@ -53,6 +59,7 @@ public class DelivererFactory implements DisposableBean {
                         m.clientId() == null || m.clientId().isBlank() ? clientId : m.clientId().trim());
             });
             case PushTargetConfig.Kafka k -> new KafkaDeliverer(k, () -> {
+                requireTrustedKafka(k);
                 guard.requireAllowedServers(k.bootstrapServers());
                 return KafkaDeliverer.newProducer(k, clientId);
             });
@@ -65,6 +72,7 @@ public class DelivererFactory implements DisposableBean {
             case PushTargetConfig.Webhook w -> guard.validate(URI.create(w.url().trim()).getHost());
             case PushTargetConfig.Mqtt m -> guard.validate(URI.create(m.brokerUrl().trim()).getHost());
             case PushTargetConfig.Kafka k -> {
+                requireTrustedKafka(k);
                 for (String server : k.bootstrapServers().split(",")) {
                     try {
                         guard.requireAllowedServers(server);
@@ -72,6 +80,22 @@ public class DelivererFactory implements DisposableBean {
                         // 解析不出来的放过，连接前再查
                     }
                 }
+            }
+        }
+    }
+
+    /**
+     * Kafka 只能连配置里列出的集群：bootstrapServers 过了出站检查，broker 元数据里返回的地址却没法检查
+     * （客户端没有连接前的回调），指向不受信的集群就等于能让平台去连任意内网地址。
+     */
+    void requireTrustedKafka(PushTargetConfig.Kafka k) {
+        Set<String> allowed = props.getPush().getKafkaAllowedServers().stream()
+                .map(s -> s.trim().toLowerCase(Locale.ROOT)).filter(s -> !s.isEmpty()).collect(Collectors.toSet());
+        for (String server : k.bootstrapServers().split(",")) {
+            String s = server.trim().toLowerCase(Locale.ROOT);
+            if (!s.isEmpty() && !allowed.contains(s)) {
+                throw new BizException(IntegrationError.INVALID_CONFIG, allowed.isEmpty()
+                        ? Messages.get("push.config.kafkaDisabled") : Messages.get("push.config.kafkaNotAllowed", s));
             }
         }
     }

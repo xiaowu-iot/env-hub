@@ -18,6 +18,7 @@ import io.github.xiaowuiot.env.integration.support.Backoff;
 import io.github.xiaowuiot.env.integration.support.CircuitBreaker;
 import io.github.xiaowuiot.env.integration.support.ConfigChanged;
 import io.github.xiaowuiot.env.integration.support.RecentErrors;
+import io.github.xiaowuiot.env.integration.support.ScopeGuard;
 import io.github.xiaowuiot.env.platform.org.OrgHierarchy;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -81,10 +82,13 @@ public class PushDispatcher implements SmartLifecycle, LinkStatusProvider {
     private volatile EventBus.Subscription rawSubscription;
     private volatile boolean running;
 
+    private final ObjectProvider<ScopeGuard> scopeGuard;
+
     public PushDispatcher(EventBus bus, PushTargetRepository targets, PushSubscriptionRepository subscriptions,
                           PushTargetCodec codec, DelivererFactory deliverers, IntegrationProperties props, Clock clock,
                           JdbcTemplate jdbc, ObjectProvider<MeterRegistry> meters,
-                          ObjectProvider<OrgHierarchy> hierarchy) {
+                          ObjectProvider<OrgHierarchy> hierarchy, ObjectProvider<ScopeGuard> scopeGuard) {
+        this.scopeGuard = scopeGuard;
         this.bus = bus;
         this.targets = targets;
         this.subscriptions = subscriptions;
@@ -359,7 +363,7 @@ public class PushDispatcher implements SmartLifecycle, LinkStatusProvider {
             out.add(new LinkStatus("push", String.valueOf(c.settings().targetId()), c.settings().name(), state, detail,
                     c.lastErrorAt()));
         }
-        return out;
+        return ScopeGuard.forCaller(out, scopeGuard);
     }
 
     public OutboxStore outbox() {

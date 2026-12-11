@@ -17,11 +17,21 @@ public record OpenClient(long tokenId, String name, Long orgId, OpenScope scope,
         return scope == OpenScope.COMMAND;
     }
 
+    /** 开放令牌身份的用户名前缀 */
+    public static final String USERNAME_PREFIX = "openapi:";
+
     /**
      * 以令牌身份放进 SecurityContext：数据权限、命令记录、审计沿用平台现成的逻辑。
-     * 用户名带 {@code openapi:} 前缀，审计和命令记录里一眼能看出是开放接口调的。
+     * <p>
+     * 身份和真实用户分开：用户名是 {@code openapi:<令牌名>}，用户 ID 是令牌 ID 取负（用户 ID 都是正数，不会混号），
+     * 审计、命令记录里的操作人一眼能看出是开放接口调的，按用户 ID 查也查不到别的用户头上。
      */
     public AuthPrincipal principal() {
-        return new AuthPrincipal(tokenId, "openapi:" + name, name, orgId == null ? 0 : orgId, orgId == null, 0);
+        return new AuthPrincipal(-tokenId, USERNAME_PREFIX + name, name, orgId == null ? 0 : orgId, orgId == null, 0);
+    }
+
+    /** 这个身份是不是开放令牌（而不是登录用户）。 */
+    public static boolean isOpenApi(AuthPrincipal principal) {
+        return principal.userId() < 0 && principal.username().startsWith(USERNAME_PREFIX);
     }
 }

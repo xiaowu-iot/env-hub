@@ -70,6 +70,18 @@ public final class ForwardTypes {
             };
         }
 
+        /**
+         * 一次读多长时间段的数据（上级提取历史数据、按时间段补发）：实时、分钟、其他 31 天，小时 1 年，日 5 年，
+         * 和开放接口一致。超出的请求直接拒绝，不去扫大段的分表。
+         */
+        public java.time.Duration maxSpan() {
+            return switch (this) {
+                case HOUR -> java.time.Duration.ofDays(366);
+                case DAY -> java.time.Duration.ofDays(5 * 366);
+                default -> java.time.Duration.ofDays(31);
+            };
+        }
+
         /** 逗号分隔的存库形式 → 集合，不认识的忽略。 */
         public static Set<DataType> parse(String csv) {
             Set<DataType> out = EnumSet.noneOf(DataType.class);

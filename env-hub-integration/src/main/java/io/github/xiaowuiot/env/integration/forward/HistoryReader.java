@@ -91,6 +91,16 @@ public class HistoryReader {
             if (byTime.size() >= limit) {
                 break;
             }
+            // 先取这张表里前 N 个时刻，再只读到最后那个时刻为止：一个时刻一行一个因子，不加限制的 select *
+            // 会把整段（一个月的分钟数据几十万行）读进内存
+            List<Instant> times = jdbc.query("select distinct data_time from " + table + " where dau_id = ? "
+                            + "and data_time >= ? and data_time <= ? order by data_time limit ?",
+                    (rs, i) -> DbTimes.get(rs, "data_time"), dauId, DbTimes.toDb(begin), DbTimes.toDb(end),
+                    limit - byTime.size());
+            if (times.isEmpty()) {
+                continue;
+            }
+            Instant last = times.getLast();
             jdbc.query("select * from " + table + " where dau_id = ? and data_time >= ? and data_time <= ? "
                     + "order by data_time, factor_code", rs -> {
                 Instant t = DbTimes.get(rs, "data_time");
@@ -123,7 +133,7 @@ public class HistoryReader {
                 if (rs.getBoolean("refill") && !r.refill()) {
                     byTime.put(t, new Record(r.cn(), r.type(), t, r.values(), true));
                 }
-            }, dauId, DbTimes.toDb(begin), DbTimes.toDb(end));
+            }, dauId, DbTimes.toDb(begin), DbTimes.toDb(last));
         }
         return new ArrayList<>(byTime.values());
     }

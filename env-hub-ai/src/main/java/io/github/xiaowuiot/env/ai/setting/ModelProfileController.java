@@ -28,6 +28,7 @@ import java.util.List;
 
 /**
  * 模型设置：可以配多个，选一个默认。
+ * 模型是全平台共用的，改、测试只允许不受数据范围限制的用户（见 {@link ModelProfileService#requireUnrestricted()}）。
  */
 @Tag(name = "AI 模型设置")
 @RestController
@@ -95,6 +96,7 @@ public class ModelProfileController {
     @Operation(summary = "测试连接", description = "发一句「你好」看能不能回答；失败时 success=false，error 说明原因")
     @PostMapping("/{id}/test")
     public ApiResponse<TestResult> test(@PathVariable long id) {
+        service.requireUnrestricted();
         long start = System.nanoTime();
         try {
             ChatResponse resp = gateway.call(service.profile(id), ChatRequest.simple(CallPurpose.TEST,

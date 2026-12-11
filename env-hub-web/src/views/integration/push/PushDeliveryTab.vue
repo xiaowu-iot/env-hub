@@ -32,7 +32,7 @@ import TablePager from '@/components/common/TablePager.vue'
 const props = defineProps<{ targets: PushTargetView[]; active: boolean }>()
 const targetId = defineModel<Id | ''>('targetId', { default: '' })
 const { t } = useI18n()
-const { can } = usePermission()
+const { canGlobal } = usePermission()
 
 const hours = ref(1)
 const stats = shallowRef<PushStats | null>(null)
@@ -266,7 +266,7 @@ onMounted(async () => {
           @change="outbox.search()"
         />
       </div>
-      <el-button v-if="can('push:manage')" size="small" @click="redeliverRange">
+      <el-button v-if="canGlobal('push:manage')" size="small" @click="redeliverRange">
         {{ t('push.delivery.redeliverRange') }}
       </el-button>
     </div>
@@ -314,7 +314,7 @@ onMounted(async () => {
           <el-button link type="primary" @click="payload = row as PushOutboxRow">
             {{ t('push.delivery.payload') }}
           </el-button>
-          <el-button v-if="can('push:manage')" link type="primary" @click="retry(row as PushOutboxRow)">
+          <el-button v-if="canGlobal('push:manage')" link type="primary" @click="retry(row as PushOutboxRow)">
             {{ t('push.delivery.retry') }}
           </el-button>
         </template>

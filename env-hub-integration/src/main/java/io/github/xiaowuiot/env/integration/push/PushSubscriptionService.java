@@ -44,22 +44,32 @@ public class PushSubscriptionService {
     private final ApplicationEventPublisher events;
     private final Clock clock;
 
+    /** 订阅列表；受限用户只看范围和自己的数据范围有交集的，不带目标名称。 */
     @Transactional(readOnly = true)
     public List<SubscriptionView> list(Long targetId) {
-        Map<Long, String> names = targets.findAll().stream()
-                .collect(Collectors.toMap(PushTarget::getId, PushTarget::getName));
+        boolean all = scopeGuard.unrestricted();
+        Map<Long, String> names = all ? targets.findAll().stream()
+                .collect(Collectors.toMap(PushTarget::getId, PushTarget::getName)) : Map.of();
         List<PushSubscription> list = targetId == null ? subscriptions.findAll() : subscriptions.findByTargetId(targetId);
-        return list.stream().map(s -> view(s, names.get(s.getTargetId()))).toList();
+        return list.stream().filter(s -> all || scopeGuard.related(PushTargetCodec.scope(s)))
+                .map(s -> view(s, names.get(s.getTargetId()))).toList();
     }
 
     @Transactional(readOnly = true)
     public SubscriptionView get(long id) {
         PushSubscription s = find(id);
+        if (!scopeGuard.unrestricted()) {
+            if (!scopeGuard.related(PushTargetCodec.scope(s))) {
+                throw new BizException(IntegrationError.SCOPE_FORBIDDEN);
+            }
+            return view(s, null);
+        }
         return view(s, targets.findById(s.getTargetId()).map(PushTarget::getName).orElse(null));
     }
 
     @Transactional
     public SubscriptionView create(SubscriptionForm form) {
+        scopeGuard.requireUnrestricted();
         PushSubscription s = new PushSubscription();
         apply(s, form);
         subscriptions.save(s);
@@ -69,6 +79,7 @@ public class PushSubscriptionService {
 
     @Transactional
     public SubscriptionView update(long id, SubscriptionForm form) {
+        scopeGuard.requireUnrestricted();
         PushSubscription s = find(id);
         apply(s, form);
         subscriptions.saveAndFlush(s);
@@ -78,12 +89,14 @@ public class PushSubscriptionService {
 
     @Transactional
     public void delete(long id) {
+        scopeGuard.requireUnrestricted();
         subscriptions.delete(find(id));
         changed(id);
     }
 
     @Transactional
     public SubscriptionView setEnabled(long id, boolean enabled) {
+        scopeGuard.requireUnrestricted();
         PushSubscription s = find(id);
         s.setEnabled(enabled);
         subscriptions.saveAndFlush(s);

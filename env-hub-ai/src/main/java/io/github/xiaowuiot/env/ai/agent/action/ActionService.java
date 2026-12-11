@@ -21,10 +21,14 @@ import io.github.xiaowuiot.env.core.security.AccessGuard;
 import io.github.xiaowuiot.env.platform.common.PageQuery;
 import io.github.xiaowuiot.env.platform.common.Specs;
 import io.github.xiaowuiot.env.platform.security.AuthPrincipal;
+import io.github.xiaowuiot.env.platform.security.DataScopeResolver;
 import io.github.xiaowuiot.env.platform.security.SecurityContexts;
+import io.github.xiaowuiot.env.platform.common.DataScope;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -37,13 +41,14 @@ import tools.jackson.databind.node.ObjectNode;
 import java.time.Clock;
 import java.util.Map;
 import java.util.Optional;
+import java.util.HashSet;
 import java.util.Set;
 
 /**
  * 待确认动作：生成、确认、拒绝、过期。人在环里的关键环节：
  * <ul>
  *   <li>生成时只存参数，不执行</li>
- *   <li>确认时重新检查：动作归属（本人，或有 ai:manage）、工具要求的权限点（角色可能已经变了）、
+ *   <li>确认时重新检查：动作归属（本人，或有 ai:manage 且发起人在自己的数据范围内）、工具要求的权限点（角色可能已经变了）、
  *       数据范围（执行时平台服务按确认人身份再查一遍）</li>
  *   <li>先把状态从 PENDING 抢占成 EXECUTING（乐观锁），并发确认只有一次生效</li>
  * </ul>
@@ -64,6 +69,8 @@ public class ActionService {
     private final AiProperties props;
     private final AiLogRecorder logs;
     private final Clock clock;
+    private final ObjectProvider<DataScopeResolver> scopes;
+    private final JdbcTemplate jdbc;
 
     public ActionView create(AgentTool tool, ToolResult.Proposal proposal, ToolContext ctx, String refKey) {
         PendingAction a = new PendingAction();
@@ -87,8 +94,15 @@ public class ActionService {
     public PageResult<ActionView> page(PendingAction.Status status, String tool, PageQuery page) {
         Specification<PendingAction> spec = Specification.<PendingAction>unrestricted()
                 .and(Specs.eq("status", status)).and(Specs.eq("tool", tool));
+        long me = SecurityContexts.requirePrincipal().userId();
         if (!guard.hasPermission(MANAGE)) {
-            spec = spec.and(Specs.eq("userId", SecurityContexts.requirePrincipal().userId()));
+            spec = spec.and(Specs.eq("userId", me));
+        } else {
+            // 有 ai:manage 的受限用户：只看发起人在自己数据范围内的（含自己的）
+            Set<Long> visible = visibleUsers(me);
+            if (visible != null) {
+                spec = spec.and(Specs.in("userId", visible));
+            }
         }
         return PageQuery.result(repository.findAll(spec, page.pageable(Sort.by(Sort.Direction.DESC, "id"))), this::view);
     }
@@ -197,11 +211,38 @@ public class ActionService {
 
     // ---------------- 内部 ----------------
 
+    /** 本人的；或者有 ai:manage、并且发起人在自己的数据范围内（不受限的看全部）。 */
     private void checkOwner(PendingAction a, AuthPrincipal user) {
         boolean own = a.getUserId() != null && a.getUserId() == user.userId();
-        if (!own && !guard.hasPermission(MANAGE)) {
+        if (own) {
+            return;
+        }
+        if (!guard.hasPermission(MANAGE)) {
             throw new BizException(AiError.ACTION_FORBIDDEN);
         }
+        Set<Long> visible = visibleUsers(user.userId());
+        if (visible != null && (a.getUserId() == null || !visible.contains(a.getUserId()))) {
+            throw new BizException(AiError.ACTION_FORBIDDEN);
+        }
+    }
+
+    /**
+     * 当前用户数据范围内的用户 ID（所属组织在范围内），总含自己；不受限时返回 null（不过滤）。
+     */
+    private Set<Long> visibleUsers(long me) {
+        DataScopeResolver r = scopes.getIfAvailable();
+        DataScope scope = r == null ? DataScope.ALL : r.current();
+        if (scope.unrestricted()) {
+            return null;
+        }
+        Set<Long> out = new HashSet<>();
+        out.add(me);
+        if (!scope.orgIds().isEmpty()) {
+            String marks = String.join(",", java.util.Collections.nCopies(scope.orgIds().size(), "?"));
+            out.addAll(jdbc.queryForList("select id from eh_user where org_id in (" + marks + ")", Long.class,
+                    scope.orgIds().toArray()));
+        }
+        return out;
     }
 
     private void checkOpen(PendingAction a) {

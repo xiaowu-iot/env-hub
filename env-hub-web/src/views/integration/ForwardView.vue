@@ -39,7 +39,7 @@ import ForwardReplayDialog from './forward/ForwardReplayDialog.vue'
  * 平台卡片 10 秒刷新、队列 15 秒刷新，页面不在前台时停。
  */
 const { t } = useI18n()
-const { can } = usePermission()
+const { canGlobal } = usePermission()
 
 const targets = shallowRef<ForwardTarget[]>([])
 const targetsLoading = ref(true)
@@ -347,7 +347,7 @@ onMounted(() => {
         <div v-if="(x.dropped ?? 0) > 0" class="text-danger fwc__dropped">
           {{ t('forward.target.dropped', { n: formatNumber(x.dropped, 0) }) }}
         </div>
-        <div v-if="can('forward:manage')" class="fwc__acts">
+        <div v-if="canGlobal('forward:manage')" class="fwc__acts">
           <el-button size="small" :loading="testing === x.id" :disabled="!x.enabled" @click="test(x)">
             {{ t('forward.target.test') }}
           </el-button>
@@ -381,7 +381,7 @@ onMounted(() => {
           </span>
         </div>
       </div>
-      <div v-if="can('forward:manage')" class="fw-add" @click="targetDialog?.open()">
+      <div v-if="canGlobal('forward:manage')" class="fw-add" @click="targetDialog?.open()">
         <el-icon><Plus /></el-icon>
         {{ t('forward.target.add') }}
       </div>
@@ -407,7 +407,7 @@ onMounted(() => {
             <el-option v-for="x in targets" :key="x.id" :label="x.name" :value="x.id" />
           </el-select>
           <el-button
-            v-if="can('forward:manage')"
+            v-if="canGlobal('forward:manage')"
             type="primary"
             size="small"
             :disabled="!targets.length"
@@ -467,13 +467,13 @@ onMounted(() => {
             <el-switch
               :model-value="row.enabled"
               size="small"
-              :disabled="!can('forward:manage')"
+              :disabled="!canGlobal('forward:manage')"
               @change="(v: string | number | boolean) => toggleBinding(row as ForwardBinding, !!v)"
             />
           </template>
         </el-table-column>
         <el-table-column
-          v-if="can('forward:manage')"
+          v-if="canGlobal('forward:manage')"
           :label="t('common.label.actions')"
           width="110"
           fixed="right"
@@ -517,7 +517,7 @@ onMounted(() => {
             @change="outbox.search()"
           />
           <el-button
-            v-if="can('forward:manage')"
+            v-if="canGlobal('forward:manage')"
             size="small"
             type="warning"
             plain
@@ -620,7 +620,7 @@ onMounted(() => {
               {{ t('forward.outbox.frame') }}
             </el-button>
             <el-button
-              v-if="can('forward:manage') && (row.status === 'FAILED' || row.status === 'DEAD')"
+              v-if="canGlobal('forward:manage') && (row.status === 'FAILED' || row.status === 'DEAD')"
               link
               type="primary"
               @click="retry(row as ForwardOutbox)"

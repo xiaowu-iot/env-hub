@@ -4,6 +4,7 @@ import L from 'leaflet'
 import type { Id } from '@/types/common'
 import type { SiteState } from '@/types/data'
 import { SITE_STATE_COLOR } from '@/utils/data'
+import { escapeHtml } from '@/utils/html'
 import { useMapContext } from './context'
 
 export interface SiteMarker {
@@ -56,7 +57,8 @@ function draw() {
       fillOpacity: 1,
     })
     const label = props.stateLabel ? `${s.name} · ${props.stateLabel(s.state)}` : s.name
-    marker.bindTooltip(label, { direction: 'top', offset: [0, -6] })
+    // Leaflet 把字符串内容直接写进 innerHTML，站点名是用户填的，先转义
+    marker.bindTooltip(escapeHtml(label), { direction: 'top', offset: [0, -6] })
     marker.on('click', () => emit('select', s.id))
     marker.addTo(layer)
   }

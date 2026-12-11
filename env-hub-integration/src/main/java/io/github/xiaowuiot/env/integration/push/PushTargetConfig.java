@@ -8,18 +8,23 @@ import io.github.xiaowuiot.env.integration.IntegrationError;
 import io.github.xiaowuiot.env.integration.support.SecretCipher;
 
 import java.net.URI;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.UnaryOperator;
+import java.util.stream.Collectors;
 
 /**
  * 推送目标的配置。封闭层次：新增一种目标 = 加一个 record 进 permits + 写一个投递器，
  * 编译器会在 {@code DelivererFactory} 的 switch 里提示补上。
  * <p>
- * JSON 里用 {@code type} 区分：{@code webhook} / {@code mqtt} / {@code kafka}。秘密字段（密钥、口令）加密存库，
- * 接口返回打码值；保存时传回打码值或空表示不改。
+ * JSON 里用 {@code type} 区分：{@code webhook} / {@code mqtt} / {@code kafka}。秘密字段（密钥、口令、Webhook 的请求头值、
+ * Webhook 地址里的查询串）加密存库，接口返回打码值；保存时传回打码值或空表示不改。
+ * <p>
+ * 换了地址（{@link #endpoint()}：主机、端口、协议）时不能沿用库里的秘密：秘密「只写不读」，沿用等于把看不到的秘密发给新地址，
+ * 所以这时打码值要求重新填写（{@code keepSecretsFrom} 抛 400）。
  */
 @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
 @JsonSubTypes({
@@ -38,8 +43,13 @@ public sealed interface PushTargetConfig {
     /** 对所有秘密字段做同一个变换：加密、解密、打码。 */
     PushTargetConfig mapSecrets(UnaryOperator<String> fn);
 
-    /** 表单里没改的秘密字段（空或打码值）沿用旧配置。类型变了就不沿用。 */
+    /**
+     * 表单里没改的秘密字段（空或打码值）沿用旧配置。类型变了就不沿用；地址变了还有要沿用的秘密时抛 400，要求重新填写。
+     */
     PushTargetConfig keepSecretsFrom(PushTargetConfig previous);
+
+    /** 投递地址（协议、主机、端口），用来判断「换没换地址」。 */
+    String endpoint();
 
     /** 保存前校验，不合法抛 {@code BizException}。 */
     void validate();
@@ -49,8 +59,8 @@ public sealed interface PushTargetConfig {
     /**
      * HTTP 回调。
      *
-     * @param url       接收地址，http / https
-     * @param headers   附加请求头（比如对方要求的 token）
+     * @param url       接收地址，http / https；查询串（常带 {@code ?token=}）按秘密处理，不能带账号密码
+     * @param headers   附加请求头（比如对方要求的 token），值都按秘密处理
      * @param secret    HMAC-SHA256 签名密钥，空表示不签名
      * @param timeoutMs 超时
      * @param batch     批量模式：一次 POST 一个 JSON 数组
@@ -76,13 +86,33 @@ public sealed interface PushTargetConfig {
 
         @Override
         public PushTargetConfig mapSecrets(UnaryOperator<String> fn) {
-            return new Webhook(url, headers, fn.apply(secret), timeoutMs, batch, batchSize);
+            Map<String, String> mapped = new LinkedHashMap<>();
+            headers.forEach((k, v) -> mapped.put(k, fn.apply(v)));
+            return new Webhook(UrlQuery.map(url, fn), mapped, fn.apply(secret), timeoutMs, batch, batchSize);
         }
 
         @Override
         public PushTargetConfig keepSecretsFrom(PushTargetConfig previous) {
-            return previous instanceof Webhook old && SecretCipher.unchanged(secret)
-                    ? new Webhook(url, headers, old.secret, timeoutMs, batch, batchSize) : this;
+            if (!(previous instanceof Webhook old)) {
+                return this;
+            }
+            boolean same = endpoint().equals(old.endpoint());
+            Map<String, String> merged = new LinkedHashMap<>();
+            headers.forEach((k, v) -> merged.put(k, keep(v, old.headers.get(k), same)));
+            String fullUrl = url;
+            String oldQuery = UrlQuery.query(old.url);
+            if (SecretCipher.MASK.equals(UrlQuery.query(url)) && oldQuery != null && !oldQuery.isEmpty()) {
+                if (!same) {
+                    throw secretAgain();
+                }
+                fullUrl = UrlQuery.base(url) + "?" + oldQuery;
+            }
+            return new Webhook(fullUrl, merged, keep(secret, old.secret, same), timeoutMs, batch, batchSize);
+        }
+
+        @Override
+        public String endpoint() {
+            return UrlQuery.endpoint(url);
         }
 
         @Override
@@ -90,6 +120,9 @@ public sealed interface PushTargetConfig {
             URI uri = parseUri(url, Messages.get("push.what.webhookUrl"));
             if (!"http".equalsIgnoreCase(uri.getScheme()) && !"https".equalsIgnoreCase(uri.getScheme())) {
                 throw invalid(Messages.get("push.config.webhookScheme"));
+            }
+            if (uri.getRawUserInfo() != null) {
+                throw invalid(Messages.get("push.config.webhookUserInfo"));
             }
             if (batchSize > 1000) {
                 throw invalid(Messages.get("push.config.batchSize"));
@@ -137,9 +170,17 @@ public sealed interface PushTargetConfig {
 
         @Override
         public PushTargetConfig keepSecretsFrom(PushTargetConfig previous) {
-            return previous instanceof Mqtt old && SecretCipher.unchanged(password)
-                    ? new Mqtt(brokerUrl, clientId, username, old.password, topicTemplate, qos, retained, timeoutMs)
-                    : this;
+            if (!(previous instanceof Mqtt old)) {
+                return this;
+            }
+            return new Mqtt(brokerUrl, clientId, username,
+                    keep(password, old.password, endpoint().equals(old.endpoint())), topicTemplate, qos, retained,
+                    timeoutMs);
+        }
+
+        @Override
+        public String endpoint() {
+            return UrlQuery.endpoint(brokerUrl);
         }
 
         @Override
@@ -195,10 +236,20 @@ public sealed interface PushTargetConfig {
             if (!(previous instanceof Kafka old)) {
                 return this;
             }
+            boolean same = endpoint().equals(old.endpoint());
             Map<String, String> merged = new LinkedHashMap<>();
-            properties.forEach((k, v) -> merged.put(k,
-                    secretKey(k) && SecretCipher.unchanged(v) && old.properties.containsKey(k) ? old.properties.get(k) : v));
+            properties.forEach((k, v) -> merged.put(k, secretKey(k) ? keep(v, old.properties.get(k), same) : v));
             return new Kafka(bootstrapServers, topic, merged, timeoutMs);
+        }
+
+        /** 地址集合：顺序、大小写、空格不同算同一个。 */
+        @Override
+        public String endpoint() {
+            if (bootstrapServers == null) {
+                return "";
+            }
+            return Arrays.stream(bootstrapServers.split(",")).map(s -> s.trim().toLowerCase(Locale.ROOT))
+                    .filter(s -> !s.isEmpty()).sorted().collect(Collectors.joining(","));
         }
 
         @Override
@@ -236,6 +287,71 @@ public sealed interface PushTargetConfig {
     }
 
     // ======================= 工具 =======================
+
+    /**
+     * 一个秘密字段的取值：填了新值用新值；没改（空或打码）时沿用旧值，但地址变了还有旧值可沿用就要求重新填写。
+     */
+    private static String keep(String value, String old, boolean sameEndpoint) {
+        if (!SecretCipher.unchanged(value)) {
+            return value;
+        }
+        if (old == null || old.isEmpty()) {
+            return old;
+        }
+        if (!sameEndpoint) {
+            throw secretAgain();
+        }
+        return old;
+    }
+
+    private static BizException secretAgain() {
+        return invalid(Messages.get("push.config.secretAgain"));
+    }
+
+    /** Webhook 地址的查询串（秘密部分）和其余部分（可以显示）。 */
+    final class UrlQuery {
+
+        private UrlQuery() {
+        }
+
+        /** 问号后面的部分；没有问号返回 null。 */
+        static String query(String url) {
+            if (url == null) {
+                return null;
+            }
+            int q = url.indexOf('?');
+            return q < 0 ? null : url.substring(q + 1);
+        }
+
+        static String base(String url) {
+            int q = url == null ? -1 : url.indexOf('?');
+            return q < 0 ? url : url.substring(0, q);
+        }
+
+        /** 只对查询串做变换（加密、解密、打码），其余原样。 */
+        static String map(String url, UnaryOperator<String> fn) {
+            String query = query(url);
+            if (query == null || query.isEmpty()) {
+                return url;
+            }
+            return base(url) + "?" + fn.apply(query);
+        }
+
+        /** 协议 + 主机 + 端口（小写），解析不了就用原文。 */
+        static String endpoint(String url) {
+            if (url == null) {
+                return "";
+            }
+            try {
+                URI uri = URI.create(base(url).trim());
+                String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
+                String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(Locale.ROOT);
+                return scheme + "://" + host + ":" + uri.getPort();
+            } catch (IllegalArgumentException e) {
+                return url.trim();
+            }
+        }
+    }
 
     private static Map<String, String> cleanMap(Map<String, String> map) {
         if (map == null || map.isEmpty()) {

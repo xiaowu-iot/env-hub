@@ -187,7 +187,7 @@ class McpIntegrationTest extends AiIntegrationTestSupport {
         String admin = admin();
         Unit mine = unit(admin, "K");
         Unit other = unit(admin, "L");
-        String manager = user(admin, mine.org(), List.of("ai:manage", "site:view"));
+        String manager = user(admin, mine.org(), List.of("mcp:manage", "site:view"));
         call(HttpMethod.POST, "/api/v1/ai/mcp-keys", manager, Map.of("name", "越权", "orgId", other.org()), 403);
         call(HttpMethod.POST, "/api/v1/ai/mcp-keys", manager, Map.of("name", "全部"), 403);
         String key = createKey(manager, mine.org(), true);

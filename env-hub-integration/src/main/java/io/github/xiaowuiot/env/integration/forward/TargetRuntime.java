@@ -12,10 +12,12 @@ import io.github.xiaowuiot.protocol.hj212.Hj212Packet;
 import io.github.xiaowuiot.protocol.hj212.codec.Hj212Codecs;
 import lombok.extern.slf4j.Slf4j;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
@@ -23,7 +25,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Pattern;
 
 /**
@@ -32,16 +37,26 @@ import java.util.regex.Pattern;
  * <p>
  * 上级的请求（本平台这时是「现场机」，按附录 C 回）：
  * <ul>
- *   <li>2051 / 2061 / 2031 提取历史数据：9011 → 从本地库组包逐条回（新 QN、不要求应答）→ 9012（没有数据 ExeRtn=100）</li>
+ *   <li>2051 / 2061 / 2031 提取历史数据：9011 → 从本地库组包逐条回（新 QN、不要求应答）→ 9012（没有数据 ExeRtn=100）。
+ *       9011、9012 沿用请求的 QN，数据包每包新 QN，和 2017、2025 附录 C 的示例一致。时间段超过上限（分钟 31 天、小时 1 年、
+ *       日 5 年）回 9012 条件错误；每条链路同时只处理一个提取请求，正在处理时再来的回 9011 QnRtn=2</li>
  *   <li>1011 取现场机时间：9011 → 1011（SystemTime，平台当前时间）→ 9012</li>
- *   <li>1014 上级下发新密钥（附录 A.3.2，重组且目标为 2025）：9011 → 保存新密钥 → 9012</li>
+ *   <li>1014 上级下发新密钥（附录 A.3.2）：只认重组、目标为 2025、并且这一帧是用当前上级密钥加密的；
+ *       9011 → 保存新密钥 → 9012。不满足的回 9011 QnRtn=2（明文 1014 不能换掉加密链路的密钥）</li>
  *   <li>其他：9011 QnRtn=2（请求被拒绝）；MN 不认识回 QnRtn=4，密码不对回 QnRtn=3</li>
  * </ul>
+ * 上级请求各开一个虚拟线程处理，同一个上级平台同时最多 {@value #MAX_IN_FLIGHT} 个，多出来的直接回 QnRtn=2。
  */
 @Slf4j
 final class TargetRuntime implements UpstreamLink.Listener {
 
     private static final Pattern KEY = Pattern.compile("[0-9a-zA-Z]{16}");
+    /** 一个上级平台同时在处理的请求上限 */
+    static final int MAX_IN_FLIGHT = 8;
+
+    private final AtomicInteger inFlight = new AtomicInteger();
+    /** 每条链路正在处理的提取请求（同时只处理一个） */
+    private final Map<UpstreamLink, Semaphore> extracting = new ConcurrentHashMap<>();
 
     private final ForwardTarget target;
     private final ForwardContext ctx;
@@ -176,11 +191,21 @@ final class TargetRuntime implements UpstreamLink.Listener {
 
     @Override
     public void onRequest(UpstreamLink link, Hj212Packet request) {
+        if (inFlight.incrementAndGet() > MAX_IN_FLIGHT) {
+            inFlight.decrementAndGet();
+            log.debug("HJ 212 转发 {}：上级请求太多，拒绝 {}", target.getName(), request.getCn());
+            // 在 IO 线程里，只发不等
+            link.write(Hj212Format.frameBytes(Hj212Format.format(request.reply(Hj212Commands.REQUEST_ACK)
+                    .putParam("QnRtn", String.valueOf(Hj212Commands.QN_REJECTED))), null));
+            return;
+        }
         Thread.ofVirtual().name("eh-forward-request").start(() -> {
             try {
                 handle(link, request);
             } catch (RuntimeException e) {
                 log.warn("HJ 212 转发 {}：处理上级请求 {} 出错：{}", target.getName(), request.getCn(), e.toString());
+            } finally {
+                inFlight.decrementAndGet();
             }
         });
     }
@@ -204,20 +229,35 @@ final class TargetRuntime implements UpstreamLink.Listener {
         switch (p.getCn()) {
             case Hj212Commands.MINUTE, Hj212Commands.HOUR, Hj212Commands.DAY -> extract(link, lane, id, p);
             case Hj212Commands.GET_TIME -> systemTime(link, p);
-            case Hj212Commands.SECRET_KEY -> rotateKey(link, lane, p);
+            case Hj212Commands.SECRET_KEY -> rotateKey(link, lane, id, p);
             default -> reply9011(link, p, Hj212Commands.QN_REJECTED);
         }
     }
 
     private void extract(UpstreamLink link, ForwardLane lane, FrameComposer.Identity id, Hj212Packet p) {
+        Semaphore busy = extracting.computeIfAbsent(link, l -> new Semaphore(1));
+        if (!busy.tryAcquire()) {
+            // 这条链路上一个提取还没回完：不排队，让上级稍后再取
+            reply9011(link, p, Hj212Commands.QN_REJECTED);
+            return;
+        }
+        try {
+            extractNow(link, lane, id, p);
+        } finally {
+            busy.release();
+        }
+    }
+
+    private void extractNow(UpstreamLink link, ForwardLane lane, FrameComposer.Identity id, Hj212Packet p) {
         reply9011(link, p, Hj212Commands.QN_READY);
         Instant begin = time(p.getParam("BeginTime"));
         Instant end = time(p.getParam("EndTime"));
-        if (begin == null || end == null || end.isBefore(begin)) {
+        DataType type = DataType.ofCn(p.getCn());
+        if (begin == null || end == null || end.isBefore(begin)
+                || Duration.between(begin, end).compareTo(type.maxSpan()) > 0) {
             reply9012(link, p, Hj212Commands.EXE_BAD_CONDITION);
             return;
         }
-        DataType type = DataType.ofCn(p.getCn());
         ForwardDevices.Dau dau = lane.dau();
         FrameComposer.Rules rules = replyRules(lane, id);
         boolean encrypt = mode() == Mode.REBUILD ? encrypt()
@@ -263,10 +303,13 @@ final class TargetRuntime implements UpstreamLink.Listener {
         reply9012(link, p, Hj212Commands.EXE_SUCCESS);
     }
 
-    private void rotateKey(UpstreamLink link, ForwardLane lane, Hj212Packet p) {
+    private void rotateKey(UpstreamLink link, ForwardLane lane, FrameComposer.Identity id, Hj212Packet p) {
         String newKey = p.getParam("NewSK");
         String created = p.getParam("SKCreateTime");
-        if (mode() != Mode.REBUILD || newKey == null || !KEY.matcher(newKey).matches()) {
+        // 只有重组、目标 2025 的链路有上级密钥；新密钥必须用当前上级密钥加密送来，明文 1014（中间人）不认
+        boolean trusted = trustedKeyRotation(mode(), target.getTargetVersion(), p.isEncrypted(), p.getCipherKey(),
+                id.key());
+        if (!trusted || newKey == null || !KEY.matcher(newKey).matches()) {
             reply9011(link, p, Hj212Commands.QN_REJECTED);
             return;
         }
@@ -278,6 +321,15 @@ final class TargetRuntime implements UpstreamLink.Listener {
             log.info("HJ 212 转发 {}：上级为 {} 下发了新密钥", target.getName(), lane.mn());
         }
         reply9012(link, p, ok ? Hj212Commands.EXE_SUCCESS : Hj212Commands.EXE_FAILED);
+    }
+
+    /**
+     * 上级下发的 1014 能不能信：重组、目标 2025（只有这种链路有上级密钥），并且这一帧是用当前上级密钥加密送来的。
+     */
+    static boolean trustedKeyRotation(Mode mode, String targetVersion, boolean encrypted, byte[] cipherKey,
+                                      byte[] currentKey) {
+        return mode == Mode.REBUILD && "2025".equals(targetVersion) && encrypted && currentKey != null
+                && Arrays.equals(cipherKey, currentKey);
     }
 
     private void reply9011(UpstreamLink link, Hj212Packet p, int qnRtn) {

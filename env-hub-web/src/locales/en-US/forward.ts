@@ -76,6 +76,9 @@ export default {
     maxAttemptsHint: 'After that the item becomes a dead letter and is no longer retried automatically',
     backlogLimit: 'Backlog limit',
     backlogLimitHint: 'When exceeded, the oldest items are dropped and counted',
+    secretAgain:
+      'The host or port changed: the upstream passwords and keys of {n} binding(s) cannot be reused for the new address. Saving clears them and disables those bindings; re-enter them one by one afterwards.',
+    clearSecrets: 'I understand, clear them and disable those bindings',
     connectedSince: 'Connected since {time}',
     connecting: 'Connecting…',
     downNoError: 'Disconnected, reconnecting',

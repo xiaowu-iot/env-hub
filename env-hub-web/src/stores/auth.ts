@@ -20,6 +20,14 @@ export const useAuthStore = defineStore('auth', () => {
     return list.length === 0 || list.some((p) => permissionSet.value.has(p))
   }
 
+  /**
+   * 改全平台共用的配置（推送目标和订阅、转发上级平台和绑定、AI 模型）：除了权限点，还要不受数据范围限制，
+   * 目前只有超级管理员。受组织范围限制的管理员只能看本组织相关的部分，后端对写操作一律 403。
+   */
+  function canGlobal(permission: string | readonly string[]): boolean {
+    return user.value?.superAdmin === true && can(permission)
+  }
+
   async function login(username: string, password: string): Promise<void> {
     const result = await authApi.login(username, password)
     tokenHolder.save(result.tokens)
@@ -48,5 +56,5 @@ export const useAuthStore = defineStore('auth', () => {
     user.value = null
   }
 
-  return { user, loggedIn, can, login, restore, logout, reset }
+  return { user, loggedIn, can, canGlobal, login, restore, logout, reset }
 })

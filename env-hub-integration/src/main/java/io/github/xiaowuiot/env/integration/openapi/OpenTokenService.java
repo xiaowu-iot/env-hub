@@ -131,10 +131,13 @@ public class OpenTokenService {
         invalidate(t);
     }
 
-    /** 重新生成令牌：旧令牌立即失效。 */
+    /**
+     * 重新生成令牌：旧令牌立即失效。拿到新明文就拿到了令牌的全部能力，所以和新建一样，下发命令的令牌只有能下发命令的人能重新生成。
+     */
     @Transactional
     public CreatedToken regenerate(long id) {
         OpenToken t = load(id);
+        checkCommandScope(t.getScope());
         invalidate(t);
         String raw = generate();
         t.setTokenHash(hash(raw));
@@ -213,10 +216,7 @@ public class OpenTokenService {
         } else {
             scopes.checkOrg(form.orgId());
         }
-        // 令牌拿到的能力不能超过创建人：没有下发命令权限的人建出能下发命令的令牌就是变相提权
-        if (form.scope() == OpenScope.COMMAND && !user.superAdmin() && !hasAuthority(COMMAND_PERMISSION)) {
-            throw new BizException(CommonError.FORBIDDEN, Messages.get("openapi.token.noCommandPermission"));
-        }
+        checkCommandScope(form.scope());
         IpWhitelist.parse(form.ipWhitelist());
         t.setName(form.name().trim());
         t.setOrgId(form.orgId());
@@ -226,6 +226,16 @@ public class OpenTokenService {
         t.setRateLimit(form.rateLimit() == null ? props.getOpenApi().getDefaultRateLimit() : form.rateLimit());
         t.setEnabled(form.enabled() == null || form.enabled());
         t.setRemark(form.remark());
+    }
+
+    /**
+     * 令牌拿到的能力不能超过操作人：没有下发命令权限的人建出（或重新生成出）能下发命令的令牌就是变相提权。
+     */
+    private static void checkCommandScope(OpenScope scope) {
+        if (scope == OpenScope.COMMAND && !SecurityContexts.requirePrincipal().superAdmin()
+                && !hasAuthority(COMMAND_PERMISSION)) {
+            throw new BizException(CommonError.FORBIDDEN, Messages.get("openapi.token.noCommandPermission"));
+        }
     }
 
     private OpenToken load(long id) {

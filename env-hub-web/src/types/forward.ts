@@ -71,6 +71,8 @@ export interface ForwardTargetForm {
   /** 积压上限，超过时最旧的丢弃并计数 */
   backlogLimit: number
   remark: string
+  /** 改了主机或端口时要为 true：清除绑定的上级密码、密钥并停用这些绑定（库里的秘密不能发给新地址） */
+  clearSecrets?: boolean
 }
 
 export interface ForwardTestResult {

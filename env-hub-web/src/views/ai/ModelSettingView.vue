@@ -5,6 +5,7 @@ import { ElMessage } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import { aiApi } from '@/api/ai'
 import { useList } from '@/composables/useTable'
+import { usePermission } from '@/composables/usePermission'
 import { useFormDialog } from '@/composables/useFormDialog'
 import { confirmAction } from '@/composables/useConfirm'
 import { useAiStore } from '@/stores/ai'
@@ -22,8 +23,13 @@ import ToolLogTab from './ToolLogTab.vue'
  */
 const { t } = useI18n()
 const ai = useAiStore()
-const tab = ref<'models' | 'mcp' | 'calls' | 'tools'>('models')
-const list = useList(() => aiApi.models())
+const { can, canGlobal } = usePermission()
+/** 模型是全平台共用的：受组织范围限制的用户只能看，改、测试、设默认只给超级管理员（后端同样限制） */
+const manageModels = computed(() => canGlobal('ai:manage'))
+const showAi = computed(() => can('ai:manage'))
+const showMcp = computed(() => can('mcp:manage'))
+const tab = ref<'models' | 'mcp' | 'calls' | 'tools'>(can('ai:manage') ? 'models' : 'mcp')
+const list = useList(() => aiApi.models(), { immediate: can('ai:manage') })
 
 const BASE_URL_HINT: Record<ModelProvider, string> = {
   OPENAI: 'https://api.openai.com/v1',
@@ -134,10 +140,10 @@ const providerLabel = (p: string) => (p === 'CLAUDE' ? 'Claude' : t('ai.model.op
     <AiStatusAlert />
     <div class="eh-card eh-table-card">
       <el-tabs v-model="tab">
-        <el-tab-pane :label="t('ai.model.tab')" name="models">
+        <el-tab-pane v-if="showAi" :label="t('ai.model.tab')" name="models">
           <div class="eh-toolbar">
             <div class="eh-toolbar__left">
-              <el-button type="primary" @click="create">
+              <el-button v-if="manageModels" type="primary" @click="create">
                 <el-icon><Plus /></el-icon>
                 {{ t('ai.model.add') }}
               </el-button>
@@ -201,7 +207,7 @@ const providerLabel = (p: string) => (p === 'CLAUDE' ? 'Claude' : t('ai.model.op
             <el-table-column :label="t('common.label.updatedAt')" width="160">
               <template #default="{ row }">{{ formatTime(row.updatedAt ?? row.createdAt) }}</template>
             </el-table-column>
-            <el-table-column :label="t('common.label.actions')" width="300" fixed="right">
+            <el-table-column v-if="manageModels" :label="t('common.label.actions')" width="300" fixed="right">
               <template #default="{ row }">
                 <el-button link type="primary" :loading="testing === row.id" @click="test(row as ModelView)">
                   {{ t('ai.model.test') }}
@@ -227,13 +233,13 @@ const providerLabel = (p: string) => (p === 'CLAUDE' ? 'Claude' : t('ai.model.op
             </template>
           </el-table>
         </el-tab-pane>
-        <el-tab-pane :label="t('ai.mcp.tab')" name="mcp" lazy>
+        <el-tab-pane v-if="showMcp" :label="t('ai.mcp.tab')" name="mcp" lazy>
           <McpKeyTab />
         </el-tab-pane>
-        <el-tab-pane :label="t('ai.log.callsTab')" name="calls" lazy>
+        <el-tab-pane v-if="showAi" :label="t('ai.log.callsTab')" name="calls" lazy>
           <CallLogTab />
         </el-tab-pane>
-        <el-tab-pane :label="t('ai.log.toolsTab')" name="tools" lazy>
+        <el-tab-pane v-if="showAi" :label="t('ai.log.toolsTab')" name="tools" lazy>
           <ToolLogTab />
         </el-tab-pane>
       </el-tabs>
