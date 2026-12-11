@@ -95,7 +95,7 @@ public final class Hj212AccessService implements SmartLifecycle {
         this.clock = clock;
         this.uplink = new UplinkPublisher(bus, registry, zone, clock, meters);
         this.sessions = new MultiSessionManager(props.getMaxConnectionsPerMn());
-        this.guard = new ConnectionGuard(props.getAuthTimeout());
+        this.guard = new ConnectionGuard(props.getAuthTimeout(), props.getMaxHardwareSnPerConnection());
         this.server = Hj212Server.builder()
                 .port(props.getPort())
                 .idleSeconds((int) Math.max(30, props.getIdleTimeout().toSeconds()))
@@ -169,6 +169,8 @@ public final class Hj212AccessService implements SmartLifecycle {
             }
             io.micrometer.core.instrument.FunctionCounter.builder("eh.access.auth.timeouts", guard,
                     ConnectionGuard::authTimeouts).register(meters);
+            io.micrometer.core.instrument.FunctionCounter.builder("eh.access.connections.kicked", guard,
+                    ConnectionGuard::kicked).register(meters);
         }
     }
 

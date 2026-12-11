@@ -59,6 +59,7 @@ public final class JdbcDeviceStore implements DeviceStore, AutoCloseable {
 
     static final int TTL_SECONDS = 30;
     static final int FLUSH_SECONDS = 5;
+    static final int REFRESH_MINUTES = 10;
     static final int MAX_CACHED = 100_000;
     /** IO 线程上每秒最多触发多少次查库（缓存里没有的 MN） */
     public static final int LOADS_PER_SECOND = 200;
@@ -88,6 +89,10 @@ public final class JdbcDeviceStore implements DeviceStore, AutoCloseable {
     private final LoadLimiter limiter = new LoadLimiter(LOADS_PER_SECOND);
     private final Map<String, Seen> seen = new HashMap<>();
     private final Set<String> knownPending = ConcurrentHashMap.newKeySet();
+    /** 待激活列表里已有的硬件序号（库里的 + 新来的），判断列表满没满用 */
+    private final Set<String> knownActivations = ConcurrentHashMap.newKeySet();
+    private final Map<String, ActivationSeen> activationSeen = new HashMap<>();
+    private volatile int maxActivations = 10_000;
     private final java.util.concurrent.ScheduledExecutorService flusher;
     private volatile boolean pendingLoaded;
     private final List<Consumer<String>> invalidationListeners = new java.util.concurrent.CopyOnWriteArrayList<>();
@@ -124,6 +129,8 @@ public final class JdbcDeviceStore implements DeviceStore, AutoCloseable {
         });
         flusher.execute(this::loadPendingQuietly);
         flusher.scheduleWithFixedDelay(this::flushSeen, FLUSH_SECONDS, FLUSH_SECONDS, TimeUnit.SECONDS);
+        // 平台按保留期删掉的未登记、待激活记录：定时按库里的重新对一遍，免得内存里的名单只增不减、一直按"满了"处理
+        flusher.scheduleWithFixedDelay(this::refreshKnownQuietly, REFRESH_MINUTES, REFRESH_MINUTES, TimeUnit.MINUTES);
     }
 
     /** 查库用的线程池：几个线程、有界队列，排满了的加载直接失败（下一帧再试）。 */
@@ -463,8 +470,34 @@ public final class JdbcDeviceStore implements DeviceStore, AutoCloseable {
             if (!pendingLoaded) {
                 knownPending.addAll(jdbc.queryForList(
                         "select mn from eh_pending_device where kind = 'UNKNOWN' and mn is not null", String.class));
+                knownActivations.addAll(jdbc.queryForList(
+                        "select hw_sn from eh_pending_device where kind = 'ACTIVATION' and hw_sn is not null", String.class));
                 pendingLoaded = true;
             }
+        }
+    }
+
+    /** 按库里的未登记、待激活记录重新对一遍内存名单（还攒着没写库的保留）。 */
+    void refreshKnown() {
+        Set<String> unknown = new java.util.HashSet<>(jdbc.queryForList(
+                "select mn from eh_pending_device where kind = 'UNKNOWN' and mn is not null", String.class));
+        Set<String> activations = new java.util.HashSet<>(jdbc.queryForList(
+                "select hw_sn from eh_pending_device where kind = 'ACTIVATION' and hw_sn is not null", String.class));
+        synchronized (seen) {
+            unknown.addAll(seen.keySet());
+        }
+        synchronized (activationSeen) {
+            activations.addAll(activationSeen.keySet());
+        }
+        knownPending.retainAll(unknown);
+        knownActivations.retainAll(activations);
+    }
+
+    private void refreshKnownQuietly() {
+        try {
+            refreshKnown();
+        } catch (RuntimeException e) {
+            log.warn("刷新未登记、待激活名单失败：{}", e.toString());
         }
     }
 
@@ -507,6 +540,7 @@ public final class JdbcDeviceStore implements DeviceStore, AutoCloseable {
 
     /** 把攒着的未登记设备计数写库（定时调用，测试里可以直接调）。 */
     public void flushSeen() {
+        flushActivations();
         Map<String, Seen> batch;
         synchronized (seen) {
             if (seen.isEmpty()) {
@@ -549,35 +583,88 @@ public final class JdbcDeviceStore implements DeviceStore, AutoCloseable {
 
     // ---------------- 待激活 ----------------
 
+    /** 待激活列表最多记多少个硬件序号，0 表示不限。 */
+    public void setMaxPendingActivations(int max) {
+        this.maxActivations = Math.max(0, max);
+    }
+
+    /**
+     * 现场机发来 1001：内存里攒着（同一硬件序号只留最新一条、累计次数），和未登记设备一起每 {@value #FLUSH_SECONDS} 秒写一次库，
+     * 不让刷 1001 的连接每帧排一次写库。列表满了、又是新的硬件序号时不记。
+     */
     @Override
-    public void activationRequested(CommandGateway.ActivationCandidate c) {
+    public boolean activationRequested(CommandGateway.ActivationCandidate c) {
         if (c.hardwareSn() == null) {
-            return;
+            return false;
         }
-        writer.submit("记录待激活设备", () -> {
-            Instant now = clock.instant();
-            String mac = Db.cut(String.join(",", c.macs()), 128);
-            // 激活过的设备又发 1001（被重置）：重新进待激活；忽略过的保持忽略
-            int n = jdbc.update("update eh_pending_device set cpuid = ?, mac = ?, protocol_ver = ?, remote_addr = ?, "
-                            + "connection_id = ?, last_seen = ?, frame_count = frame_count + 1, "
-                            + "status = case when status = 'REGISTERED' then 'NEW' else status end, updated_at = ?, "
-                            + "version = version + 1 where kind = 'ACTIVATION' and hw_sn = ?",
-                    Db.cut(c.cpuId(), 64), mac, c.version(), Db.cut(c.remoteAddress(), 64), Db.cut(c.connectionId(), 128),
-                    Db.toDb(now), Db.toDb(now), Db.cut(c.hardwareSn(), 64));
-            if (n == 0) {
-                jdbc.update("insert into eh_pending_device (id, kind, hw_sn, cpuid, mac, protocol_ver, remote_addr, "
-                                + "connection_id, first_seen, last_seen, frame_count, status, created_at, updated_at, version) "
-                                + "values (?, 'ACTIVATION', ?, ?, ?, ?, ?, ?, ?, ?, 1, 'NEW', ?, ?, 0)",
-                        Ids.next(), Db.cut(c.hardwareSn(), 64), Db.cut(c.cpuId(), 64), mac, c.version(),
-                        Db.cut(c.remoteAddress(), 64), Db.cut(c.connectionId(), 128), Db.toDb(now), Db.toDb(now), Db.toDb(now),
-                        Db.toDb(now));
+        String sn = Db.cut(c.hardwareSn(), 64);
+        if (!knownActivations.contains(sn) && maxActivations > 0 && knownActivations.size() >= maxActivations) {
+            return false;
+        }
+        knownActivations.add(sn);
+        synchronized (activationSeen) {
+            ActivationSeen a = activationSeen.computeIfAbsent(sn, k -> new ActivationSeen());
+            a.candidate = c;
+            a.count++;
+        }
+        return true;
+    }
+
+    /** 攒着的一个硬件序号：最新一次的 1001 和累计次数。 */
+    private static final class ActivationSeen {
+        CommandGateway.ActivationCandidate candidate;
+        long count;
+    }
+
+    private void flushActivations() {
+        Map<String, ActivationSeen> batch;
+        synchronized (activationSeen) {
+            if (activationSeen.isEmpty()) {
+                return;
             }
-        });
+            batch = new HashMap<>(activationSeen);
+            activationSeen.clear();
+        }
+        writer.submit("记录待激活设备", () -> batch.forEach((sn, a) -> {
+            try {
+                writeActivation(a.candidate, a.count);
+            } catch (RuntimeException e) {
+                log.warn("记录待激活设备 {} 失败：{}", sn, e.toString());
+            }
+        }));
+    }
+
+    private void writeActivation(CommandGateway.ActivationCandidate c, long count) {
+        Instant now = clock.instant();
+        String mac = Db.cut(String.join(",", c.macs()), 128);
+        // 激活过的设备又发 1001（被重置）：重新进待激活；忽略过的保持忽略
+        int n = jdbc.update("update eh_pending_device set cpuid = ?, mac = ?, protocol_ver = ?, remote_addr = ?, "
+                        + "connection_id = ?, last_seen = ?, frame_count = frame_count + ?, "
+                        + "status = case when status = 'REGISTERED' then 'NEW' else status end, updated_at = ?, "
+                        + "version = version + 1 where kind = 'ACTIVATION' and hw_sn = ?",
+                Db.cut(c.cpuId(), 64), mac, c.version(), Db.cut(c.remoteAddress(), 64), Db.cut(c.connectionId(), 128),
+                Db.toDb(now), count, Db.toDb(now), Db.cut(c.hardwareSn(), 64));
+        if (n == 0) {
+            jdbc.update("insert into eh_pending_device (id, kind, hw_sn, cpuid, mac, protocol_ver, remote_addr, "
+                            + "connection_id, first_seen, last_seen, frame_count, status, created_at, updated_at, version) "
+                            + "values (?, 'ACTIVATION', ?, ?, ?, ?, ?, ?, ?, ?, ?, 'NEW', ?, ?, 0)",
+                    Ids.next(), Db.cut(c.hardwareSn(), 64), Db.cut(c.cpuId(), 64), mac, c.version(),
+                    Db.cut(c.remoteAddress(), 64), Db.cut(c.connectionId(), 128), Db.toDb(now), Db.toDb(now), count,
+                    Db.toDb(now), Db.toDb(now));
+        }
     }
 
     @Override
     public void activated(String mn, CommandGateway.ActivationCandidate c) {
+        // 还攒着没写的 1001 先写（同一个写库任务里、标为已登记之前），免得之后批量写时又把状态改回 NEW
+        ActivationSeen unflushed;
+        synchronized (activationSeen) {
+            unflushed = c.hardwareSn() == null ? null : activationSeen.remove(Db.cut(c.hardwareSn(), 64));
+        }
         writer.submit("记录激活结果", () -> {
+            if (unflushed != null) {
+                writeActivation(unflushed.candidate, unflushed.count);
+            }
             Instant now = clock.instant();
             // 联网激活只有 2025 版；通信方式、超时、重发没填的按表 1 的 4G 默认值（10 秒、3 次）
             jdbc.update("update eh_dau set hw_sn = ?, cpuid = ?, mac = ?, activated_at = ?, status = 'ACTIVE', "

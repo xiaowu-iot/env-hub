@@ -52,6 +52,15 @@ public class AccessProperties {
      */
     private Duration authTimeout = Duration.ofSeconds(60);
 
+    /**
+     * 一条连接上最多报几个不同的硬件序号（联网激活 1001，MN 为空、不校验密码），超了断开；0 表示不限。
+     * 一台没激活的数采仪一条连接只有一个硬件序号。
+     */
+    private int maxHardwareSnPerConnection = 2;
+
+    /** 待激活列表最多记多少个硬件序号，满了新的不再记（已有的照常更新）；0 表示不限。 */
+    private int maxPendingActivations = 10_000;
+
     /** 每台数采仪在内存里保留最近多少帧收发的报文（报文监视），0 表示不保留。 */
     private int recentFrames = 200;
 

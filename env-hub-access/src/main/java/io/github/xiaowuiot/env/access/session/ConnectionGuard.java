@@ -13,6 +13,9 @@ import io.netty.util.AttributeKey;
 import lombok.extern.slf4j.Slf4j;
 
 import java.time.Duration;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.LongAdder;
 
@@ -33,14 +36,29 @@ public final class ConnectionGuard extends ChannelInboundHandlerAdapter {
     public static final String NAME = "ehConnectionGuard";
     /** 这条连接发过 1001（没激活的数采仪等管理员赋码，可能要等很久），不按认证超时断开。 */
     private static final AttributeKey<Boolean> ACTIVATING = AttributeKey.valueOf("eh.activating");
+    /** 这条连接上报过的硬件序号（1001），连接级、只增不减 */
+    private static final AttributeKey<Set<String>> HARDWARE_SNS = AttributeKey.valueOf("eh.hardwareSns");
     private static final ThreadLocal<Channel> CURRENT = new ThreadLocal<>();
+    private static final io.github.xiaowuiot.protocol.codec.util.RateLimitedLog LIMIT_LOG =
+            new io.github.xiaowuiot.protocol.codec.util.RateLimitedLog(org.slf4j.LoggerFactory.getLogger(ConnectionGuard.class), 10_000);
 
     private final Duration authTimeout;
+    private final int maxHardwareSns;
     private final LongAdder authTimeouts = new LongAdder();
+    private final LongAdder kicked = new LongAdder();
 
     /** @param authTimeout 认证超时，null 或 0 表示不限 */
     public ConnectionGuard(Duration authTimeout) {
+        this(authTimeout, 0);
+    }
+
+    /**
+     * @param authTimeout    认证超时，null 或 0 表示不限
+     * @param maxHardwareSns 一条连接上最多报几个不同的硬件序号（1001），超了断开；0 表示不限
+     */
+    public ConnectionGuard(Duration authTimeout, int maxHardwareSns) {
         this.authTimeout = authTimeout == null || authTimeout.isNegative() ? Duration.ZERO : authTimeout;
+        this.maxHardwareSns = Math.max(0, maxHardwareSns);
     }
 
     /** 连接建立时调用（IO 线程上）：插进流水线，开始计认证超时。 */
@@ -78,6 +96,36 @@ public final class ConnectionGuard extends ChannelInboundHandlerAdapter {
         return ch == null ? null : SessionManager.get(ch);
     }
 
+    private boolean hardwareSnAllowed(Channel ch, String sn) {
+        if (maxHardwareSns == 0) {
+            return true;
+        }
+        Set<String> seen = ch.attr(HARDWARE_SNS).get();
+        if (seen == null) {
+            seen = new HashSet<>();
+            ch.attr(HARDWARE_SNS).set(seen);
+        }
+        seen.add(String.valueOf(sn));
+        return seen.size() <= maxHardwareSns;
+    }
+
+    private static String hardwareSn(Hj212Packet p) {
+        Map<String, String> f = p.getFactors().get("i23005");
+        return f == null ? null : f.get("Info");
+    }
+
+    /** 因为超出各项上限被断开了多少条连接（不含认证超时）。 */
+    public long kicked() {
+        return kicked.sum();
+    }
+
+    /** 按上限断开一条连接（IO 线程上调用），原因写进下线记录。 */
+    public void kick(Channel ch, String reason) {
+        kicked.increment();
+        SessionManager.closeReason(ch, reason);
+        ch.close();
+    }
+
     /** 因为认证超时断开了多少条连接。 */
     public long authTimeouts() {
         return authTimeouts.sum();
@@ -87,6 +135,15 @@ public final class ConnectionGuard extends ChannelInboundHandlerAdapter {
     public void channelRead(ChannelHandlerContext ctx, Object msg) {
         if (msg instanceof Hj212Packet p && p.getMn().isEmpty() && Hj212Commands.HARDWARE_SN.equals(p.getCn())) {
             ctx.channel().attr(ACTIVATING).set(Boolean.TRUE);
+            if (!hardwareSnAllowed(ctx.channel(), hardwareSn(p))) {
+                // 1001 不校验密码：一条连接换着硬件序号刷，就能把待激活列表、事件、写库队列都占满
+                kicked.increment();
+                LIMIT_LOG.warn("一条连接上报的硬件序号超过 " + maxHardwareSns + " 个，断开", ctx.channel().toString(), null);
+                SessionManager.closeReason(ctx.channel(), "硬件序号过多");
+                ctx.channel().close();
+                io.netty.util.ReferenceCountUtil.release(msg);
+                return;
+            }
         }
         Channel previous = CURRENT.get();
         CURRENT.set(ctx.channel());

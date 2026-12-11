@@ -92,6 +92,7 @@ public class AccessConfiguration {
         DeviceStore store;
         if (template != null) {
             JdbcDeviceStore s = new JdbcDeviceStore(template, secrets, clock, writer);
+            s.setMaxPendingActivations(props.getMaxPendingActivations());
             if (vault instanceof JdbcKeyVault jv) {
                 s.onInvalidate(jv::invalidate);
                 s.onSecretsOverridden(jv::dropPending);
