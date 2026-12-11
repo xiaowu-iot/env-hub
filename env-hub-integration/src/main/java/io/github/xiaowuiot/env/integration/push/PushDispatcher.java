@@ -388,8 +388,7 @@ public class PushDispatcher implements SmartLifecycle, LinkStatusProvider {
         }
     }
 
-    /** 每天清理过期的分钟统计。 */
-    @Scheduled(cron = "0 17 3 * * *")
+    /** 清理过期的分钟统计。定时清理统一由平台的保留期任务按表名做，这里留给手动调用。 */
     public void purgeStats() {
         int n = statStore.purgeBefore(clock.instant().minus(Duration.ofDays(Math.max(1,
                 props.getStatsRetentionDays()))));
