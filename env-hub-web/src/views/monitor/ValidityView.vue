@@ -16,6 +16,8 @@ import type {
   BackfillTask,
   StatPeriod,
   ValidityDay,
+  ValidityHour,
+  ValidityRate,
   ValidityStatus,
   ValiditySummary,
 } from '@/types/data'
@@ -26,6 +28,8 @@ import { SITE_TYPES } from '@/utils/hj212'
 import OrgTreeSelect from '@/components/common/OrgTreeSelect.vue'
 import TablePager from '@/components/common/TablePager.vue'
 import ValidityCalendar from '@/components/data/ValidityCalendar.vue'
+import ValidityDetailDialog from './components/ValidityDetailDialog.vue'
+import ValidityRateDialog from './components/ValidityRateDialog.vue'
 
 /**
  * 数据完整性：左边站点列表（本月有效率、缺数小时），右边选中站点的日 × 小时日历（各因子取最差）；
@@ -83,13 +87,41 @@ watch(
   () => void loadSummary(),
   { immediate: true },
 )
+/** 传输有效率、有效率（后端按标准算的，0~100） */
+const siteRate = shallowRef<ValidityRate | null>(null)
+const rateVisible = ref(false)
+async function loadRate() {
+  const id = siteId.value
+  siteRate.value = null
+  if (!id) return
+  try {
+    const r = await validityApi.rate(id, filter.month)
+    if (id === siteId.value) siteRate.value = r
+  } catch {
+    // 后端还没有这个接口时不显示
+  }
+}
+
 watch(
   () => `${siteId.value}|${filter.month}`,
   () => {
     selected.value = []
     void loadCalendar()
+    void loadRate()
   },
 )
+
+// ---------------- 小时明细 ----------------
+const detail = reactive({
+  visible: false,
+  day: null as ValidityDay | null,
+  hour: null as ValidityHour | null,
+})
+function showDetail(day: ValidityDay, hour: ValidityHour) {
+  detail.day = day
+  detail.hour = hour
+  detail.visible = true
+}
 onMounted(() => {
   void factorStore.load('2025')
   void factorStore.load('2017')
@@ -100,19 +132,22 @@ const site = computed(() => summary.value.find((s) => s.siteId === siteId.value)
 const counts = computed(() => {
   const out: Record<ValidityStatus, number> = {
     VALID: 0,
+    CORRECTED: 0,
     INVALID: 0,
     MISSING: 0,
     STOPPED: 0,
     PENDING: 0,
     NONE: 0,
   }
-  for (const d of days.value) for (const h of d.hours) out[h.status]++
+  for (const d of days.value) for (const h of d.hours) out[h.status] = (out[h.status] ?? 0) + 1
   return out
 })
+/** 日历上的有效率：修正后仍有效的小时算有效，停运不算分母 */
 const rate = computed(() => {
   const c = counts.value
-  const base = c.VALID + c.INVALID + c.MISSING
-  return base ? (c.VALID * 100) / base : null
+  const valid = c.VALID + c.CORRECTED
+  const base = valid + c.INVALID + c.MISSING
+  return base ? (valid * 100) / base : null
 })
 
 // ---------------- 补采 ----------------
@@ -295,6 +330,16 @@ const siteTypes: SiteType[] = SITE_TYPES
             <span class="muted val__sub">
               {{ t('monitor.validity.calendarTitle', { month: filter.month }) }}
             </span>
+            <el-tag
+              v-if="siteRate?.transmissionValidRate != null"
+              size="small"
+              effect="plain"
+              class="val__rate"
+              @click="rateVisible = true"
+            >
+              {{ t('monitor.validity.transmissionRate') }}
+              <b class="mono">{{ formatRate(siteRate.transmissionValidRate) }}%</b>
+            </el-tag>
           </span>
           <span v-if="can('backfill:manage') && siteId" class="val__acts">
             <span class="muted val__sub">{{ t('monitor.validity.selected', { n: selected.length }) }}</span>
@@ -324,11 +369,19 @@ const siteTypes: SiteType[] = SITE_TYPES
             </el-button>
           </span>
         </h3>
-        <ValidityCalendar v-model:selected="selected" :days="days" :selectable="can('backfill:manage')" />
+        <ValidityCalendar
+          v-model:selected="selected"
+          :days="days"
+          :selectable="can('backfill:manage')"
+          @detail="showDetail"
+        />
         <div class="val__stats">
           <div>
             <span>{{ t('monitor.validity.status.VALID') }}</span>
-            <b class="ok">{{ counts.VALID }}</b>
+            <b class="ok">{{ counts.VALID + counts.CORRECTED }}</b>
+            <em v-if="counts.CORRECTED" class="muted">
+              {{ t('monitor.validity.includesCorrected', { n: counts.CORRECTED }) }}
+            </em>
           </div>
           <div>
             <span>{{ t('monitor.validity.status.INVALID') }}</span>
@@ -345,6 +398,29 @@ const siteTypes: SiteType[] = SITE_TYPES
           <div>
             <span>{{ t('monitor.validity.rateExclStopped') }}</span>
             <b>{{ formatRate(rate) }}%</b>
+          </div>
+          <div class="val__rate-box" @click="siteRate && (rateVisible = true)">
+            <span>
+              {{ t('monitor.validity.transmissionRate') }}
+              <el-link v-if="siteRate" type="primary" :underline="false" class="val__rate-more">
+                {{ t('monitor.validity.rateDetail') }}
+              </el-link>
+            </span>
+            <b>
+              {{
+                siteRate?.transmissionValidRate != null
+                  ? `${formatRate(siteRate.transmissionValidRate)}%`
+                  : '—'
+              }}
+            </b>
+            <em v-if="siteRate" class="muted">
+              {{
+                t('monitor.validity.rateBreakdown', {
+                  tr: formatRate(siteRate.transmissionRate),
+                  vr: formatRate(siteRate.validRate),
+                })
+              }}
+            </em>
           </div>
         </div>
         <div class="muted val__note">{{ t('monitor.validity.note') }}</div>
@@ -449,6 +525,19 @@ const siteTypes: SiteType[] = SITE_TYPES
       </el-table>
       <TablePager :table="tasks" :sizes="[20, 50]" />
     </div>
+    <ValidityRateDialog
+      v-model="rateVisible"
+      :rate="siteRate"
+      :site-name="site?.siteName"
+      :month="filter.month"
+    />
+    <ValidityDetailDialog
+      v-model="detail.visible"
+      :site-id="siteId"
+      :site-name="site?.siteName"
+      :day="detail.day"
+      :hour="detail.hour"
+    />
   </div>
 </template>
 
@@ -550,7 +639,7 @@ const siteTypes: SiteType[] = SITE_TYPES
 
 .val__stats {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(6, 1fr);
   gap: 8px;
   margin-top: 12px;
 
@@ -576,6 +665,26 @@ const siteTypes: SiteType[] = SITE_TYPES
   .warn {
     color: var(--el-color-warning);
   }
+}
+
+.val__rate {
+  margin-left: 8px;
+  font-weight: 400;
+  cursor: pointer;
+}
+
+.val__rate-box {
+  cursor: pointer;
+}
+
+.val__rate-more {
+  margin-left: 4px;
+  font-size: 12px;
+}
+
+.val__stats em {
+  font-size: 11.5px;
+  font-style: normal;
 }
 
 .val__note {

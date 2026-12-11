@@ -4,6 +4,8 @@ import type {
   BackfillRequest,
   BackfillTask,
   DashboardOverview,
+  EmissionPeriod,
+  EmissionRow,
   DataRangeQuery,
   ExportQuery,
   LatestQuery,
@@ -19,6 +21,8 @@ import type {
   StatQuery,
   StatRow,
   ValidityMonth,
+  ValidityRate,
+  ValidityDetailRow,
   ValiditySummary,
 } from '@/types/data'
 import type { SiteType } from '@/types/ledger'
@@ -56,6 +60,10 @@ export const validityApi = {
     return m
   },
   recalc: (siteId: Id, begin: string, end: string) => http.post('/validity/recalc', { siteId, begin, end }),
+  /** 一个小时里各因子的判定；hour 是日历里这一小时的起始时刻（后端给的 at） */
+  detail: (siteId: Id, hour: string) => http.get<ValidityDetailRow[]>('/validity/detail', { siteId, hour }),
+  rate: (siteId: Id, month: string) =>
+    http.get<ValidityRate>('/validity/rate', { siteId, month }, { silent: true }),
 }
 
 export const backfillApi = {
@@ -63,4 +71,10 @@ export const backfillApi = {
   tasks: (query: BackfillQuery & PageParams) => http.get<Page<BackfillTask>>('/backfill/tasks', query),
   cancel: (id: Id) => http.post(`/backfill/tasks/${id}/cancel`),
   retry: (id: Id) => http.post(`/backfill/tasks/${id}/retry`),
+}
+
+export const emissionApi = {
+  page: async (
+    query: { siteId: Id; period: EmissionPeriod; begin: string; end: string } & Required<PageParams>,
+  ) => toPage(await http.get<Page<EmissionRow> | EmissionRow[]>('/emission', query), query.page, query.size),
 }

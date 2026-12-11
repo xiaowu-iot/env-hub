@@ -26,6 +26,8 @@ export default {
   frameTools: '报文工具',
   forward: 'HJ 212 转发',
   push: '数据推送',
+  openApi: '开放接口',
+  // 旧路由名，已打开的标签页还会用到
   openTokens: '开放接口',
   aiAssistant: 'AI 助手',
   aiPatrol: '运维值守',

@@ -12,8 +12,9 @@ import { defaultRange, PERIOD_MAX_DAYS, rangeTooLong } from '@/utils/data'
 import { rangeShortcuts } from '@/utils/dates'
 import DataWideTable from '../components/DataWideTable.vue'
 import { siteFactorOptions } from './siteFactors'
+import SiteEmissionTable from './SiteEmissionTable.vue'
 
-/** 站点详情「数据表」：实时 / 分钟 / 小时 / 日宽表、只看非 N 标记、导出 */
+/** 站点详情「数据表」：监测数据（实时 / 分钟 / 小时 / 日宽表、只看非 N 标记、导出）和排放量两个子页 */
 const props = defineProps<{
   siteId: Id
   factors: SiteFactor[]
@@ -25,6 +26,7 @@ const { t } = useI18n()
 const { can } = usePermission()
 const factorStore = useFactorStore()
 
+const mode = ref<'data' | 'emission'>('data')
 const PERIODS: DataPeriod[] = ['RTD', 'MINUTE', 'HOUR', 'DAY']
 const period = ref<DataPeriod>('HOUR')
 const range = ref<[Date, Date]>(defaultRange('HOUR'))
@@ -64,44 +66,51 @@ async function exportData(format: 'csv' | 'xlsx') {
 
 <template>
   <div>
-    <div class="stab__bar">
-      <el-radio-group v-model="period">
-        <el-radio-button v-for="p in PERIODS" :key="p" :value="p">
-          {{ t(`monitor.period.${p}`) }}
-        </el-radio-button>
-      </el-radio-group>
-      <el-date-picker
-        v-model="range"
-        type="datetimerange"
-        :shortcuts="rangeShortcuts"
-        :clearable="false"
-        format="YYYY-MM-DD HH:mm"
-        style="width: 340px"
+    <el-radio-group v-model="mode" size="small" class="stab__mode">
+      <el-radio-button value="data">{{ t('monitor.emission.modeData') }}</el-radio-button>
+      <el-radio-button value="emission">{{ t('monitor.emission.modeEmission') }}</el-radio-button>
+    </el-radio-group>
+    <template v-if="mode === 'data'">
+      <div class="stab__bar">
+        <el-radio-group v-model="period">
+          <el-radio-button v-for="p in PERIODS" :key="p" :value="p">
+            {{ t(`monitor.period.${p}`) }}
+          </el-radio-button>
+        </el-radio-group>
+        <el-date-picker
+          v-model="range"
+          type="datetimerange"
+          :shortcuts="rangeShortcuts"
+          :clearable="false"
+          format="YYYY-MM-DD HH:mm"
+          style="width: 340px"
+        />
+        <el-checkbox v-model="onlyAbnormal">{{ t('monitor.data.onlyAbnormal') }}</el-checkbox>
+        <el-dropdown v-if="can('data:export')" class="stab__export" @command="exportData">
+          <el-button :loading="exporting">
+            <el-icon><Download /></el-icon>
+            {{ t('common.action.export') }}
+          </el-button>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item command="xlsx">Excel (.xlsx)</el-dropdown-item>
+              <el-dropdown-item command="csv">CSV</el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
+      </div>
+      <DataWideTable
+        :site-id="siteId"
+        :period="applied.period"
+        :range="applied.range"
+        :factors="options"
+        :version="version"
+        :only-abnormal="onlyAbnormal"
+        :dau-id="dauId"
       />
-      <el-checkbox v-model="onlyAbnormal">{{ t('monitor.data.onlyAbnormal') }}</el-checkbox>
-      <el-dropdown v-if="can('data:export')" class="stab__export" @command="exportData">
-        <el-button :loading="exporting">
-          <el-icon><Download /></el-icon>
-          {{ t('common.action.export') }}
-        </el-button>
-        <template #dropdown>
-          <el-dropdown-menu>
-            <el-dropdown-item command="xlsx">Excel (.xlsx)</el-dropdown-item>
-            <el-dropdown-item command="csv">CSV</el-dropdown-item>
-          </el-dropdown-menu>
-        </template>
-      </el-dropdown>
-    </div>
-    <DataWideTable
-      :site-id="siteId"
-      :period="applied.period"
-      :range="applied.range"
-      :factors="options"
-      :version="version"
-      :only-abnormal="onlyAbnormal"
-      :dau-id="dauId"
-    />
-    <div class="muted stab__note">{{ t('monitor.data.tableNote') }}</div>
+      <div class="muted stab__note">{{ t('monitor.data.tableNote') }}</div>
+    </template>
+    <SiteEmissionTable v-else :site-id="siteId" />
   </div>
 </template>
 
@@ -120,6 +129,10 @@ async function exportData(format: 'csv' | 'xlsx') {
 
 .stab__export {
   margin-left: auto;
+}
+
+.stab__mode {
+  margin-bottom: 10px;
 }
 
 .stab__note {

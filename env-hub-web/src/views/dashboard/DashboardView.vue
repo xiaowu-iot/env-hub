@@ -16,10 +16,19 @@ import SiteMarkers from '@/components/map/SiteMarkers.vue'
 import CommandRecordTable from '@/components/command/CommandRecordTable.vue'
 import CommandDetailDialog from '@/components/command/CommandDetailDialog.vue'
 import { formatRate, SITE_STATE_COLOR, SITE_STATES } from '@/utils/data'
+import { forwardApi } from '@/api/forward'
+import type { Alarm } from '@/types/alarm'
+import type { ForwardSummary } from '@/types/forward'
+import { ALARM_LEVELS, levelOf } from '@/utils/alarm'
+import { LINK_COLOR, linkStatusOf } from '@/utils/forward'
+import { formatNumber } from '@/utils/format'
+import AlarmMiniTable from '@/components/alarm/AlarmMiniTable.vue'
+import AlarmDetailDrawer from '@/components/alarm/AlarmDetailDrawer.vue'
 
 /**
- * 首页概览：在线率、今日数据到达率、密钥将到期、待激活 / 未登记；站点地图（按状态着色，点站点进详情）、
- * 今日逐小时到达率、最近命令。每 30 秒刷新，页面不在前台时停。报警、转发两块在 M3 加。
+ * 首页概览：在线率、今日数据到达率、未处理报警、密钥将到期、待激活 / 未登记；站点地图（按状态着色，点站点进详情）、
+ * 上级转发链路、今日逐小时到达率、最近报警、最近命令。每 30 秒刷新，页面不在前台时停。
+ * 报警块只在后端给了报警字段时显示（有 alarm:view 权限），转发链路块要 forward:view。
  */
 const { t } = useI18n()
 const router = useRouter()
@@ -27,6 +36,8 @@ const { can } = usePermission()
 
 const data = shallowRef<DashboardOverview | null>(null)
 const loading = ref(true)
+
+const links = shallowRef<ForwardSummary[] | null>(null)
 
 async function load() {
   try {
@@ -37,7 +48,24 @@ async function load() {
     loading.value = false
   }
 }
-useInterval(() => void load(), 30_000, { immediate: true })
+
+async function loadLinks() {
+  if (!can(['forward:view', 'forward:manage'])) return
+  try {
+    links.value = await forwardApi.summary()
+  } catch {
+    // 转发模块没启用（integration 角色没跑）时不显示这一块
+  }
+}
+
+useInterval(
+  () => {
+    void load()
+    void loadLinks()
+  },
+  30_000,
+  { immediate: true },
+)
 
 const d = computed(() => data.value)
 const stateFilter = ref<SiteState | ''>('')
@@ -105,6 +133,22 @@ function showCommand(row: CommandDetail) {
   detailId.value = row.id
   detailVisible.value = true
 }
+
+// ---------------- 报警、转发链路 ----------------
+const hasAlarms = computed(() => d.value?.openAlarmCount != null)
+const levelCount = (l: number) => d.value?.alarmByLevel?.[String(l)] ?? 0
+const alarmSub = computed(() =>
+  ALARM_LEVELS.map((l) => `${levelOf(l).label} ${levelCount(l)}`).join(t('dashboard.alarmSep')),
+)
+const alarmVisible = ref(false)
+const alarmId = ref<Id | null>(null)
+function showAlarm(row: Alarm) {
+  alarmId.value = row.id
+  alarmVisible.value = true
+}
+
+const linksOnline = computed(() => (links.value ?? []).filter((l) => l.status === 'CONNECTED').length)
+const linksEnabled = computed(() => (links.value ?? []).filter((l) => l.status !== 'DISABLED').length)
 </script>
 
 <template>
@@ -124,6 +168,15 @@ function showCommand(row: CommandDetail) {
         icon="Odometer"
         color="#2563eb"
       />
+      <router-link v-if="hasAlarms" :to="{ name: 'alarms', query: { status: 'OPEN' } }" class="dash__link">
+        <StatCard
+          :label="t('dashboard.openAlarms')"
+          :value="d?.openAlarmCount ?? 0"
+          :sub="alarmSub"
+          icon="Bell"
+          :color="(d?.openAlarmCount ?? 0) > 0 ? '#dc2626' : '#64748b'"
+        />
+      </router-link>
       <StatCard
         :label="t('dashboard.sites')"
         :value="d?.siteCount"
@@ -200,29 +253,82 @@ function showCommand(row: CommandDetail) {
           </div>
         </div>
       </div>
-      <div class="eh-card dash__arrival">
-        <h3 class="eh-card__title">
-          {{ t('dashboard.arrivalByHour') }}
-          <span class="muted dash__hint">{{ t('dashboard.arrivalHint') }}</span>
-        </h3>
-        <div class="dash__chart">
-          <EChart :option="arrivalOption" :loading="loading" />
+      <div class="dash__side">
+        <div v-if="links" class="eh-card">
+          <h3 class="eh-card__title">
+            {{ t('dashboard.forwardLinks') }}
+            <span class="muted dash__hint">
+              {{ t('dashboard.linksOnline', { online: linksOnline, total: linksEnabled }) }}
+            </span>
+          </h3>
+          <div v-for="l in links" :key="l.targetId" class="dash__link-row">
+            <span class="dash__link-name">
+              <span class="ellipsis">
+                <i class="dot" :style="{ background: LINK_COLOR[l.status] ?? '#9ca3af' }" />
+                {{ l.name }}
+              </span>
+              <span v-if="l.host" class="mono muted dash__link-addr">
+                {{ l.host }}:{{ l.port }}
+                <template v-if="l.mode">· {{ t(`forward.mode.${l.mode}`) }}</template>
+              </span>
+              <span
+                v-else-if="l.lastError && l.status === 'DOWN'"
+                class="text-danger dash__link-addr ellipsis"
+              >
+                {{ l.lastError }}
+              </span>
+            </span>
+            <span class="dash__link-state">
+              <el-tag :type="linkStatusOf(l.status).type" size="small">
+                {{ linkStatusOf(l.status).label }}
+                <template v-if="l.linksTotal && l.status !== 'DISABLED'">
+                  {{ l.linksUp ?? 0 }}/{{ l.linksTotal }}
+                </template>
+              </el-tag>
+              <span :class="l.backlog > 100 ? 'text-danger' : 'muted'" class="dash__link-addr">
+                {{ t('dashboard.backlog', { n: formatNumber(l.backlog, 0) }) }}
+              </span>
+            </span>
+          </div>
+          <div v-if="!links.length" class="muted dash__hint">{{ t('dashboard.noLinks') }}</div>
+          <router-link :to="{ name: 'forward' }" class="dash__more">
+            {{ t('dashboard.forwardManage') }} ›
+          </router-link>
         </div>
-        <div class="muted dash__legend">
-          <span>
-            <i class="dot" style="background: #4cb782" />
-            ≥ 95%
-          </span>
-          <span>
-            <i class="dot" style="background: #f0a030" />
-            85% ~ 95%
-          </span>
-          <span>
-            <i class="dot" style="background: #e5484d" />
-            &lt; 85%
-          </span>
+        <div class="eh-card dash__arrival">
+          <h3 class="eh-card__title">
+            {{ t('dashboard.arrivalByHour') }}
+            <span class="muted dash__hint">{{ t('dashboard.arrivalHint') }}</span>
+          </h3>
+          <div class="dash__chart">
+            <EChart :option="arrivalOption" :loading="loading" />
+          </div>
+          <div class="muted dash__legend">
+            <span>
+              <i class="dot" style="background: #4cb782" />
+              ≥ 95%
+            </span>
+            <span>
+              <i class="dot" style="background: #f0a030" />
+              85% ~ 95%
+            </span>
+            <span>
+              <i class="dot" style="background: #e5484d" />
+              &lt; 85%
+            </span>
+          </div>
         </div>
       </div>
+    </div>
+
+    <div v-if="hasAlarms" class="eh-card">
+      <h3 class="eh-card__title">
+        {{ t('dashboard.recentAlarms') }}
+        <router-link :to="{ name: 'alarms' }" class="dash__more">
+          {{ t('dashboard.allAlarms') }} ›
+        </router-link>
+      </h3>
+      <AlarmMiniTable :rows="d?.recentAlarms ?? []" :loading="loading" @detail="showAlarm" />
     </div>
 
     <div class="eh-card">
@@ -244,6 +350,7 @@ function showCommand(row: CommandDetail) {
     </div>
 
     <CommandDetailDialog v-model="detailVisible" :command-id="detailId" />
+    <AlarmDetailDrawer v-model="alarmVisible" :alarm-id="alarmId" @handled="load()" />
   </div>
 </template>
 
@@ -293,9 +400,52 @@ function showCommand(row: CommandDetail) {
   border-radius: 4px;
 }
 
-.dash__arrival {
+.dash__side {
   display: flex;
   flex-direction: column;
+  gap: var(--eh-page-padding);
+  min-width: 0;
+}
+
+.dash__arrival {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+
+.dash__link-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 0;
+  border-bottom: 1px dashed var(--eh-border);
+}
+
+.dash__link-name {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.dash__link-addr {
+  padding-left: 12px;
+  font-size: 11.5px;
+}
+
+.dash__link-state {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 3px;
+  align-items: flex-end;
+}
+
+.dash__link-row + .dash__more,
+.dash__hint + .dash__more {
+  display: inline-block;
+  margin-top: 8px;
 }
 
 .dash__chart {

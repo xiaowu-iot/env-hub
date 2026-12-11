@@ -1,5 +1,59 @@
-/** Integration: open API tokens (push and HJ 212 forwarding pages come with the features) */
+/** Integration: open API tokens and docs, key-value editor (forwarding and push have their own files) */
 export default {
+  kv: {
+    name: 'Name',
+    value: 'Value',
+    add: 'Add row',
+  },
+  tabs: {
+    tokens: 'Tokens',
+    docs: 'API docs',
+  },
+  doc: {
+    baseUrl: 'Base URL',
+    auth: 'Authentication',
+    authAlt: '(or in the X-Api-Token header)',
+    scopes: 'Permissions',
+    scopesText:
+      'Read-only tokens can query sites, DAUs, monitoring data, alarms and data completeness; command tokens can also send commands. A token only sees sites in the organization it was limited to, and requests over the rate limit get 429.',
+    example: 'Example',
+    swaggerHint: 'In Swagger UI, pick the open API group to try the calls',
+    searchPh: 'Filter by path or description',
+    fromBackend: 'Endpoints are read from the server API docs',
+    builtin: 'Could not read the server API docs; showing the built-in endpoint list',
+    untagged: 'Other',
+    commandOnly: 'Command token required',
+    paramName: 'Parameter',
+    paramIn: 'In',
+    paramType: 'Type',
+    paramDesc: 'Description',
+    body: 'Request body:',
+    noParams: 'No parameters',
+    op: {
+      sites: 'List sites',
+      daus: 'List DAUs',
+      latest: 'Latest data per site',
+      data: 'Real-time / minute / hourly / daily data',
+      alarms: 'List alarms',
+      validity: 'Data completeness (day × hour)',
+      sendCommand:
+        'Send a command (checked against the command catalog; dedicated commands such as activation, key change and password change are not allowed here)',
+      command: 'Command status and replies',
+    },
+    param: {
+      page: 'Page number, starting at 1',
+      size: 'Page size',
+      siteId: 'Site ID',
+      siteIds: 'Site IDs, may be repeated',
+      period: 'Data period',
+      factorCodes: 'Factor codes; all if omitted',
+      begin: 'Start time (ISO-8601)',
+      end: 'End time (ISO-8601)',
+      status: 'Alarm status',
+      month: 'Month',
+      id: 'Command ID',
+    },
+  },
   token: {
     ruleName: 'Please enter a name',
     confirmRegen:
@@ -9,7 +63,7 @@ export default {
     create: 'Create token',
     edit: 'Edit token',
     intro:
-      'Send the header Authorization: Bearer YOUR_TOKEN (or X-Api-Token) when calling. API docs: the "Open API" group in /swagger-ui.html',
+      'Send the header Authorization: Bearer YOUR_TOKEN (or X-Api-Token) when calling. See the API docs tab for the endpoints',
     token: 'Token',
     scope: 'Permission',
     readOnlyCommand: 'Read-only + commands',

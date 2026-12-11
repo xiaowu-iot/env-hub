@@ -19,4 +19,13 @@ export default {
   arrivalTip: '{hour}:00 arrival {rate}',
   recentCommands: 'Recent commands',
   commandCenter: 'Command center',
+  openAlarms: 'Open alarms',
+  alarmSep: ' · ',
+  recentAlarms: 'Recent alarms',
+  allAlarms: 'All alarms',
+  forwardLinks: 'Upstream forwarding',
+  linksOnline: '{online} of {total} online',
+  backlog: 'Backlog {n}',
+  noLinks: 'No upper platforms configured',
+  forwardManage: 'Manage forwarding',
 }

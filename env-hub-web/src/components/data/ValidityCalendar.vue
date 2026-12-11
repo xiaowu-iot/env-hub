@@ -8,11 +8,13 @@ import { VALIDITY_COLOR } from '@/utils/data'
 /**
  * 数据完整性日历：一行一天、一列一小时。缺数格子可以点选，也可以按住鼠标拖一个矩形框选
  * （从已选的格子开始拖就是取消选择）。选中的键是 `日期|小时`。
+ * 判定过的格子点一下（可选的缺数格子双击）发出 `detail`，看这个小时各因子的判定；修正过的格子右上角有个点。
  */
 const props = withDefaults(defineProps<{ days: ValidityDay[]; selectable?: boolean }>(), {
   selectable: false,
 })
 const selected = defineModel<string[]>('selected', { default: () => [] })
+const emit = defineEmits<{ detail: [day: ValidityDay, hour: ValidityHour] }>()
 const { t } = useI18n()
 const factors = useFactorStore()
 
@@ -23,6 +25,17 @@ const selectedSet = computed(() => new Set(selected.value))
 const hourOf = (day: ValidityDay, h: number): ValidityHour | undefined => day.hours.find((x) => x.hour === h)
 
 const canPick = (day: ValidityDay, h: number) => props.selectable && hourOf(day, h)?.status === 'MISSING'
+
+/** 判定过的小时才有明细 */
+const DETAIL_STATUSES = new Set(['VALID', 'CORRECTED', 'INVALID', 'MISSING', 'STOPPED'])
+const hasDetail = (day: ValidityDay, h: number) => DETAIL_STATUSES.has(hourOf(day, h)?.status ?? '')
+
+function openDetail(day: ValidityDay, h: number, dbl: boolean) {
+  // 可选的缺数格子单击是选择，双击才看明细
+  if (canPick(day, h) !== dbl) return
+  const x = hourOf(day, h)
+  if (x && hasDetail(day, h)) emit('detail', day, x)
+}
 
 // ---------------- 框选 ----------------
 const dragStart = ref<{ row: number; col: number; remove: boolean } | null>(null)
@@ -84,9 +97,18 @@ function title(day: ValidityDay, h: number): string {
     parts.push(t('monitor.validity.missingFactors', { list: names(x.missingFactors) }))
   if (x.invalidFactors?.length)
     parts.push(t('monitor.validity.invalidFactors', { list: names(x.invalidFactors) }))
+  if (x.correctedFactors?.length)
+    parts.push(t('monitor.validity.correctedFactors', { list: names(x.correctedFactors) }))
+  else if (x.corrected) parts.push(t('monitor.validity.correctedHint'))
   if (canPick(day, h)) parts.push(t('monitor.validity.pickHint'))
+  else if (hasDetail(day, h)) parts.push(t('monitor.validity.detailHint'))
   return parts.join('\n')
 }
+
+/** 日数据有效性（75% 规则）标在日期前面 */
+const dayColor = (s: string) => VALIDITY_COLOR[s as keyof typeof VALIDITY_COLOR] ?? 'transparent'
+const dayTitle = (day: ValidityDay) =>
+  day.status ? t('monitor.validity.dayStatus', { status: t(`monitor.validity.status.${day.status}`) }) : ''
 
 const cellStyle = (day: ValidityDay, h: number) => {
   const st = hourOf(day, h)?.status ?? 'PENDING'
@@ -101,7 +123,10 @@ const cellStyle = (day: ValidityDay, h: number) => {
       <div v-for="h in HOURS" :key="h" class="vcal-h">{{ String(h).padStart(2, '0') }}</div>
     </div>
     <div v-for="(day, row) in days" :key="day.date" class="vcal-row">
-      <div class="vcal-label mono">{{ day.date.slice(5) }}</div>
+      <div class="vcal-label mono" :title="dayTitle(day)">
+        <i v-if="day.status" class="vcal-day" :style="{ background: dayColor(day.status) }" />
+        {{ day.date.slice(5) }}
+      </div>
       <div
         v-for="h in HOURS"
         :key="h"
@@ -110,6 +135,8 @@ const cellStyle = (day: ValidityDay, h: number) => {
           `st-${hourOf(day, h)?.status ?? 'PENDING'}`,
           {
             pick: canPick(day, h),
+            detail: hasDetail(day, h),
+            corrected: hourOf(day, h)?.corrected,
             sel: selectedSet.has(`${day.date}|${h}`),
             drag: dragStart && inDrag(row, h) && canPick(day, h),
           },
@@ -118,6 +145,8 @@ const cellStyle = (day: ValidityDay, h: number) => {
         :title="title(day, h)"
         @mousedown.prevent="onDown(row, h, $event)"
         @mouseenter="onEnter(row, h)"
+        @click="openDetail(day, h, false)"
+        @dblclick="openDetail(day, h, true)"
       >
         <el-icon v-if="selectedSet.has(`${day.date}|${h}`)"><Check /></el-icon>
       </div>
@@ -156,6 +185,15 @@ const cellStyle = (day: ValidityDay, h: number) => {
   color: var(--el-text-color-secondary);
 }
 
+.vcal-day {
+  display: inline-block;
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin-right: 3px;
+  border-radius: 50%;
+}
+
 .vcal-cell {
   display: flex;
   align-items: center;
@@ -170,8 +208,25 @@ const cellStyle = (day: ValidityDay, h: number) => {
   border: 1px solid var(--el-border-color-lighter);
 }
 
-.selectable .vcal-cell.pick {
+.selectable .vcal-cell.pick,
+.vcal-cell.detail {
   cursor: pointer;
+}
+
+.vcal-cell.corrected {
+  position: relative;
+}
+
+.vcal-cell.corrected::after {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 5px;
+  height: 5px;
+  content: '';
+  background: #fff;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 15%);
 }
 
 .vcal-cell.pick:hover,

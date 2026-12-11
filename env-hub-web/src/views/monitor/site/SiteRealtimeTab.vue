@@ -15,6 +15,7 @@ import FactorValue from '@/components/data/FactorValue.vue'
 import FlagBadge from '@/components/data/FlagBadge.vue'
 import SeriesChart from '@/components/data/SeriesChart.vue'
 import FrameView from '@/components/hj212/FrameView.vue'
+import SiteOpenAlarms from './SiteOpenAlarms.vue'
 
 /**
  * 站点详情「实时」页签：各因子最新值（超限标红、标记、限值）和最近 1 小时实时曲线小图；
@@ -126,6 +127,7 @@ const timeoutRetries = computed(() => {
 <template>
   <div class="srt">
     <div class="srt__main">
+      <SiteOpenAlarms v-if="can('alarm:view')" :site-id="siteId" />
       <div v-if="factors.length" class="srt__tiles">
         <div
           v-for="f in factors"
