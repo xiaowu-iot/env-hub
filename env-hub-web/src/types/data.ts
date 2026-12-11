@@ -304,3 +304,23 @@ export interface BackfillRequest {
   hours?: string[]
   ranges?: { begin: string; end: string }[]
 }
+
+// ---------------- 排放量（附录 D） ----------------
+
+export type EmissionPeriod = 'HOUR' | 'DAY'
+
+/** 一个因子的排放量：平台按附录 D 算的和设备上报的 Cou 并列，便于核对 */
+export interface EmissionFactor {
+  calcCou: number | string | null
+  reportedCou: number | string | null
+  unit: string | null
+  /** 时段均值（日为加权平均） */
+  avg: number | string | null
+  /** 计算方法说明 */
+  method: string | null
+}
+
+export interface EmissionRow {
+  dataTime: Instant
+  factors: Record<string, EmissionFactor>
+}

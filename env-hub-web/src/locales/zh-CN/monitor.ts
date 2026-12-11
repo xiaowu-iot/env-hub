@@ -50,6 +50,8 @@ export default {
     mainFactors: '主要因子最新值',
   },
   site: {
+    openAlarms: '未处理报警 {n} 条',
+    allAlarms: '查看全部',
     name: '站点',
     encrypted: 'SM4 加密传输',
     switchDau: '切换数采仪',
@@ -213,5 +215,16 @@ export default {
       MANUAL: '手动',
       AUTO: '自动',
     },
+  },
+  emission: {
+    modeData: '监测数据',
+    modeEmission: '排放量',
+    time: '时间',
+    calc: '计算值',
+    reported: '上报值',
+    avg: '均值',
+    deviation: '计算值比上报值偏差 {n}%',
+    empty: '这段时间没有排放量数据',
+    note: '计算值由平台按 HJ 212 附录 D 用小时数据算出，上报值是设备报的 Cou；两者偏差超过 {n}% 标红，悬停看偏差。日均值是加权平均。',
   },
 }

@@ -51,6 +51,8 @@ export default {
     mainFactors: 'Latest values',
   },
   site: {
+    openAlarms: '{n} open alarms',
+    allAlarms: 'View all',
     name: 'Site',
     encrypted: 'SM4 encrypted',
     switchDau: 'Switch DAU',
@@ -216,5 +218,16 @@ export default {
       MANUAL: 'Manual',
       AUTO: 'Auto',
     },
+  },
+  emission: {
+    modeData: 'Monitoring data',
+    modeEmission: 'Emissions',
+    time: 'Time',
+    calc: 'Calculated',
+    reported: 'Reported',
+    avg: 'Average',
+    deviation: 'Calculated differs from reported by {n}%',
+    empty: 'No emission data in this period',
+    note: 'Calculated values come from hourly data per HJ 212 Annex D; reported values are the Cou sent by the device. Differences over {n}% are shown in red; hover to see the difference. Daily averages are weighted.',
   },
 }

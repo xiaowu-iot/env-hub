@@ -4,6 +4,8 @@ import type {
   BackfillRequest,
   BackfillTask,
   DashboardOverview,
+  EmissionPeriod,
+  EmissionRow,
   DataRangeQuery,
   ExportQuery,
   LatestQuery,
@@ -69,4 +71,10 @@ export const backfillApi = {
   tasks: (query: BackfillQuery & PageParams) => http.get<Page<BackfillTask>>('/backfill/tasks', query),
   cancel: (id: Id) => http.post(`/backfill/tasks/${id}/cancel`),
   retry: (id: Id) => http.post(`/backfill/tasks/${id}/retry`),
+}
+
+export const emissionApi = {
+  page: async (
+    query: { siteId: Id; period: EmissionPeriod; begin: string; end: string } & Required<PageParams>,
+  ) => toPage(await http.get<Page<EmissionRow> | EmissionRow[]>('/emission', query), query.page, query.size),
 }
