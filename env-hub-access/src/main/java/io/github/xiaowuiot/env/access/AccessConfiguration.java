@@ -99,7 +99,7 @@ public class AccessConfiguration {
             store = s;
             MeterRegistry registry = meters.getIfAvailable();
             if (registry != null) {
-                writeMetrics(registry, s, vault instanceof JdbcKeyVault jv ? jv : null);
+                writeMetrics(registry, s, vault instanceof JdbcKeyVault jv ? jv : null, writer);
             }
         } else {
             log.info("没有数据库：数采仪登记、密钥只在内存里，重启后以配置 eh.hj212.devices 为准");
@@ -112,7 +112,11 @@ public class AccessConfiguration {
     /**
      * 「内存先换上、库后写」的新密码、新密钥还有几台没写进库、累计失败几次，平台监控据此提示（持续写不进库时告警日志）。
      */
-    private static void writeMetrics(MeterRegistry registry, JdbcDeviceStore store, JdbcKeyVault vault) {
+    private static void writeMetrics(MeterRegistry registry, JdbcDeviceStore store, JdbcKeyVault vault,
+                                     AsyncWriter writer) {
+        // 写库队列排着多少、满了丢掉多少（新密钥、新密码不会丢，排不上会过一会再排）
+        Gauge.builder("eh.access.write.queue", writer, AsyncWriter::queued).register(registry);
+        FunctionCounter.builder("eh.access.write.dropped", writer, AsyncWriter::dropped).register(registry);
         Gauge.builder("eh.access.pending.writes", store, JdbcDeviceStore::pendingPasswordWrites)
                 .tag("kind", "password").register(registry);
         FunctionCounter.builder("eh.access.write.failures", store, JdbcDeviceStore::passwordWriteFailures)

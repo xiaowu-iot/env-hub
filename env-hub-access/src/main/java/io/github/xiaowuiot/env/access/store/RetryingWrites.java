@@ -63,7 +63,7 @@ public final class RetryingWrites implements AutoCloseable {
      */
     public void submit(String what, String subject, BooleanSupplier needed, Runnable task, Runnable onSuccess) {
         pending.incrementAndGet();
-        writer.submit(what, () -> attempt(new Job(what, subject, needed, task, onSuccess)));
+        enqueue(new Job(what, subject, needed, task, onSuccess));
     }
 
     /** 还没写成功的条数（含正在等重试的）。 */
@@ -91,12 +91,7 @@ public final class RetryingWrites implements AutoCloseable {
                 log.error("{}（{}）写库失败第 {} 次，{} 毫秒后重试，写成功之前内存里保持新值：{}", job.what, job.subject, n,
                         delay.toMillis(), e.toString());
             }
-            try {
-                timer.schedule(() -> writer.submit(job.what, () -> attempt(job)), delay.toMillis(),
-                        TimeUnit.MILLISECONDS);
-            } catch (java.util.concurrent.RejectedExecutionException closed) {
-                pending.decrementAndGet();
-            }
+            later(job, delay);
             return;
         }
         pending.decrementAndGet();
@@ -104,6 +99,30 @@ public final class RetryingWrites implements AutoCloseable {
             log.info("{}（{}）重试 {} 次后写库成功", job.what, job.subject, job.attempts);
         }
         job.onSuccess.run();
+    }
+
+    /**
+     * 排进写库队列（用留给关键写入的余量）。连余量都满了也不能丢：过一会再排，直到排上为止。
+     */
+    private void enqueue(Job job) {
+        if (writer.offerCritical(job.what, () -> attempt(job))) {
+            return;
+        }
+        int n = ++job.queueFull;
+        Duration delay = delay(n);
+        if (n == 1 || n % ALERT_EVERY == 0) {
+            log.error("{}（{}）写库队列已满，第 {} 次没排上，{} 毫秒后再排，写成功之前内存里保持新值", job.what,
+                    job.subject, n, delay.toMillis());
+        }
+        later(job, delay);
+    }
+
+    private void later(Job job, Duration delay) {
+        try {
+            timer.schedule(() -> enqueue(job), delay.toMillis(), TimeUnit.MILLISECONDS);
+        } catch (java.util.concurrent.RejectedExecutionException closed) {
+            pending.decrementAndGet();
+        }
     }
 
     Duration delay(int attempts) {
@@ -126,6 +145,8 @@ public final class RetryingWrites implements AutoCloseable {
         final Runnable task;
         final Runnable onSuccess;
         int attempts;
+        /** 排队时队列满了几次 */
+        int queueFull;
 
         Job(String what, String subject, BooleanSupplier needed, Runnable task, Runnable onSuccess) {
             this.what = what;
