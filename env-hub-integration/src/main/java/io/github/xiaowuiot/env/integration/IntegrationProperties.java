@@ -17,6 +17,7 @@ public class IntegrationProperties {
     private Push push = new Push();
     private OpenApi openApi = new OpenApi();
     private Outbound outbound = new Outbound();
+    private Forward forward = new Forward();
 
     /**
      * 对外连接（推送目标、HJ 212 转发的上级平台）允许去哪些地址，防止被配置成去连内网（SSRF）。
@@ -76,5 +77,42 @@ public class IntegrationProperties {
     public static class OpenApi {
         /** 令牌默认限流（每分钟请求数），令牌上可以单独设置 */
         private int defaultRateLimit = 600;
+    }
+
+    /** HJ 212 转发 {@code eh.integration.forward.*}。 */
+    @Data
+    public static class Forward {
+        /** 转发总开关。 */
+        private boolean enabled = true;
+        /** 连接上级平台的超时。 */
+        private Duration connectTimeout = Duration.ofSeconds(5);
+        /** 断线重连的退避起点。 */
+        private Duration reconnectInitial = Duration.ofSeconds(2);
+        /** 断线重连的退避上限。 */
+        private Duration reconnectMax = Duration.ofSeconds(60);
+        /** 一轮发送失败后重试的退避起点（每轮翻倍）。 */
+        private Duration retryInitial = Duration.ofSeconds(10);
+        /** 重试退避的上限。 */
+        private Duration retryMax = Duration.ofMinutes(10);
+        /** 转发在事件总线上的分区数。 */
+        private int busPartitions = 2;
+        /** 事件总线上每个分区的队列容量。 */
+        private int busCapacity = 16_384;
+        /** 每台数采仪一次从队列里取多少条来发。 */
+        private int fetchSize = 50;
+        /** 已发送、已确认的记录保留多久。 */
+        private Duration sentRetention = Duration.ofDays(3);
+        /** 死信保留多久。 */
+        private Duration deadRetention = Duration.ofDays(30);
+        /** 一次按时间段补发最多进队多少条。 */
+        private int replayMaxRows = 50_000;
+        /** 上级提取历史数据时一次最多回多少条。 */
+        private int extractMaxRows = 5_000;
+        /** 上级用 1014 换钥后，上一把密钥还保留多久（解晚到的下行报文）。 */
+        private Duration previousKeyGrace = Duration.ofHours(24);
+        /** 积压上限检查、过期记录清理的间隔。 */
+        private Duration maintenanceInterval = Duration.ofSeconds(30);
+        /** 连通测试等应答的时间。 */
+        private Duration testTimeout = Duration.ofSeconds(5);
     }
 }

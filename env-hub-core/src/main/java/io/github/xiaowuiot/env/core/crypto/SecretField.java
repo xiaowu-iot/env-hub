@@ -11,7 +11,13 @@ public enum SecretField {
     /** 数采仪访问密码 */
     DAU_PASSWORD("eh_dau", "password_enc"),
     /** 数采仪通信密钥（初始、当前、上一把各一行） */
-    DAU_KEY("eh_dau_key", "key_enc");
+    DAU_KEY("eh_dau_key", "key_enc"),
+    /** HJ 212 转发：上级平台的访问密码 */
+    FORWARD_PASSWORD("eh_forward_binding", "upstream_pw_enc"),
+    /** HJ 212 转发：上级平台的通信密钥（当前） */
+    FORWARD_KEY("eh_forward_binding", "upstream_key_enc"),
+    /** HJ 212 转发：上级 1014 换钥后保留的上一把密钥 */
+    FORWARD_PREVIOUS_KEY("eh_forward_binding", "upstream_prev_key_enc");
 
     private final String table;
     private final String column;

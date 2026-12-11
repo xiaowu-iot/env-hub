@@ -120,6 +120,17 @@ eh:
     # outbound:
     #   allow-private: false          # 部署在公有云时建议关掉内网，再用 allow-cidrs 精确放行
     #   allow-cidrs: [10.1.2.0/24]
+    # HJ 212 转发（上级平台、绑定在后台配置）；下面是默认值，按需改
+    # forward:
+    #   enabled: true
+    #   reconnect-initial: 2s           # 断线重连退避的起点和上限
+    #   reconnect-max: 60s
+    #   retry-initial: 10s              # 一条没等到 9014 时，下一轮重试的退避起点和上限
+    #   retry-max: 10m
+    #   sent-retention: 3d              # 已发送、已确认的记录保留多久
+    #   dead-retention: 30d             # 死信保留多久
+    #   replay-max-rows: 50000          # 一次按时间段补发最多多少条
+    #   previous-key-grace: 24h         # 上级 1014 换钥后旧密钥还留多久
 
   ai:
     # AI 与 Agent 默认关闭；模型地址和 key 在后台配置，加密存库
