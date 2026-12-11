@@ -57,6 +57,10 @@ public class DataTables {
         H2, MYSQL
     }
 
+    /** 分表时间的绝对范围（2000 年之前、2100 年之后不会有监测数据） */
+    public static final Instant EARLIEST = Instant.parse("2000-01-01T00:00:00Z");
+    public static final Instant LATEST = Instant.parse("2100-01-01T00:00:00Z");
+
     private final JdbcTemplate jdbc;
     private final Dialect dialect;
     /** 确认存在的表（建过的、查到的），只增不减；删表时移除 */
@@ -105,14 +109,18 @@ public class DataTables {
 
     /**
      * 时间段 [from, to] 涉及的、实际存在的表，按时间从早到晚。不存在的表跳过（那个月没有数据）。
+     * 只在 [{@link #EARLIEST}, {@link #LATEST}) 内找：分表不会落在这之外，逐月拼表名的循环最多一千多步。
      */
     public List<String> tablesBetween(Kind kind, Instant from, Instant to) {
         if (!kind.partitioned()) {
             return List.of(kind.prefix);
         }
+        if (to.isBefore(from) || to.isBefore(EARLIEST) || !from.isBefore(LATEST)) {
+            return List.of();
+        }
         List<String> out = new ArrayList<>();
-        ZonedDateTime t = start(kind, from);
-        ZonedDateTime last = start(kind, to);
+        ZonedDateTime t = start(kind, from.isBefore(EARLIEST) ? EARLIEST : from);
+        ZonedDateTime last = start(kind, to.isBefore(LATEST) ? to : LATEST.minusMillis(1));
         Set<String> present = null;
         while (!t.isAfter(last)) {
             String table = kind.prefix + kind.suffix.format(t);

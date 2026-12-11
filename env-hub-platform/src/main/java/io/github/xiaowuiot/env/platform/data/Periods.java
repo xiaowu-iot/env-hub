@@ -46,13 +46,19 @@ public final class Periods {
         };
     }
 
-    /** 开始、结束都要有，结束不早于开始；给了上限时跨度不能超过。 */
+    /**
+     * 开始、结束都要有，结束不早于开始，都在合法区间内（{@link DataTables#EARLIEST} ~ {@link DataTables#LATEST}，
+     * 接口按毫秒数、带符号的扩展年份都能传进来）；给了上限时跨度不能超过。
+     */
     public static void check(Instant begin, Instant end, Duration max) {
         if (begin == null || end == null) {
             throw BizException.i18n(CommonError.BAD_REQUEST, "platform.data.rangeRequired");
         }
         if (end.isBefore(begin)) {
             throw BizException.i18n(CommonError.BAD_REQUEST, "platform.data.rangeInvalid");
+        }
+        if (begin.isBefore(DataTables.EARLIEST) || end.isAfter(DataTables.LATEST)) {
+            throw BizException.i18n(CommonError.BAD_REQUEST, "platform.data.rangeOutOfBounds");
         }
         if (max != null && Duration.between(begin, end).compareTo(max) > 0) {
             throw BizException.i18n(CommonError.BAD_REQUEST, "platform.data.rangeTooLong", max.toDays());

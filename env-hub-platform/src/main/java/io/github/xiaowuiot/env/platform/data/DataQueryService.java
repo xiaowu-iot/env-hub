@@ -54,10 +54,12 @@ public class DataQueryService {
     private final DataScopes scopes;
     private final SiteRepository sites;
     private final OrganizationRepository orgs;
+    private final DataProperties.QuerySpan spans;
 
     public DataQueryService(JdbcTemplate jdbc, DataTables tables, DauCatalog daus, FactorCatalog factors,
                             LatestValues latest, RecordStore records, SiteFactors siteFactors, DataScopes scopes,
-                            SiteRepository sites, OrganizationRepository orgs) {
+                            SiteRepository sites, OrganizationRepository orgs, DataProperties.QuerySpan spans) {
+        this.spans = spans;
         this.jdbc = jdbc;
         this.tables = tables;
         this.daus = daus;
@@ -324,7 +326,7 @@ public class DataQueryService {
     }
 
     public PageResult<RtdRow> rtd(Long siteId, Long dauId, Instant begin, Instant end, PageQuery page) {
-        Periods.check(begin, end, null);
+        Periods.check(begin, end, spans.getRtd());
         List<DauCatalog.DauInfo> ds = scopes.target(siteId, dauId);
         if (ds.isEmpty()) {
             return PageResult.empty(page.page(), page.size());
@@ -368,7 +370,7 @@ public class DataQueryService {
     public PageResult<StatTableRow> stat(String period, Long siteId, Long dauId, List<String> factorCodes,
                                          Instant begin, Instant end, PageQuery page) {
         DataTables.Kind kind = Periods.parseStat(period);
-        Periods.check(begin, end, null);
+        Periods.check(begin, end, spans.of(kind));
         List<DauCatalog.DauInfo> ds = scopes.target(siteId, dauId);
         if (ds.isEmpty()) {
             return PageResult.empty(page.page(), page.size());
@@ -461,7 +463,7 @@ public class DataQueryService {
     }
 
     public PageResult<OtherRow> other(String cn, long dauId, Instant begin, Instant end, PageQuery page) {
-        Periods.check(begin, end, null);
+        Periods.check(begin, end, spans.getOther());
         scopes.dau(dauId);
         SqlConditions c = range(List.of(dauId), begin, end).eq("cn", cn);
         long total = jdbc.queryForObject("select count(*) from eh_other_data" + c.where(), Long.class, c.args());
@@ -482,6 +484,9 @@ public class DataQueryService {
     }
 
     public PageResult<SiteInfoRow> siteInfo(long dauId, String type, Instant begin, Instant end, PageQuery page) {
+        if (begin != null && end != null) {
+            Periods.check(begin, end, spans.getOther());
+        }
         DauCatalog.DauInfo dau = scopes.dau(dauId);
         int version = dau.versionCode();
         SqlConditions c = new SqlConditions().eq("dau_id", dauId)

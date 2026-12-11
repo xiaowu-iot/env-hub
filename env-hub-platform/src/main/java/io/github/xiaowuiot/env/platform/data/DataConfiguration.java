@@ -96,14 +96,17 @@ public class DataConfiguration {
     @Bean
     DataQueryService dataQueryService(JdbcTemplate jdbc, DataTables tables, DauCatalog daus, FactorCatalog factors,
                                       LatestValues latest, RecordStore records, SiteFactors siteFactors,
-                                      DataScopes scopes, SiteRepository sites, OrganizationRepository orgs) {
-        return new DataQueryService(jdbc, tables, daus, factors, latest, records, siteFactors, scopes, sites, orgs);
+                                      DataScopes scopes, SiteRepository sites, OrganizationRepository orgs,
+                                      DataProperties props) {
+        return new DataQueryService(jdbc, tables, daus, factors, latest, records, siteFactors, scopes, sites, orgs,
+                props.getQueryMaxSpan());
     }
 
     @Bean
     DataExportService dataExportService(JdbcTemplate jdbc, DataTables tables, DauCatalog daus,
                                         FactorCatalog factors, LatestValues latest, RecordStore records,
-                                        SiteFactors siteFactors, DataScopes scopes, ZoneId zone) {
-        return new DataExportService(jdbc, tables, daus, factors, latest, records, siteFactors, scopes, zone);
+                                        SiteFactors siteFactors, DataScopes scopes, ZoneId zone,
+                                        DataProperties props) {
+        return new DataExportService(jdbc, tables, daus, factors, latest, records, siteFactors, scopes, zone, props);
     }
 }
