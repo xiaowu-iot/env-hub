@@ -150,7 +150,7 @@ public class Hj212CommandGateway implements CommandGateway {
         return true;
     }
 
-    /** 命令能不能发给这个版本的数采仪（两版命令表的差异，详细设计 3.5）。版本还不知道时不拦。 */
+    /** 命令能不能发给这个版本的数采仪（2017、2025 两版命令表的差异）。版本还不知道时不拦。 */
     static void checkVersion(String cn, Integer version) {
         String v = Versions.name(version);
         if (v == null || v.startsWith("unknown")) {

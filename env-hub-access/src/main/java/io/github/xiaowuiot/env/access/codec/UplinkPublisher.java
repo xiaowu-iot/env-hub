@@ -28,7 +28,7 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 
 /**
- * 协议库交上来的报文 → 总线事件（详细设计 2.1）。应答（9013 / 9014）由协议库按 Flag 的应答位回，这里只发事件，
+ * 协议库交上来的报文 → 总线事件（事件类型见 core 的 EventType）。应答（9013 / 9014）由协议库按 Flag 的应答位回，这里只发事件，
  * 返回的 future 立即完成。
  * <ul>
  *   <li>2011 → DATA_RTD；2051 / 2061 / 2031 → DATA_STAT（平台提取回来的标 fetched，按命令跟踪归上的带命令 ID）</li>

@@ -108,7 +108,7 @@ public final class CommandTimeline {
     }
 
     /**
-     * 一条上行数据归哪条命令（详细设计 3.5）：同 QN 的回包直接归它；协议库按时段归属、标了 requested 的新 QN 回包，
+     * 一条上行数据归哪条命令（标准附录 C 的应答流程）：同 QN 的回包直接归它；协议库按时段归属、标了 requested 的新 QN 回包，
      * 归同设备、同 CN、已收到 9011（ACCEPTED / RECEIVING）且 DataTime 落在请求时段内的那条，有几条时取 QN 最新的。
      * 在 IO 线程上调用，只读内存。
      *

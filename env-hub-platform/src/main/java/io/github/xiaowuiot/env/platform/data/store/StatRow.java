@@ -1,5 +1,6 @@
 package io.github.xiaowuiot.env.platform.data.store;
 
+import io.github.xiaowuiot.env.platform.data.DataFlags;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
@@ -85,9 +86,9 @@ public record StatRow(DataTables.Kind period, long dauId, Long siteId, String fa
                     ext.put(k, v);
                 }
             } else if ("Flag".equals(k)) {
-                flag = cut(v);
+                flag = DataFlags.safe(cut(v));
             } else if ("EFlag".equals(k)) {
-                eflag = cut(v);
+                eflag = DataFlags.safe(cut(v));
             } else {
                 ext.put(k, v);
             }

@@ -30,4 +30,15 @@ class DataFlagsTest {
                 Instant.now(), 1L);
         assertThat(f.flag()).isEqualTo("?");
     }
+
+    @Test
+    void statFlagsAreCheckedBeforeStorage() {
+        // 入库前先截到 3 位再校验：完整性判定只会拿到合规的标记或「?」
+        var bad = io.github.xiaowuiot.env.platform.data.store.StatRow.parse(
+                java.util.Map.of("Avg", "1.2", "Flag", "<s>", "EFlag", "A;B"));
+        assertThat(bad.flag()).isEqualTo("?");
+        assertThat(bad.eflag()).isEqualTo("?");
+        var ok = io.github.xiaowuiot.env.platform.data.store.StatRow.parse(java.util.Map.of("Avg", "1.2", "Flag", "N"));
+        assertThat(ok.flag()).isEqualTo("N");
+    }
 }
