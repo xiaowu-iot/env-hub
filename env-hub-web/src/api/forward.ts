@@ -47,6 +47,9 @@ export const forwardApi = {
   /** 一条的详情：待发的数据段明文（访问密码打码） */
   outboxDetail: (id: Id) => http.get<ForwardOutboxDetail>(`/forward/outbox/${id}`),
   retry: (id: Id) => http.post(`/forward/outbox/${id}/retry`),
+  /** 队列按状态计数（状态页签上的数字），筛选条件同列表 */
+  outboxCounts: (q: { targetId?: Id | ''; dauId?: Id | '' }) =>
+    http.get<Partial<Record<ForwardOutboxStatus, number>>>('/forward/outbox/counts', q, { silent: true }),
 
   summary: () => http.get<ForwardSummary[]>('/forward/summary', undefined, { silent: true }),
 }
