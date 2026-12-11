@@ -117,11 +117,9 @@ public class Hj212CommandGateway implements CommandGateway {
         if (newPassword == null || newPassword.isEmpty()) {
             throw new BizException(CommonError.BAD_REQUEST);
         }
-        if (access.sessions().get(mn) == null) {
-            throw new BizException(CommonError.DEVICE_OFFLINE);
-        }
+        Session session = soleDevice(mn);
         Hj212Request req = Hj212Request.of(mn, Hj212Commands.SET_PASSWORD).param("NewPW", newPassword)
-                .execTimeoutSeconds((int) Math.max(1, defaultTimeout.toSeconds()));
+                .execTimeoutSeconds((int) Math.max(1, defaultTimeout.toSeconds())).channel(session.getChannel());
         Submitted s = dispatch(mn, Hj212Commands.SET_PASSWORD, mask(Map.of("NewPW", newPassword)),
                 () -> access.commandSender().send(req), origin, null);
         // 9012 成功（在 IO 线程上）：接入层马上按新密码校验，现场机紧接着就会用新密码上报
@@ -143,10 +141,54 @@ public class Hj212CommandGateway implements CommandGateway {
         if (version == null || version < Hj212Packet.VERSION_2025) {
             throw BizException.i18n(CommonError.COMMAND_UNSUPPORTED, "access.key.only2025");
         }
-        if (vault.keys(mn).isEmpty()) {
+        List<byte[]> keys = vault.keys(mn);
+        if (keys.isEmpty()) {
             throw BizException.i18n(CommonError.BAD_REQUEST, "access.key.notRegistered", mn);
         }
-        return rotate(mn, session, origin);
+        soleDevice(mn);
+        // 新密钥只发给最近用当前密钥加密上报过的那条连接：PW 在包头里是明文，抓到一帧就能另开连接冒充心跳，
+        // 但它拿不到密钥，加密不了数据
+        Session holder = null;
+        for (Session s : access.sessions().sessionsOf(mn)) {
+            Object k = s.getAttribute(Hj212CommandSender.ATTR_KEY);
+            if (s.isActive() && k instanceof byte[] b && java.util.Arrays.equals(b, keys.get(0))
+                    && (holder == null || s.getLastActiveTime() > holder.getLastActiveTime())) {
+                holder = s;
+            }
+        }
+        if (holder == null) {
+            throw BizException.i18n(CommonError.CONFLICT, "access.key.noVerifiedConnection", mn);
+        }
+        return rotate(mn, holder, origin);
+    }
+
+    /**
+     * 改密码、换钥前确认在线的是一台真设备：同一 MN 的连接来自不同的远端 IP 时（可能有人抓到 MN 和明文 PW 另开了连接），
+     * 不知道该发给谁，拒绝，让管理员先核实、断开可疑连接。同一个 IP 的几条（重连时新旧交叠）取最近活跃的。
+     */
+    private Session soleDevice(String mn) {
+        Session best = access.sessions().get(mn);
+        if (best == null) {
+            throw new BizException(CommonError.DEVICE_OFFLINE);
+        }
+        java.util.Set<String> hosts = new java.util.LinkedHashSet<>();
+        for (Session s : access.sessions().sessionsOf(mn)) {
+            if (s.isActive()) {
+                hosts.add(host(s.getChannel().remoteAddress()));
+            }
+        }
+        if (hosts.size() > 1) {
+            log.warn("数采仪 {} 同时有来自不同地址的连接 {}，拒绝改密码、换钥", mn, hosts);
+            throw BizException.i18n(CommonError.CONFLICT, "access.command.multipleRemotes", mn, String.join(", ", hosts));
+        }
+        return best;
+    }
+
+    private static String host(java.net.SocketAddress a) {
+        if (a instanceof java.net.InetSocketAddress i) {
+            return i.getAddress() != null ? i.getAddress().getHostAddress() : i.getHostString();
+        }
+        return String.valueOf(a);
     }
 
     /**

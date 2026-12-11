@@ -31,6 +31,9 @@ public class MultiSessionManager extends SessionManager {
         void onOffline(Session session);
     }
 
+    private static final io.github.xiaowuiot.protocol.codec.util.RateLimitedLog SPREAD_LOG =
+            new io.github.xiaowuiot.protocol.codec.util.RateLimitedLog(org.slf4j.LoggerFactory.getLogger(MultiSessionManager.class), 60_000);
+
     private final Map<String, List<Session>> byMn = new ConcurrentHashMap<>();
     private final List<Listener> listeners = new CopyOnWriteArrayList<>();
     private final int maxPerMn;
@@ -85,6 +88,9 @@ public class MultiSessionManager extends SessionManager {
             evicted[0].getChannel().close();
         }
         log.info("数采仪上线 {}（这个 MN 现有 {} 条连接）", session, count[0]);
+        if (count[0] > 1) {
+            warnIfSpread(deviceId);
+        }
         for (Listener l : listeners) {
             try {
                 l.onOnline(session);
@@ -168,6 +174,21 @@ public class MultiSessionManager extends SessionManager {
             if (protocol == null || protocol.equals(s.getProtocol())) {
                 s.close();
             }
+        }
+    }
+
+    /**
+     * 同一 MN 的连接来自不同的远端 IP：可能有人抓到明文的 MN、PW 另开连接冒充，打告警日志（改密码、换钥在这种情况下会被拒绝）。
+     */
+    private void warnIfSpread(String mn) {
+        java.util.Set<String> hosts = new java.util.TreeSet<>();
+        for (Session s : sessionsOf(mn)) {
+            if (s.getChannel().remoteAddress() instanceof java.net.InetSocketAddress a) {
+                hosts.add(a.getAddress() != null ? a.getAddress().getHostAddress() : a.getHostString());
+            }
+        }
+        if (hosts.size() > 1) {
+            SPREAD_LOG.warn("同一 MN 的连接来自不同地址，可能被冒用", mn + " " + hosts, null);
         }
     }
 
