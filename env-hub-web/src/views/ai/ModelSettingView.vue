@@ -193,7 +193,7 @@ const providerLabel = (p: string) => (p === 'CLAUDE' ? 'Claude' : t('ai.model.op
             <el-table-column :label="t('common.label.updatedAt')" width="160">
               <template #default="{ row }">{{ formatTime(row.updatedAt ?? row.createdAt) }}</template>
             </el-table-column>
-            <el-table-column :label="t('common.label.actions')" width="240" fixed="right">
+            <el-table-column :label="t('common.label.actions')" width="300" fixed="right">
               <template #default="{ row }">
                 <el-button link type="primary" :loading="testing === row.id" @click="test(row as ModelView)">
                   {{ t('ai.model.test') }}

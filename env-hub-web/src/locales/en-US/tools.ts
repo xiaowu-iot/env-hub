@@ -12,7 +12,7 @@ export default {
     clear: 'Clear',
     aiExplain: 'AI explain',
     key: 'Key',
-    keyPlaceholder: 'Key to decrypt an encrypted frame (optional)',
+    keyPlaceholder: 'For encrypted frames (optional)',
     hint: 'Text with a literal \\r\\n can be pasted as-is',
     samples: 'Sample frames',
     sample1011: 'Default: 1011 (2025)',

@@ -12,7 +12,7 @@ export default {
     clear: '清空',
     aiExplain: 'AI 解读',
     key: '密钥',
-    keyPlaceholder: '加密报文填密钥解密（可不填）',
+    keyPlaceholder: '加密报文填了才能解密（可不填）',
     hint: '可以直接粘贴带 \\r\\n 的文本',
     samples: '示例报文',
     sample1011: '默认示例：1011（2025）',
