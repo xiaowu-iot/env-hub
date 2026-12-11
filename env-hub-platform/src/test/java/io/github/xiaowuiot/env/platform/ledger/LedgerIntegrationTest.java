@@ -327,6 +327,17 @@ class LedgerIntegrationTest extends IntegrationTestSupport {
         // 没有 dau:key 权限不能带初始密钥
         call(HttpMethod.POST, "/api/v1/daus", userA, Map.of("siteId", siteA, "mn", mn("D"), "initialKey", KEY), 403);
         call(HttpMethod.PUT, "/api/v1/daus/" + dauA + "/keys/initial", userA, Map.of("key", KEY), 403);
+        // 受限用户登记、修改都必须挂站点：不挂的话建完自己看不到、删不掉，还占着这个 MN
+        JsonNode noSite = call(HttpMethod.POST, "/api/v1/daus", userA, Map.of("mn", mn("E")), 400);
+        assertThat(noSite.get("message").asString()).contains("站点");
+        call(HttpMethod.PUT, "/api/v1/daus/" + dauA, userA, Map.of("mn", mn("A")), 400);
+        // MN 被别的组织占用：统一说「不可用」，不暴露那边已登记；自己范围内的照常说「已登记」（409）
+        JsonNode other = call(HttpMethod.POST, "/api/v1/daus", userA, Map.of("siteId", siteA, "mn", mn("B")), 400);
+        assertThat(other.get("message").asString()).contains("不可用").doesNotContain("登记");
+        call(HttpMethod.PUT, "/api/v1/daus/" + dauA, userA, Map.of("siteId", siteA, "mn", mn("B")), 400);
+        call(HttpMethod.POST, "/api/v1/daus", userA, Map.of("siteId", siteA, "mn", mn("A")), 409);
+        // 不受限的用户仍然可以先登记不挂站点的（批量导入 MN 再分配）
+        call(HttpMethod.POST, "/api/v1/daus", admin, Map.of("mn", mn("F")), 200);
         // 未登记设备没有组织：受限用户看不到
         assertThat(call(HttpMethod.GET, "/api/v1/pending-devices", userA, null, 200).get("data")).isEmpty();
     }
@@ -357,9 +368,10 @@ class LedgerIntegrationTest extends IntegrationTestSupport {
         jdbc.update("insert into eh_pending_device (id, kind, hw_sn, first_seen, last_seen, frame_count, status, "
                 + "created_at, updated_at, version) values (?, 'ACTIVATION', ?, ?, ?, 1, 'NEW', ?, ?, 0)",
                 pendingId, "HW" + s, now, now, now, now);
-        // 用别的组织已登记的 MN 重新激活：403（不到下发那一步）
-        call(HttpMethod.POST, "/api/v1/activations/" + pendingId + "/approve", userA, Map.of("siteId", siteA,
-                "mn", hexMn, "reactivate", true), 403);
+        // 用别的组织已登记的 MN 重新激活：400「MN 不可用」（不到下发那一步，也不说它已登记）
+        JsonNode taken = call(HttpMethod.POST, "/api/v1/activations/" + pendingId + "/approve", userA,
+                Map.of("siteId", siteA, "mn", hexMn, "reactivate", true), 400);
+        assertThat(taken.get("message").asString()).contains("不可用").doesNotContain("登记");
 
         // 命令记录：数采仪删除后受限用户按 ID 也读不到
         long deletedDau = Ids.next();

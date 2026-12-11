@@ -126,8 +126,13 @@ public class PendingService {
         PendingDevice p = load(id, PendingDevice.ACTIVATION);
         support.site(form.siteId());
         String mn = form.mn() == null || form.mn().isBlank() ? generateMn(p) : form.mn().trim().toUpperCase(Locale.ROOT);
-        // 重新激活会覆盖已登记的数采仪（站点、密码、加密要求）：已登记的 MN 也要在当前用户的数据范围内
-        daus.findByMn(mn).ifPresent(support::checkDau);
+        // 重新激活会覆盖已登记的数采仪（站点、密码、加密要求）：已登记的 MN 也要在当前用户的数据范围内；
+        // 范围外的说"MN 不可用"，不暴露它属于别的组织
+        daus.findByMn(mn).ifPresent(existing -> {
+            if (!support.visible(existing)) {
+                throw support.mnTaken(existing, mn);
+            }
+        });
         CommandGateway g = gateway.getIfAvailable();
         if (g == null) {
             throw new BizException(CommonError.UNAVAILABLE);

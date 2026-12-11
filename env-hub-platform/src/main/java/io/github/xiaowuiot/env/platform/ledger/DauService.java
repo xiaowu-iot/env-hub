@@ -268,9 +268,10 @@ public class DauService {
             throw BizException.i18n(CommonError.BAD_REQUEST, "platform.dau.mnRequired");
         }
         String mn = form.mn().trim();
-        if (daus.existsByMn(mn)) {
-            throw BizException.i18n(CommonError.CONFLICT, "platform.dau.mnExists", mn);
-        }
+        support.requireSiteIfRestricted(form.siteId());
+        daus.findByMn(mn).ifPresent(existing -> {
+            throw support.mnTaken(existing, mn);
+        });
         String key = LedgerSupport.trim(form.initialKey());
         if (key != null && !guard.hasPermission("dau:key")) {
             throw new BizException(CommonError.FORBIDDEN);
@@ -295,6 +296,7 @@ public class DauService {
     @Transactional
     public void update(long id, DauForm form) {
         Dau d = load(id);
+        support.requireSiteIfRestricted(form.siteId());
         String oldMn = d.getMn();
         String key = LedgerSupport.trim(form.initialKey());
         if (key != null && !guard.hasPermission("dau:key")) {
@@ -302,9 +304,9 @@ public class DauService {
         }
         if (form.mn() != null && !form.mn().isBlank() && !form.mn().trim().equals(oldMn)) {
             String mn = form.mn().trim();
-            if (daus.existsByMn(mn)) {
-                throw BizException.i18n(CommonError.CONFLICT, "platform.dau.mnExists", mn);
-            }
+            daus.findByMn(mn).ifPresent(existing -> {
+                throw support.mnTaken(existing, mn);
+            });
             d.setMn(mn);
         }
         boolean hasKey = key != null || keys.findByDauIdAndKind(id, "CURRENT").isPresent();
