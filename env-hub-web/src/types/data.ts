@@ -1,5 +1,6 @@
 import type { Id, Instant } from './common'
 import type { CommandRecord, LimitType, SiteType } from './ledger'
+import type { Alarm } from './alarm'
 
 /** 站点综合状态：正常 / 超标 / 标记异常 / 离线（地图着色、卡片边框） */
 export type SiteState = 'OK' | 'OVER' | 'FLAG' | 'OFFLINE'
@@ -199,6 +200,12 @@ export interface DashboardOverview {
   unregisteredCount: number | null
   sites: OverviewSite[]
   recentCommands: CommandRecord[]
+  /** 未处理（OPEN）的报警数；没有 alarm:view 权限或没有报警模块时为空，下同 */
+  openAlarmCount?: number | null
+  /** 未处理的报警按级别：{"1": n, "2": n, "3": n} */
+  alarmByLevel?: Record<string, number> | null
+  /** 最近 10 条报警（字段同报警列表） */
+  recentAlarms?: Alarm[] | null
 }
 
 // ---------------- 数据完整性、补采 ----------------

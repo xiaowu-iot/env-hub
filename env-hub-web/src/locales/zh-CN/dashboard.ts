@@ -19,4 +19,13 @@ export default {
   arrivalTip: '{hour}:00 到达率 {rate}',
   recentCommands: '最近命令',
   commandCenter: '命令中心',
+  openAlarms: '未处理报警',
+  alarmSep: ' · ',
+  recentAlarms: '最近报警',
+  allAlarms: '全部报警',
+  forwardLinks: '上级转发链路',
+  linksOnline: '在线 {online} / {total}',
+  backlog: '积压 {n}',
+  noLinks: '还没有配置上级平台',
+  forwardManage: '转发管理',
 }
