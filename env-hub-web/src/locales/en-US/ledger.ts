@@ -103,6 +103,7 @@ export default {
     limitOrder: 'Lower limit of {code} is greater than the upper limit',
   },
   dau: {
+    diagnose: 'Diagnose connection',
     keyword: 'MN / site name',
     add: 'Register DAU',
     edit: 'Edit DAU',
@@ -208,6 +209,7 @@ export default {
     history: 'Key changes',
   },
   frame: {
+    explain: 'Explain',
     live: 'Live',
     clear: 'Clear',
     allCn: 'All CN',

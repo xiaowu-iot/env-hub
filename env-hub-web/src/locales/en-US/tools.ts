@@ -10,6 +10,7 @@ export default {
     placeholder: 'Paste an HJ 212 frame starting with ##',
     run: 'Parse',
     clear: 'Clear',
+    aiExplain: 'AI explain',
     key: 'Key',
     keyPlaceholder: 'Key to decrypt an encrypted frame (optional)',
     hint: 'Text with a literal \\r\\n can be pasted as-is',

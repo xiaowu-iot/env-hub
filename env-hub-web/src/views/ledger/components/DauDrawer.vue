@@ -10,6 +10,8 @@ import VersionTag from '@/components/ledger/VersionTag.vue'
 import DauKeyPanel from './DauKeyPanel.vue'
 import DauFramePanel from './DauFramePanel.vue'
 import DauCommandPanel from './DauCommandPanel.vue'
+import DiagnoseDialog from '@/components/ai/DiagnoseDialog.vue'
+import { useAiAvailable } from '@/composables/useAiAvailable'
 
 /** 数采仪详情抽屉：基本信息、密钥、最近报文、命令记录 */
 const props = defineProps<{ dauId: Id | null; tab?: DauDrawerTab }>()
@@ -50,6 +52,10 @@ const online = computed(() => state.value?.online ?? dau.value?.online ?? false)
 const stLabel = (st: string | null | undefined) =>
   st ? `${st} ${te(`hj212.st.${st}`) ? t(`hj212.st.${st}`) : ''}` : t('ledger.dau.stInheritShort')
 
+// 接入诊断：AI 开着且有 ai:use 时显示
+const aiAvailable = useAiAvailable()
+const diagnoseOpen = ref(false)
+
 function onKeyChanged() {
   void load()
   emit('changed')
@@ -70,6 +76,17 @@ function onKeyChanged() {
           {{ t(`ledger.dauStatus.${dau.status}`) }}
         </el-tag>
         <span class="muted site-name">{{ dau?.siteName }}</span>
+        <el-button
+          v-if="aiAvailable && dau"
+          size="small"
+          type="primary"
+          plain
+          class="diagnose-btn"
+          @click="diagnoseOpen = true"
+        >
+          <el-icon><MagicStick /></el-icon>
+          {{ t('ledger.dau.diagnose') }}
+        </el-button>
       </div>
     </template>
     <div v-loading="loading" class="drawer-body">
@@ -196,6 +213,12 @@ function onKeyChanged() {
         </el-tab-pane>
       </el-tabs>
     </div>
+    <DiagnoseDialog
+      v-if="aiAvailable"
+      v-model="diagnoseOpen"
+      :dau-id="dau?.id ?? null"
+      :title="dau ? dau.mn || dau.siteName : null"
+    />
   </el-drawer>
 </template>
 
@@ -216,6 +239,12 @@ function onKeyChanged() {
   font-weight: 400;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.diagnose-btn {
+  flex: none;
+  margin-left: auto;
+  font-weight: 400;
 }
 
 .drawer-body {

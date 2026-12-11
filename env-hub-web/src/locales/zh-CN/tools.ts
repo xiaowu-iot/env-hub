@@ -10,6 +10,7 @@ export default {
     placeholder: '粘贴一条 HJ 212 报文，以 ## 开头',
     run: '解析',
     clear: '清空',
+    aiExplain: 'AI 解读',
     key: '密钥',
     keyPlaceholder: '加密报文填密钥解密（可不填）',
     hint: '可以直接粘贴带 \\r\\n 的文本',

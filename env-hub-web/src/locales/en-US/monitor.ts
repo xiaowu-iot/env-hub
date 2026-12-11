@@ -115,6 +115,7 @@ export default {
     count: 'Points',
   },
   data: {
+    anomaly: 'Analyze anomaly',
     factor: 'Factor',
     dataTime: 'Data time (DataTime)',
     flag: 'Flag',

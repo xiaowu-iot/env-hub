@@ -6,6 +6,8 @@ import type { ParseResult, ToolError } from '@/types/tools'
 import { buildFrame, parseFrame } from '@/utils/hj212'
 import FrameView from '@/components/hj212/FrameView.vue'
 import LevelIcon from '@/components/common/LevelIcon.vue'
+import ExplainFrameDialog from '@/components/ai/ExplainFrameDialog.vue'
+import { useAiAvailable } from '@/composables/useAiAvailable'
 
 /**
  * 解析页签：粘贴一条报文（可以带字面的 \r\n），后端协议库给出长度、CRC、版本、逐段解析和字段明细；
@@ -70,6 +72,18 @@ function clear() {
   input.value = ''
   result.value = null
   sent.value = ''
+}
+
+// AI 解读：没开 AI 或没有 ai:use 时不显示按钮
+const aiAvailable = useAiAvailable()
+const explainOpen = ref(false)
+const explainFrame = ref('')
+
+function explain() {
+  const text = normalize(input.value)
+  if (!text) return
+  explainFrame.value = text
+  explainOpen.value = true
 }
 
 defineExpose({ run })
@@ -190,6 +204,10 @@ const GROUP_TYPE: Record<string, 'primary' | 'success' | 'warning'> = {
         <div class="parse__ops">
           <el-button type="primary" :loading="loading" @click="run()">{{ t('tools.parse.run') }}</el-button>
           <el-button @click="clear">{{ t('tools.parse.clear') }}</el-button>
+          <el-button v-if="aiAvailable" :disabled="!input.trim()" @click="explain">
+            <el-icon><MagicStick /></el-icon>
+            {{ t('tools.parse.aiExplain') }}
+          </el-button>
           <el-input
             v-model="key"
             class="parse__key mono-input"
@@ -299,6 +317,13 @@ const GROUP_TYPE: Record<string, 'primary' | 'success' | 'warning'> = {
       </template>
       <el-empty v-else-if="!loading" :description="t('tools.parse.empty')" :image-size="72" />
     </div>
+    <ExplainFrameDialog
+      v-if="aiAvailable"
+      v-model="explainOpen"
+      :frame="explainFrame"
+      :version="sent === explainFrame ? result?.version : null"
+      :secret="key.trim() || null"
+    />
   </div>
 </template>
 

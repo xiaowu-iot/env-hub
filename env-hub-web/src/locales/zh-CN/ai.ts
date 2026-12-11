@@ -1,4 +1,4 @@
-/** AI：模型设置、MCP 密钥、助手对话、待确认卡片 */
+/** AI：模型设置、MCP 密钥、助手对话、待确认卡片、运维值守、报文解读、接入诊断、异常研判 */
 export default {
   alert: {
     noModel: '还没有可用的模型，AI 功能暂时用不了。',
@@ -167,5 +167,49 @@ export default {
       PENDING_DEVICE: '未登记设备',
       ORG: '组织',
     },
+  },
+  assist: {
+    explainTitle: '报文解读',
+    diagnoseTitle: '接入诊断',
+    diagnoseTitleOf: '接入诊断：{name}',
+    anomalyTitle: '数据异常研判',
+    checks: '检查结果',
+    noChecks: '没有检查项',
+    causes: '可能原因',
+    noCauses: '没有发现问题',
+    evidence: '证据',
+    reasons: '判断依据',
+    facts: '诊断用到的数据',
+    narrative: '讲解',
+    noNarrative: '没有配模型或模型没有回应，以上是规则得出的结论。',
+    again: '重新分析',
+    factor: '因子',
+    tendency: '倾向',
+    anomalyRun: '开始研判',
+    anomalyPick: '请选择因子和时间段',
+    anomalyHint: '选好因子和时间段后点「开始研判」',
+  },
+  tendency: {
+    INSTRUMENT: '更像仪器问题',
+    PROCESS: '更像工艺 / 排放变化',
+    UNCERTAIN: '暂时判断不了',
+  },
+  /** 接入诊断的原因代码 */
+  cause: {
+    OFFLINE: '设备离线',
+    NEVER_ONLINE: '从没上过线',
+    WRONG_PORT: '端口不对',
+    MN_UNKNOWN: 'MN 不对或未登记',
+    PASSWORD_WRONG: '访问密码不对',
+    UNREGISTERED: '设备未登记',
+    REJECTED: '连接被拒绝',
+    DECRYPT_FAILED: '解不开密文',
+    KEY_OUT_OF_SYNC: '密钥不同步',
+    KEY_ROTATION_INTERRUPTED: '换钥中断',
+    INITIAL_KEY_WRONG: '初始密钥不对',
+    PACKET_LOSS: '分包丢包',
+    CLOCK_OFFSET: '现场机时间偏差',
+    DATA_GAP: '心跳在、数据不来',
+    FLAG_ABNORMAL: '数据标记长期异常',
   },
 }

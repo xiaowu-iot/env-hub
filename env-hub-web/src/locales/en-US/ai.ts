@@ -1,4 +1,4 @@
-/** AI: model settings, MCP keys, assistant chat, confirmation cards */
+/** AI: model settings, MCP keys, assistant chat, confirmation cards, ops patrol, frame explanation, diagnosis, anomaly analysis */
 export default {
   alert: {
     noModel: 'No model is available yet, so AI features cannot be used.',
@@ -172,5 +172,50 @@ export default {
       PENDING_DEVICE: 'Unregistered device',
       ORG: 'Organization',
     },
+  },
+  assist: {
+    explainTitle: 'Frame explanation',
+    diagnoseTitle: 'Connection diagnosis',
+    diagnoseTitleOf: 'Connection diagnosis: {name}',
+    anomalyTitle: 'Data anomaly analysis',
+    checks: 'Checks',
+    noChecks: 'No checks',
+    causes: 'Possible causes',
+    noCauses: 'No problems found',
+    evidence: 'Evidence',
+    reasons: 'Reasons',
+    facts: 'Data used for diagnosis',
+    narrative: 'Explanation',
+    noNarrative:
+      'No model is configured or the model did not respond; the conclusions above come from the rules.',
+    again: 'Analyze again',
+    factor: 'Factor',
+    tendency: 'Leaning',
+    anomalyRun: 'Analyze',
+    anomalyPick: 'Select a factor and a time range',
+    anomalyHint: 'Select a factor and a time range, then click Analyze',
+  },
+  tendency: {
+    INSTRUMENT: 'Likely an instrument issue',
+    PROCESS: 'Likely a process / emission change',
+    UNCERTAIN: 'Cannot tell yet',
+  },
+  /** Cause codes of connection diagnosis */
+  cause: {
+    OFFLINE: 'Device offline',
+    NEVER_ONLINE: 'Never connected',
+    WRONG_PORT: 'Wrong port',
+    MN_UNKNOWN: 'Wrong or unregistered MN',
+    PASSWORD_WRONG: 'Wrong access password',
+    UNREGISTERED: 'Device not registered',
+    REJECTED: 'Connection rejected',
+    DECRYPT_FAILED: 'Cannot decrypt',
+    KEY_OUT_OF_SYNC: 'Key out of sync',
+    KEY_ROTATION_INTERRUPTED: 'Key rotation interrupted',
+    INITIAL_KEY_WRONG: 'Wrong initial key',
+    PACKET_LOSS: 'Missing split packets',
+    CLOCK_OFFSET: 'On-site clock offset',
+    DATA_GAP: 'Heartbeats arrive but data does not',
+    FLAG_ABNORMAL: 'Data flags abnormal for a long time',
   },
 }

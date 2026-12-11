@@ -10,6 +10,8 @@ import type { Id } from '@/types/common'
 import type { FrameDirection, RawCapture, RecentFrame } from '@/types/ledger'
 import { formatTime } from '@/utils/format'
 import FrameView from '@/components/hj212/FrameView.vue'
+import ExplainFrameDialog from '@/components/ai/ExplainFrameDialog.vue'
+import { useAiAvailable } from '@/composables/useAiAvailable'
 
 /**
  * 最近报文：接入层内存里每台数采仪最近 N 帧（上下行），点开逐段解析。M1 没有 WebSocket，3 秒轮询一次。
@@ -119,6 +121,16 @@ const cnName = (code: string | null) => (code && te(`hj212.cn.${code}`) ? t(`hj2
 const unauthCount = computed(() => shown.value.filter((f) => f.authenticated === false).length)
 const rowClass = ({ row }: { row: RecentFrame }) => (row.authenticated === false ? 'frame-unauth' : '')
 const rowKey = (f: RecentFrame) => `${f.time}|${f.direction}|${f.frame.length}|${f.frame.slice(-8)}`
+
+// 每帧的「解读」：AI 开着且有 ai:use 时显示
+const aiAvailable = useAiAvailable()
+const explainOpen = ref(false)
+const explainFrame = ref('')
+function explain(f: RecentFrame) {
+  // 接入层拆包时去掉了包尾，补回来，免得解读把「缺包尾」当成问题
+  explainFrame.value = /\r?\n$/.test(f.frame) ? f.frame : `${f.frame}\r\n`
+  explainOpen.value = true
+}
 </script>
 
 <template>
@@ -271,10 +283,24 @@ const rowKey = (f: RecentFrame) => `${f.time}|${f.direction}|${f.frame.length}|$
           <span class="mono ellipsis frame-text">{{ row.frame }}</span>
         </template>
       </el-table-column>
+      <el-table-column v-if="aiAvailable" width="64" align="center">
+        <template #default="{ row }">
+          <el-button
+            link
+            type="primary"
+            size="small"
+            :disabled="row.decryptFailed"
+            @click.stop="explain(row as RecentFrame)"
+          >
+            {{ t('ledger.frame.explain') }}
+          </el-button>
+        </template>
+      </el-table-column>
       <template #empty>
         <span class="muted">{{ t('ledger.frame.empty') }}</span>
       </template>
     </el-table>
+    <ExplainFrameDialog v-if="aiAvailable" v-model="explainOpen" :frame="explainFrame" />
   </div>
 </template>
 

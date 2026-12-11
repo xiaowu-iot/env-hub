@@ -113,6 +113,7 @@ export default {
     count: '数据条数',
   },
   data: {
+    anomaly: '异常研判',
     factor: '因子',
     dataTime: '数据时间（DataTime）',
     flag: '标记',

@@ -103,6 +103,7 @@ export default {
     limitOrder: '{code} 的下限大于上限',
   },
   dau: {
+    diagnose: '接入诊断',
     keyword: 'MN / 站点名称',
     add: '登记数采仪',
     edit: '编辑数采仪',
@@ -204,6 +205,7 @@ export default {
     history: '换钥记录',
   },
   frame: {
+    explain: '解读',
     live: '实时监视',
     clear: '清空',
     allCn: '全部 CN',

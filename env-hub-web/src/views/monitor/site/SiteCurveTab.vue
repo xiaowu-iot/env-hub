@@ -12,6 +12,8 @@ import { defaultRange, formatValue, PERIOD_MAX_DAYS, rangeTooLong } from '@/util
 import { rangeShortcuts } from '@/utils/dates'
 import SeriesChart, { type ChartSeries } from '@/components/data/SeriesChart.vue'
 import { siteFactorOptions } from './siteFactors'
+import AnomalyDialog from '@/components/ai/AnomalyDialog.vue'
+import { useAiAvailable } from '@/composables/useAiAvailable'
 
 /**
  * 历史曲线：实时 / 分钟 / 小时 / 日切换，可多选因子叠加；限值虚线、超限点标红、非 N 标记空心点；
@@ -135,6 +137,10 @@ const stats = computed<Stat[]>(() =>
   }),
 )
 
+// 异常研判：默认选当前曲线的第一个因子和时间段
+const aiAvailable = useAiAvailable()
+const anomalyOpen = ref(false)
+
 const exporting = ref(false)
 async function exportData(format: 'csv' | 'xlsx') {
   if (!range.value) return
@@ -201,6 +207,10 @@ async function exportData(format: 'csv' | 'xlsx') {
           </el-dropdown-menu>
         </template>
       </el-dropdown>
+      <el-button v-if="aiAvailable" :disabled="!options.length" @click="anomalyOpen = true">
+        <el-icon><MagicStick /></el-icon>
+        {{ t('monitor.data.anomaly') }}
+      </el-button>
     </div>
     <el-alert
       v-if="downsampled"
@@ -270,6 +280,14 @@ async function exportData(format: 'csv' | 'xlsx') {
       <el-table-column :label="t('monitor.curve.flagCount')" align="right" width="110" prop="flagged" />
       <el-table-column :label="t('monitor.curve.count')" align="right" width="90" prop="count" />
     </el-table>
+    <AnomalyDialog
+      v-if="aiAvailable"
+      v-model="anomalyOpen"
+      :site-id="siteId"
+      :factors="options"
+      :factor-code="codes[0]"
+      :range="range"
+    />
   </div>
 </template>
 
