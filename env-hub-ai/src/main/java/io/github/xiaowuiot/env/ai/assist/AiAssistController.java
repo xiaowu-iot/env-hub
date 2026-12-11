@@ -1,0 +1,53 @@
+package io.github.xiaowuiot.env.ai.assist;
+
+import io.github.xiaowuiot.env.ai.assist.frame.FrameExplainService;
+import io.github.xiaowuiot.env.core.common.ApiResponse;
+import io.github.xiaowuiot.env.core.config.ConditionalOnHubRole;
+import io.github.xiaowuiot.env.core.config.HubRole;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * AI 辅助：报文解读、接入诊断、数据异常研判。结论都由规则算出，配了模型时再附上讲解；
+ * 跟随 AI 总开关，关着时回「未启用」。
+ */
+@Tag(name = "AI 辅助")
+@RestController
+@RequestMapping("/api/v1/ai")
+@ConditionalOnHubRole(HubRole.PLATFORM)
+@RequiredArgsConstructor
+public class AiAssistController {
+
+    private final AssistGate gate;
+    private final FrameExplainService frames;
+
+    /**
+     * 报文和密钥都不加校验注解：校验失败的提示会把原值带进日志。
+     *
+     * @param frame   一帧报文（文本或整帧十六进制）
+     * @param version 已知版本 2005 / 2017 / 2025，可空
+     * @param key     2025 版密钥，只用来解密，可空
+     */
+    public record ExplainForm(String frame, String version, String key) {
+
+        @Override
+        public String toString() {
+            return "ExplainForm[version=" + version + "]";
+        }
+    }
+
+    @Operation(summary = "报文解读", description = "协议库逐段拆、逐项检查（版本、长度、CRC、分隔符、DataTime 语义、ST / CN、加密、"
+            + "版本差异），配了模型时附讲解。密钥只用于解密，不记录、不发给模型")
+    @PreAuthorize("hasAuthority('ai:use')")
+    @PostMapping("/explain-frame")
+    public ApiResponse<FrameExplainService.Explanation> explain(@RequestBody ExplainForm form) {
+        gate.requireEnabled();
+        return ApiResponse.ok(frames.explain(form.frame(), form.version(), form.key()));
+    }
+}
