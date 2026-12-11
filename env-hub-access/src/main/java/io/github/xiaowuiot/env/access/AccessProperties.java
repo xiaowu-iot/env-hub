@@ -65,11 +65,11 @@ public class AccessProperties {
     public static class Key {
         /** 加密保存数采仪密钥用的主密钥文件，不存在时首次启动生成；空表示 {eh.data-dir}/keys/master.key。 */
         private Path masterKeyFile;
-        /** 密钥有效天数（附录 A.3：90 天）。 */
+        /** 密钥有效天数（附录 A.3：90 天），1~3650，超出启动失败。 */
         private int validDays = 90;
         /** 到期前多少天开始提醒。 */
         private int remindDays = 7;
-        /** 换钥后上一把密钥还保留多少小时，用来解晚到的数据。 */
+        /** 换钥后上一把密钥还保留多少小时，用来解晚到的数据；1~720，超出启动失败。 */
         private int previousKeyGraceHours = 24;
         /** 现场机请求换钥（1014）时，平台自动生成新密钥下发。 */
         private boolean autoRotate = true;

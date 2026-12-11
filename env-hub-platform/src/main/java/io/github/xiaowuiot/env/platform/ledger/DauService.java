@@ -7,6 +7,7 @@ import io.github.xiaowuiot.env.core.common.CommonError;
 import io.github.xiaowuiot.env.core.common.PageResult;
 import io.github.xiaowuiot.env.core.config.ConditionalOnHubRole;
 import io.github.xiaowuiot.env.core.config.HubRole;
+import io.github.xiaowuiot.env.core.crypto.KeyLimits;
 import io.github.xiaowuiot.env.core.crypto.MasterKeyCipher;
 import io.github.xiaowuiot.env.core.device.DeviceSession;
 import io.github.xiaowuiot.env.core.device.FrameMasks;
@@ -99,7 +100,7 @@ public class DauService {
         this.gateway = gateway;
         this.sessions = sessions;
         this.frames = frames;
-        this.keyValidity = Duration.ofDays(validDays);
+        this.keyValidity = Duration.ofDays(KeyLimits.validDays(validDays));
         this.keyRemind = Duration.ofDays(Math.max(0, remindDays));
     }
 

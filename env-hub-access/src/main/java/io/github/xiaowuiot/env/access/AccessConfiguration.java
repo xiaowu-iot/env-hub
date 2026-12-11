@@ -24,6 +24,7 @@ import io.github.xiaowuiot.env.core.config.HubProperties;
 import io.github.xiaowuiot.env.core.config.HubRole;
 import io.github.xiaowuiot.env.core.config.ProtocolZone;
 import io.github.xiaowuiot.env.core.config.RuntimeSettings;
+import io.github.xiaowuiot.env.core.crypto.KeyLimits;
 import io.github.xiaowuiot.env.core.crypto.MasterKeyCipher;
 import io.github.xiaowuiot.env.core.device.KeyVault;
 import io.github.xiaowuiot.env.core.device.SessionRegistry;
@@ -66,8 +67,8 @@ public class AccessConfiguration {
     KeyVault keyVault(AccessProperties props, HubProperties hub, Clock clock, ObjectProvider<JdbcTemplate> jdbc,
                       ObjectProvider<PlatformTransactionManager> tx, MasterKeyCipher cipher) {
         AccessProperties.Key k = props.getKey();
-        Duration validity = Duration.ofDays(k.getValidDays());
-        Duration grace = Duration.ofHours(k.getPreviousKeyGraceHours());
+        Duration validity = Duration.ofDays(KeyLimits.validDays(k.getValidDays()));
+        Duration grace = Duration.ofHours(KeyLimits.graceHours(k.getPreviousKeyGraceHours()));
         JdbcTemplate template = jdbc.getIfAvailable();
         if (template != null) {
             PlatformTransactionManager manager = tx.getIfAvailable();
