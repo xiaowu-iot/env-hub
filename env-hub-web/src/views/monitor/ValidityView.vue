@@ -36,7 +36,7 @@ import ValidityRateDialog from './components/ValidityRateDialog.vue'
  * 缺数格子可点选 / 框选后一键补采（按数采仪串行下发 2061 / 2051，避开整点）；下面是补采任务。
  * 补采任务 10 秒刷新、日历 1 分钟刷新，页面不在前台时停。
  */
-const { t } = useI18n()
+const { t, te } = useI18n()
 const { can } = usePermission()
 const factorStore = useFactorStore()
 
@@ -210,6 +210,7 @@ const STATUSES: BackfillStatus[] = [
   'FAILED',
   'TIMEOUT',
   'CANCELLED',
+  'EXPIRED',
 ]
 const onlyCurrent = ref(true)
 const tasks = useTable(
@@ -234,9 +235,16 @@ const STATUS_TYPE: Record<BackfillStatus, 'primary' | 'success' | 'warning' | 'd
   FAILED: 'danger',
   TIMEOUT: 'danger',
   CANCELLED: 'info',
+  EXPIRED: 'warning',
 }
+const RETRYABLE: BackfillStatus[] = ['FAILED', 'TIMEOUT', 'NO_DATA', 'CANCELLED', 'EXPIRED']
 const cancellable = (task: BackfillTask) => task.status === 'QUEUED' || task.status === 'RUNNING'
-const retryable = (task: BackfillTask) => ['FAILED', 'TIMEOUT', 'NO_DATA', 'CANCELLED'].includes(task.status)
+const retryable = (task: BackfillTask) => RETRYABLE.includes(task.status)
+/** 说明列：后端写的原因代码（排队超时、命令超时）翻译成文字，命令返回的错误信息原样显示 */
+const errorText = (error: string | null) =>
+  error && te(`monitor.backfill.errorCode.${error}`)
+    ? t(`monitor.backfill.errorCode.${error}`)
+    : (error ?? '')
 
 async function cancelTask(task: BackfillTask) {
   if (await confirmAction(t('monitor.backfill.cancelConfirm'), () => backfillApi.cancel(task.id)))
@@ -491,7 +499,7 @@ const siteTypes: SiteType[] = SITE_TYPES
         </el-table-column>
         <el-table-column :label="t('monitor.backfill.error')" min-width="140" show-overflow-tooltip>
           <template #default="{ row }">
-            <span class="muted">{{ row.error ?? '' }}</span>
+            <span class="muted">{{ errorText(row.error) }}</span>
           </template>
         </el-table-column>
         <el-table-column

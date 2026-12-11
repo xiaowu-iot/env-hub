@@ -228,6 +228,12 @@ export default {
       FAILED: 'Failed',
       TIMEOUT: 'Timed out',
       CANCELLED: 'Cancelled',
+      EXPIRED: 'Expired',
+    },
+    errorCode: {
+      QUEUE_TIMEOUT:
+        'Queued too long without being sent (the DAU stayed offline or disabled); retry once it is back',
+      TIMEOUT: 'The last request timed out; queued to be sent again',
     },
     source: {
       MANUAL: 'Manual',
