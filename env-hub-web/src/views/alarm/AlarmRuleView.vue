@@ -231,7 +231,7 @@ onMounted(async () => {
         class="ar-global"
       />
       <el-table v-loading="table.loading" :data="table.rows" row-key="id">
-        <el-table-column :label="t('common.label.name')" min-width="150" show-overflow-tooltip>
+        <el-table-column :label="t('common.label.name')" min-width="220" show-overflow-tooltip>
           <template #default="{ row }">
             {{ row.name }}
             <el-tag v-if="row.builtin" size="small" type="info" class="ar-builtin">

@@ -82,7 +82,7 @@ export default {
     builtin: 'Built-in',
     global: 'Platform-wide',
     globalHint:
-      'Rules tagged "Platform-wide" (forwarding-down rules, and rules owned by a top-level organization that cover all DAUs) apply to the whole platform. Only the super administrator can change them.',
+      'Forwarding-down rules, and rules owned by a top-level organization that cover all DAUs, apply to the whole platform (tagged "Platform-wide" in the list). Only the super administrator can create or change them.',
     globalLocked:
       'This rule applies to the whole platform (a forwarding-down rule, or a rule owned by a top-level organization that covers all DAUs). Only the super administrator can change it.',
     builtinHint:
