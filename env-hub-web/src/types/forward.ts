@@ -73,6 +73,8 @@ export interface ForwardTargetForm {
   remark: string
   /** 改了主机或端口时要为 true：清除绑定的上级密码、密钥并停用这些绑定（库里的秘密不能发给新地址） */
   clearSecrets?: boolean
+  /** 原样透传（原来或改成）的上级平台改了主机或端口时要为 true：设备的访问密码会随原始报文发到新地址 */
+  confirmRawRedirect?: boolean
 }
 
 export interface ForwardTestResult {

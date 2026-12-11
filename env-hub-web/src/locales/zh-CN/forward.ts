@@ -76,6 +76,9 @@ export default {
     secretAgain:
       '主机或端口变了：这个上级平台下 {n} 条绑定的上级密码、密钥不能沿用到新地址。保存时会清除它们并停用这些绑定，之后逐条重新填写。',
     clearSecrets: '我已了解，清除并停用这些绑定',
+    rawRedirect:
+      '原样透传转发的是设备发来的原始报文，里面带着设备的访问密码（PW），改了地址之后会随每一帧发到新的主机和端口。请先确认新地址可信。',
+    confirmRawRedirect: '我已确认新地址可信，设备的访问密码可以发过去',
     connectedSince: '已连接，自 {time}',
     connecting: '正在连接…',
     downNoError: '连接已断开，正在重连',

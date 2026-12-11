@@ -79,6 +79,9 @@ export default {
     secretAgain:
       'The host or port changed: the upstream passwords and keys of {n} binding(s) cannot be reused for the new address. Saving clears them and disables those bindings; re-enter them one by one afterwards.',
     clearSecrets: 'I understand, clear them and disable those bindings',
+    rawRedirect:
+      "Pass-through forwards the device's original frames, which carry the device access password (PW). After the address changes, every frame goes to the new host and port, so make sure the new address can be trusted.",
+    confirmRawRedirect: 'I have checked the new address; the device access passwords may be sent there',
     connectedSince: 'Connected since {time}',
     connecting: 'Connecting…',
     downNoError: 'Disconnected, reconnecting',
