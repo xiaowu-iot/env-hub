@@ -44,6 +44,8 @@ export default {
   },
   mcp: {
     tab: 'MCP 密钥',
+    noAiUse:
+      '你没有「使用 AI 助手」权限（ai:use）：可以建密钥，但用这些密钥调用会被拒绝（403）。密钥按创建人当前的权限执行，请先让管理员给你的角色加上这个权限。',
     endpoint: '接入地址',
     header: '请求头',
     guide:

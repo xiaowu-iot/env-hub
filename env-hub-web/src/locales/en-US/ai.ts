@@ -45,6 +45,8 @@ export default {
   },
   mcp: {
     tab: 'MCP keys',
+    noAiUse:
+      'You do not have the "Use AI assistant" permission (ai:use). You can create keys, but calls made with them will be rejected (403), because a key runs with the current permissions of its creator. Ask an administrator to add this permission to your role.',
     endpoint: 'Endpoint',
     header: 'Header',
     guide:

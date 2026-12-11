@@ -113,6 +113,14 @@ const expired = (row: McpKeyView) => !!row.expiresAt && Date.parse(row.expiresAt
       :title="t('ai.mcp.disabled')"
       class="mcp__alert"
     />
+    <el-alert
+      v-if="!auth.can('ai:use')"
+      type="warning"
+      :closable="false"
+      show-icon
+      :title="t('ai.mcp.noAiUse')"
+      class="mcp__alert"
+    />
     <div class="mcp__guide">
       <div class="mcp__row">
         <span class="mcp__label">{{ t('ai.mcp.endpoint') }}</span>

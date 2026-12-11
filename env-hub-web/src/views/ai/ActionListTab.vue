@@ -100,10 +100,14 @@ defineExpose({ reload })
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column :label="t('ai.action.handled')" width="190">
+      <el-table-column :label="t('ai.action.handled')" width="190" show-overflow-tooltip>
         <template #default="{ row }">
           <span v-if="row.decidedBy" class="muted">
             {{ row.decidedBy }} · {{ formatTime(row.decidedAt) }}
+          </span>
+          <!-- 没人处理就失败的（比如进程重启时正在执行，标成「执行中断」）显示原因 -->
+          <span v-else-if="row.status === 'FAILED' && row.result?.message" class="text-danger">
+            {{ row.result.message }}
           </span>
           <span v-else-if="row.status === 'PENDING' && row.expiresAt" class="muted">
             {{ t('ai.action.expiresAt', { time: formatTime(row.expiresAt, 'MM-DD HH:mm') }) }}
