@@ -7,6 +7,7 @@ import io.github.xiaowuiot.env.access.store.AsyncWriter;
 import io.github.xiaowuiot.env.access.store.Db;
 import io.github.xiaowuiot.env.access.store.IoThreads;
 import io.github.xiaowuiot.env.access.store.LoadLimiter;
+import io.github.xiaowuiot.env.access.store.RetryingWrites;
 import io.github.xiaowuiot.env.core.command.CommandGateway;
 import io.github.xiaowuiot.env.core.common.Ids;
 import io.github.xiaowuiot.env.core.crypto.SecretField;
@@ -46,6 +47,7 @@ import java.util.function.Predicate;
  *   （接入层的 {@link ProfileGate} 会把这条连接的报文先挂起，查到再放行）；别的线程上等查完</li>
  *   <li>IO 线程上触发的查库每秒有上限，换着 MN 刷报文的打不到数据库</li>
  *   <li>自动建档、赋码失败的回滚在 IO 线程上只改内存，写库交给写库线程</li>
+ *   <li>现场机改了访问密码：新密码钉在内存里，写库失败按退避重试，写成功前回源也用新密码</li>
  * </ul>
  * 台账接口改了之后调 {@link #invalidate} 立即失效（同一进程），分开部署的节点靠刷新同步。
  * 访问密码在库里是密文，缓存里是明文、不打日志。
@@ -89,12 +91,25 @@ public final class JdbcDeviceStore implements DeviceStore, AutoCloseable {
     private final java.util.concurrent.ScheduledExecutorService flusher;
     private volatile boolean pendingLoaded;
     private final List<Consumer<String>> invalidationListeners = new java.util.concurrent.CopyOnWriteArrayList<>();
+    private final RetryingWrites retries;
+    /**
+     * 现场机已经改好、库里还没写成功的访问密码：回源读到的档案用它覆盖密码，写成功后才放开，
+     * 免得缓存过期读回旧密码、现场机用新密码上报被拒。
+     */
+    private final Map<String, String> pinnedPasswords = new ConcurrentHashMap<>();
 
     public JdbcDeviceStore(JdbcTemplate jdbc, SecretFields secrets, Clock clock, AsyncWriter writer) {
+        this(jdbc, secrets, clock, writer, new RetryingWrites(writer));
+    }
+
+    /** @param retries 写库失败时的重试（测试里用短间隔） */
+    public JdbcDeviceStore(JdbcTemplate jdbc, SecretFields secrets, Clock clock, AsyncWriter writer,
+                           RetryingWrites retries) {
         this.jdbc = jdbc;
         this.secrets = secrets;
         this.clock = clock;
         this.writer = writer;
+        this.retries = retries;
         this.loader = loaderPool("eh-device-load");
         this.cache = Caffeine.newBuilder().maximumSize(MAX_CACHED)
                 .refreshAfterWrite(Duration.ofSeconds(TTL_SECONDS))
@@ -173,7 +188,11 @@ public final class JdbcDeviceStore implements DeviceStore, AutoCloseable {
 
     private Optional<DeviceProfile> load(String mn) {
         List<DeviceProfile> list = jdbc.query(SELECT + "where d.mn = ?", mapper(), mn);
-        return list.isEmpty() ? Optional.empty() : Optional.of(list.get(0));
+        if (list.isEmpty()) {
+            return Optional.empty();
+        }
+        String pw = pinnedPasswords.get(mn);
+        return Optional.of(pw == null ? list.get(0) : list.get(0).withPassword(pw));
     }
 
     private RowMapper<DeviceProfile> mapper() {
@@ -252,6 +271,8 @@ public final class JdbcDeviceStore implements DeviceStore, AutoCloseable {
 
     @Override
     public DeviceProfile register(Registration r) {
+        // 重新登记以这次给的密码为准
+        pinnedPasswords.remove(r.mn());
         Instant now = clock.instant();
         Optional<DeviceProfile> old = load(r.mn());
         long id = old.map(DeviceProfile::dauId).orElseGet(Ids::next);
@@ -310,15 +331,44 @@ public final class JdbcDeviceStore implements DeviceStore, AutoCloseable {
         return p;
     }
 
+    /**
+     * 现场机的访问密码改好了：内存里马上换上新密码，写库排进写库线程。写库失败按退避一直重试（打错误日志），
+     * 写成功之前新密码钉在内存里，缓存过期、被失效后回源读到的档案都用新密码。
+     */
     @Override
     public void passwordChanged(String mn, String password) {
+        if (mn == null || mn.isEmpty() || password == null || password.isEmpty()) {
+            return;
+        }
+        pinnedPasswords.put(mn, password);
         cache.asMap().computeIfPresent(mn, (k, old) -> old.isDone() && !old.isCompletedExceptionally()
                 && old.join().isPresent() ? CompletableFuture.completedFuture(old.join().map(p -> p.withPassword(password)))
                 : old);
+        retries.submit("保存新访问密码", mn, () -> password.equals(pinnedPasswords.get(mn)), () -> {
+            List<Long> ids = jdbc.queryForList("select id from eh_dau where mn = ?", Long.class, mn);
+            if (ids.isEmpty()) {
+                // 登记已经删了或者 MN 改了：不用再写
+                log.warn("数采仪 {} 已不在台账里，新访问密码没有保存", mn);
+                return;
+            }
+            long id = ids.get(0);
+            jdbc.update("update eh_dau set password_enc = ?, updated_at = ?, version = version + 1 where id = ?",
+                    secrets.seal(SecretField.DAU_PASSWORD, id, password), Db.toDb(clock.instant()), id);
+        }, () -> {
+            if (pinnedPasswords.remove(mn, password)) {
+                invalidate(mn);
+            }
+        });
+    }
+
+    /** 还有几台的新访问密码没写进库（含正在重试的）。 */
+    public int pendingPasswordWrites() {
+        return pinnedPasswords.size();
     }
 
     @Override
     public void restore(DeviceProfile p) {
+        pinnedPasswords.remove(p.mn());
         Runnable write = () -> {
             jdbc.update("update eh_dau set password_enc = ?, encrypt_mode = ?, site_id = ?, auto_created = ?, "
                             + "status = ?, hw_sn = ?, updated_at = ?, version = version + 1 where id = ?",
@@ -339,6 +389,7 @@ public final class JdbcDeviceStore implements DeviceStore, AutoCloseable {
 
     @Override
     public boolean remove(String mn) {
+        pinnedPasswords.remove(mn);
         if (IoThreads.current()) {
             cachePut(mn, Optional.empty());
             writer.submit("删除登记", () -> removeNow(mn));
@@ -515,5 +566,6 @@ public final class JdbcDeviceStore implements DeviceStore, AutoCloseable {
         flushSeen();
         flusher.shutdownNow();
         loader.shutdownNow();
+        retries.close();
     }
 }

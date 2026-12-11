@@ -512,16 +512,31 @@ public class DauService {
         return new CommandRef(s.commandId());
     }
 
-    /** 9012 成功后更新台账（MN 期间被改过的不动），再让接入层的缓存失效，以库里的为准。 */
+    /**
+     * 9012 成功后更新台账（MN 期间被改过的不动），再让接入层的缓存失效，以库里的为准。
+     * 同进程的接入层也会写同一个值（它负责失败重试）：库里已经是新密码就不再写；两边同时写撞了版本号时重读再看一次。
+     */
     void savePassword(long dauId, String mn, String newPassword) {
-        try {
-            daus.findById(dauId).filter(x -> mn.equals(x.getMn())).ifPresent(x -> {
-                x.setPasswordEnc(secrets.seal(SecretField.DAU_PASSWORD, x.getId(), newPassword));
-                daus.save(x);
-            });
-            support.invalidateAfterCommit(mn);
-        } catch (RuntimeException e) {
-            log.warn("数采仪 {} 的新访问密码写库失败：{}", mn, e.toString());
+        for (int attempt = 1; ; attempt++) {
+            try {
+                daus.findById(dauId).filter(x -> mn.equals(x.getMn())).ifPresent(x -> {
+                    if (newPassword.equals(secrets.open(SecretField.DAU_PASSWORD, x.getId(), x.getPasswordEnc()))) {
+                        return;
+                    }
+                    x.setPasswordEnc(secrets.seal(SecretField.DAU_PASSWORD, x.getId(), newPassword));
+                    daus.save(x);
+                });
+                support.invalidateAfterCommit(mn);
+                return;
+            } catch (org.springframework.dao.OptimisticLockingFailureException e) {
+                if (attempt >= 3) {
+                    log.warn("数采仪 {} 的新访问密码写库失败：{}", mn, e.toString());
+                    return;
+                }
+            } catch (RuntimeException e) {
+                log.warn("数采仪 {} 的新访问密码写库失败：{}", mn, e.toString());
+                return;
+            }
         }
     }
 

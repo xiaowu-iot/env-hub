@@ -7,6 +7,7 @@ import io.github.xiaowuiot.env.access.store.AsyncWriter;
 import io.github.xiaowuiot.env.access.store.Db;
 import io.github.xiaowuiot.env.access.store.IoThreads;
 import io.github.xiaowuiot.env.access.store.LoadLimiter;
+import io.github.xiaowuiot.env.access.store.RetryingWrites;
 import io.github.xiaowuiot.env.core.common.Ids;
 import io.github.xiaowuiot.env.core.crypto.MasterKeyCipher;
 import io.github.xiaowuiot.env.core.crypto.SecretField;
@@ -22,8 +23,10 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 
 /**
@@ -36,7 +39,7 @@ import java.util.concurrent.ExecutorService;
  *   {@value #TTL_SECONDS} 秒后再读时先给旧值、后台刷新</li>
  *   <li>没命中时在单独的线程池里查库，同一 MN 同时没命中只查一次；IO 线程上不等（先当没有密钥）</li>
  *   <li>现场机换钥成功（IO 线程上回调 {@link #rotate}）、赋码成功登记初始密钥（{@link #put}）：内存先换上，
- *   写库交给写库线程</li>
+ *   写库交给写库线程；写库失败按退避一直重试并打错误日志，写成功之前新密钥钉在内存里，缓存过期、被失效都不会读回旧密钥</li>
  * </ul>
  * 台账接口改了密钥后经 {@link io.github.xiaowuiot.env.core.device.DeviceDirectory#invalidate} 立即失效。
  */
@@ -57,20 +60,31 @@ public final class JdbcKeyVault implements KeyVault, AutoCloseable {
     private final Clock clock;
     private final Duration validity;
     private final Duration grace;
-    private final AsyncWriter writer;
     private final ExecutorService loader = JdbcDeviceStore.loaderPool("eh-key-load");
     private final LoadLimiter limiter = new LoadLimiter(JdbcDeviceStore.LOADS_PER_SECOND);
     private final AsyncLoadingCache<String, Entry> cache;
+    private final RetryingWrites retries;
+    /**
+     * 内存里已经换上、库里还没写成功的密钥：缓存过期回源、被失效时都以它为准，写成功后才放开，
+     * 免得写库失败或排队期间读回旧密钥（现场机已经在用新密钥，读回旧的数据就解不开）。
+     */
+    private final Map<String, Entry> pinned = new ConcurrentHashMap<>();
 
     public JdbcKeyVault(JdbcTemplate jdbc, TransactionOperations tx, SecretFields secrets, Clock clock,
                         Duration validity, Duration grace, AsyncWriter writer) {
+        this(jdbc, tx, secrets, clock, validity, grace, writer, new RetryingWrites(writer));
+    }
+
+    /** @param retries 写库失败时的重试（测试里用短间隔） */
+    public JdbcKeyVault(JdbcTemplate jdbc, TransactionOperations tx, SecretFields secrets, Clock clock,
+                        Duration validity, Duration grace, AsyncWriter writer, RetryingWrites retries) {
         this.jdbc = jdbc;
         this.tx = tx;
         this.secrets = secrets;
         this.clock = clock;
         this.validity = validity;
         this.grace = grace;
-        this.writer = writer;
+        this.retries = retries;
         this.cache = Caffeine.newBuilder().maximumSize(100_000)
                 .refreshAfterWrite(Duration.ofSeconds(TTL_SECONDS))
                 .expireAfterAccess(Duration.ofMinutes(30))
@@ -105,6 +119,11 @@ public final class JdbcKeyVault implements KeyVault, AutoCloseable {
         if (f != null && f.isDone() && !f.isCompletedExceptionally()) {
             return f.join();
         }
+        Entry p = pinned.get(mn);
+        if (p != null) {
+            // 刚失效、正在回源：钉住的新密钥就是答案，IO 线程上也不用当成"没有密钥"
+            return p;
+        }
         if (IoThreads.current()) {
             if (f == null && limiter.tryAcquire()) {
                 prefetch(mn);
@@ -115,6 +134,10 @@ public final class JdbcKeyVault implements KeyVault, AutoCloseable {
     }
 
     private Entry load(String mn) {
+        Entry p = pinned.get(mn);
+        if (p != null) {
+            return p;
+        }
         byte[][] current = {null};
         byte[][] previous = {null};
         Instant[] until = {null};
@@ -157,19 +180,19 @@ public final class JdbcKeyVault implements KeyVault, AutoCloseable {
 
     /**
      * 登记初始密钥：INITIAL 和 CURRENT 都换成它，不保留上一把。内存先换上（赋码成功的回调在 IO 线程上，
-     * 现场机下一条加密报文马上就要用），写库排在写库线程里。
+     * 现场机下一条加密报文马上就要用），写库排在写库线程里；写库失败按退避重试，写成功之前内存里钉住新密钥。
      */
     @Override
     public void put(String mn, String key, String skCreateTime) {
         Instant now = clock.instant();
         String fp = MasterKeyCipher.fingerprint(key);
-        cache.put(mn, CompletableFuture.completedFuture(new Entry(bytes(key), null, null,
-                new KeyInfo(fp, skCreateTime, now, now.plus(validity)))));
-        writer.submit("保存密钥", () -> {
+        Entry e = new Entry(bytes(key), null, null, new KeyInfo(fp, skCreateTime, now, now.plus(validity)));
+        pin(mn, e);
+        retries.submit("保存密钥", mn, () -> pinned.get(mn) == e, () -> {
             Long dauId = dauId(mn);
             if (dauId == null) {
+                // 登记已经删了：不用再写，按库里的（没有密钥）为准
                 log.warn("数采仪 {} 没有登记，密钥没有保存", mn);
-                invalidate(mn);
                 return;
             }
             tx.executeWithoutResult(s -> {
@@ -177,41 +200,64 @@ public final class JdbcKeyVault implements KeyVault, AutoCloseable {
                 insert(dauId, "INITIAL", key, fp, skCreateTime, null, null, now);
                 insert(dauId, "CURRENT", key, fp, skCreateTime, now.plus(validity), null, now);
             });
-            // 写完以库里的为准（期间有过失效、重新读到旧值的话也纠正过来）
-            invalidate(mn);
-        });
+        }, () -> unpin(mn, e));
     }
 
     /**
      * 换钥成功：原 CURRENT 变成 PREVIOUS（过渡期后失效），新密钥成为 CURRENT。现场机回 9012 时在 IO 线程上回调：
-     * 内存先换上，写库排在写库线程里。
+     * 内存先换上，写库排在写库线程里；写库失败按退避重试，写成功之前内存里钉住新密钥。
      */
     @Override
     public void rotate(String mn, String newKey, String skCreateTime) {
         Instant now = clock.instant();
         String fp = MasterKeyCipher.fingerprint(newKey);
         Entry old = entry(mn);
-        cache.put(mn, CompletableFuture.completedFuture(new Entry(bytes(newKey), old.current(), now.plus(grace),
-                new KeyInfo(fp, skCreateTime, now, now.plus(validity)))));
-        writer.submit("保存新密钥", () -> {
+        Entry e = new Entry(bytes(newKey), old.current(), now.plus(grace),
+                new KeyInfo(fp, skCreateTime, now, now.plus(validity)));
+        pin(mn, e);
+        retries.submit("保存新密钥", mn, () -> pinned.get(mn) == e, () -> {
             Long dauId = dauId(mn);
             if (dauId == null) {
                 log.warn("数采仪 {} 没有登记，新密钥没有保存", mn);
                 return;
             }
             tx.executeWithoutResult(s -> {
+                // 上一次尝试其实已经提交（只是没收到成功）时不再换一遍，免得把新密钥挤成上一把
+                Integer done = jdbc.queryForObject("select count(*) from eh_dau_key where dau_id = ? "
+                        + "and kind = 'CURRENT' and fingerprint = ?", Integer.class, dauId, fp);
+                if (done != null && done > 0) {
+                    return;
+                }
                 jdbc.update("delete from eh_dau_key where dau_id = ? and kind = 'PREVIOUS'", dauId);
                 jdbc.update("update eh_dau_key set kind = 'PREVIOUS', retired_at = ?, updated_at = ?, "
                         + "version = version + 1 where dau_id = ? and kind = 'CURRENT'", Db.toDb(now.plus(grace)),
                         Db.toDb(now), dauId);
                 insert(dauId, "CURRENT", newKey, fp, skCreateTime, now.plus(validity), null, now);
             });
+        }, () -> unpin(mn, e));
+    }
+
+    /** 内存换上新密钥，写库成功前不让回源覆盖。 */
+    private void pin(String mn, Entry e) {
+        pinned.put(mn, e);
+        cache.put(mn, CompletableFuture.completedFuture(e));
+    }
+
+    /** 写库成功（或者不用再写）：放开钉住的值，以库里的为准（期间有过失效、重新读到旧值的话也纠正过来）。 */
+    private void unpin(String mn, Entry e) {
+        if (pinned.remove(mn, e)) {
             invalidate(mn);
-        });
+        }
+    }
+
+    /** 还有几台的新密钥没写进库（含正在重试的）。 */
+    public int pendingWrites() {
+        return pinned.size();
     }
 
     @Override
     public void remove(String mn) {
+        pinned.remove(mn);
         Long dauId = dauId(mn);
         if (dauId != null) {
             jdbc.update("delete from eh_dau_key where dau_id = ?", dauId);
@@ -241,6 +287,7 @@ public final class JdbcKeyVault implements KeyVault, AutoCloseable {
 
     @Override
     public void close() {
+        retries.close();
         loader.shutdownNow();
     }
 }
