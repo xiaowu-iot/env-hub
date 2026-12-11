@@ -330,7 +330,8 @@ public class ValidityService implements DataHook {
      * @param status MISSING / INVALID / STOPPED / VALID 取该小时各因子最差的；还没到判定时间的 PENDING；
      *               已过去但不用算的（数采仪登记之前、停用、没配置因子）为空
      */
-    public record HourCell(int hour, String status, List<String> missingFactors, List<String> invalidFactors) {
+    public record HourCell(int hour, Instant at, String status, List<String> missingFactors,
+                           List<String> invalidFactors) {
     }
 
     public record DayCells(LocalDate date, List<HourCell> hours) {
@@ -359,7 +360,7 @@ public class ValidityService implements DataHook {
                 Instant at = date.atTime(h, 0).atZone(zone).toInstant();
                 List<String[]> rows = byHour.get(at.toEpochMilli());
                 if (rows == null || rows.isEmpty()) {
-                    hours.add(new HourCell(h, now.isBefore(at.plus(grace)) ? PENDING : null, List.of(), List.of()));
+                    hours.add(new HourCell(h, at, now.isBefore(at.plus(grace)) ? PENDING : null, List.of(), List.of()));
                     continue;
                 }
                 FlagRules.Status worst = FlagRules.Status.VALID;
@@ -374,7 +375,7 @@ public class ValidityService implements DataHook {
                         invalid.add(r[0]);
                     }
                 }
-                hours.add(new HourCell(h, worst.name(), List.copyOf(missing), List.copyOf(invalid)));
+                hours.add(new HourCell(h, at, worst.name(), List.copyOf(missing), List.copyOf(invalid)));
             }
             days.add(new DayCells(date, hours));
         }

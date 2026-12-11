@@ -77,8 +77,8 @@ public class DataConfiguration {
     }
 
     @Bean
-    DataRetentionJob dataRetentionJob(DataTables tables, DataProperties props, Clock clock) {
-        return new DataRetentionJob(tables, props, clock);
+    DataRetentionJob dataRetentionJob(DataTables tables, DataProperties props, Clock clock, JdbcTemplate jdbc) {
+        return new DataRetentionJob(tables, props, clock, jdbc);
     }
 
     @Bean

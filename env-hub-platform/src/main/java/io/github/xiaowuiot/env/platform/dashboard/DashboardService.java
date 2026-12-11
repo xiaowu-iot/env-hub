@@ -77,7 +77,8 @@ public class DashboardService {
     }
 
     public record RecentCommand(long id, Long dauId, String mn, Long siteId, String siteName, String cn, String cnName,
-                                String status, String source, String operator, Instant sentAt, Instant finishedAt) {
+                                String status, Integer qnRtn, Integer exeRtn, String payload, int dataCount, String source,
+                                String operator, Instant sentAt, Instant finishedAt) {
     }
 
     public Overview overview() {
@@ -155,14 +156,18 @@ public class DashboardService {
 
     private List<RecentCommand> recentCommands(DataScope scope) {
         SqlConditions c = new SqlConditions().scope(scope, "s.org_id");
-        return jdbc.query("select r.id, r.dau_id, r.mn, r.cn, r.status, r.source, r.operator, r.sent_at, r.finished_at, "
+        return jdbc.query("select r.id, r.dau_id, r.mn, r.cn, r.status, r.qn_rtn, r.exe_rtn, r.payload, r.data_count, "
+                + "r.source, r.operator, r.sent_at, r.finished_at, "
                 + "d.site_id, s.name site_name from eh_command_record r left join eh_dau d on d.id = r.dau_id "
                 + "left join eh_site s on s.id = d.site_id" + c.where() + " order by r.sent_at desc limit 10", (rs, n) -> {
             String cn = rs.getString("cn");
             return new RecentCommand(rs.getLong("id"), rs.getObject("dau_id", Long.class), rs.getString("mn"),
                     rs.getObject("site_id", Long.class), rs.getString("site_name"), cn,
                     cn == null ? null : Messages.getOrDefault("platform.cn." + cn, cn), rs.getString("status"),
-                    rs.getString("source"), rs.getString("operator"), DbTimes.get(rs, "sent_at"),
+                    rs.getObject("qn_rtn", Integer.class), rs.getObject("exe_rtn", Integer.class),
+                    rs.getString("payload"),
+                    rs.getInt("data_count"), rs.getString("source"), rs.getString("operator"),
+                    DbTimes.get(rs, "sent_at"),
                     DbTimes.get(rs, "finished_at"));
         }, c.args());
     }

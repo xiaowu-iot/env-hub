@@ -4,6 +4,7 @@ import io.github.xiaowuiot.env.core.device.DeviceRef;
 import io.github.xiaowuiot.env.core.event.EventBus;
 import io.github.xiaowuiot.env.core.event.HubEvent;
 import io.github.xiaowuiot.env.platform.IntegrationTestSupport;
+import io.github.xiaowuiot.env.platform.common.DbTimes;
 import io.github.xiaowuiot.env.platform.data.store.DataTables;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -51,9 +52,9 @@ class DataIngestTest extends IntegrationTestSupport {
     private DeviceRef dau(String tail, String policy) throws Exception {
         String mn = ("IN" + s + tail + "000000000000000000000000").substring(0, 24);
         long id = createdId(call(HttpMethod.POST, "/api/v1/daus", admin, Map.of("siteId", siteId, "mn", mn,
-                "protocolVersion", "2017"), 200));
-        // 台账接口还没有这一项，直接改库
-        jdbc.update("update eh_dau set unknown_factor_policy = ? where id = ?", policy, id);
+                "protocolVersion", "2017", "unknownFactorPolicy", policy), 200));
+        assertThat(jdbc.queryForObject("select unknown_factor_policy from eh_dau where id = ?", String.class, id))
+                .isEqualTo(policy);
         return new DeviceRef(mn, id, siteId, "入库" + s, 1L);
     }
 
@@ -183,6 +184,21 @@ class DataIngestTest extends IntegrationTestSupport {
         assertThat(tables.list(DataTables.Kind.RTD)).contains(table, current);
         retention.purge();
         assertThat(tables.list(DataTables.Kind.RTD)).doesNotContain(table).contains(current);
+    }
+
+    @Test
+    void retentionDeletesExpiredOtherDataRows() {
+        long dauId = 9_000_000_000L + Math.abs(s.hashCode() % 1_000_000);
+        Object old = DbTimes.toDb(clock.instant().minus(Duration.ofDays(500)));
+        Object recent = DbTimes.toDb(clock.instant().minus(Duration.ofDays(5)));
+        String insert = "insert into eh_other_data (id, dau_id, cn, data_time, received_at, data_json) "
+                + "values (?, ?, '2021', ?, ?, '{}')";
+        jdbc.update(insert, dauId, dauId, old, old);
+        jdbc.update(insert, dauId + 1, dauId, recent, recent);
+        assertThat(retention.purgeRows("eh_other_data", 400)).isGreaterThanOrEqualTo(1);
+        assertThat(jdbc.queryForList("select id from eh_other_data where dau_id = ?", Long.class, dauId))
+                .containsExactly(dauId + 1);
+        assertThat(retention.purgeRows("eh_other_data", 0)).isZero();
     }
 
     @Test

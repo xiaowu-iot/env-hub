@@ -121,7 +121,8 @@ public class DauService {
                           @Min(1) @Max(86400) Integer rtdInterval, @Min(1) @Max(1440) Integer minInterval,
                           @Size(max = 64) String hwSn, @Size(max = 64) String cpuid, @Size(max = 128) String mac,
                           @Pattern(regexp = LedgerSupport.KEY_REGEX, message = "{platform.validation.key}") String initialKey,
-                          @Size(max = 255) String remark) {
+                          @Size(max = 255) String remark,
+                          @Pattern(regexp = "^$|^(KEEP|DROP)$") String unknownFactorPolicy) {
 
         @Override
         public String toString() {
@@ -140,7 +141,8 @@ public class DauService {
                           String mac, String status, boolean online, Instant lastSeen, String remoteAddr,
                           String keyFingerprint, Instant keyExpiresAt, Long keyDaysLeft, boolean keyExpiring,
                           boolean hasPassword,
-                          boolean autoCreated, Instant activatedAt, String remark, Instant createdAt) {
+                          boolean autoCreated, Instant activatedAt, String remark, String unknownFactorPolicy,
+                          Instant createdAt) {
     }
 
     public record KeyView(String kind, String fingerprint, String skCreateTime, Instant expiresAt, Instant retiredAt) {
@@ -243,7 +245,8 @@ public class DauService {
                     k == null ? null : k.getFingerprint(), k == null ? null : k.getExpiresAt(),
                     k == null ? null : daysLeft(now, k.getExpiresAt()), k != null && expiring(now, k.getExpiresAt()),
                     d.getPasswordEnc() != null,
-                    d.isAutoCreated(), d.getActivatedAt(), d.getRemark(), d.getCreatedAt()));
+                    d.isAutoCreated(), d.getActivatedAt(), d.getRemark(),
+                    d.getUnknownFactorPolicy() == null ? "KEEP" : d.getUnknownFactorPolicy(), d.getCreatedAt()));
         }
         return out;
     }
@@ -347,6 +350,13 @@ public class DauService {
         d.setCpuid(LedgerSupport.trim(form.cpuid()));
         d.setMac(LedgerSupport.trim(form.mac()));
         d.setRemark(LedgerSupport.trim(form.remark()));
+        // 未知因子：不传保持原样，新建默认保留
+        String policy = LedgerSupport.trim(form.unknownFactorPolicy());
+        if (policy != null) {
+            d.setUnknownFactorPolicy(policy);
+        } else if (d.getUnknownFactorPolicy() == null) {
+            d.setUnknownFactorPolicy("KEEP");
+        }
     }
 
     @Transactional
