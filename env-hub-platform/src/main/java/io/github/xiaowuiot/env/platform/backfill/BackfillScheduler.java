@@ -35,7 +35,7 @@ import java.util.function.Supplier;
  * <p>
  * 命令网关由接入角色提供；平台单独部署（本进程没有接入角色）时这里什么都不做，任务一直排队。
  * <p>
- * 补采回包的归属：接入层把平台提取回来的数据标成 fetched，这里按「同一数采仪、正在跑的任务、周期一致、
+ * 补采回包的归属：接入层把平台提取回来的数据标成 fetched，这里按「同一数采仪、正在跑（或刚结束）的任务、周期一致、
  * DataTime 落在任务时段内」认出是哪条命令（{@link DataHook#attribute}），入库时记上命令 ID。
  */
 @Slf4j
@@ -57,6 +57,8 @@ public class BackfillScheduler implements DataHook, AutoCloseable {
     private final ZoneId zone;
     private final Clock clock;
     private final Map<Long, Running> running = new ConcurrentHashMap<>();
+    /** 回包归属用：进行中的和刚结束不久的任务 */
+    private final Map<Long, Running> attributions = new ConcurrentHashMap<>();
     private final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor(
             Thread.ofVirtual().name("eh-backfill").factory());
     private volatile LocalDate autoRanOn;
@@ -142,6 +144,7 @@ public class BackfillScheduler implements DataHook, AutoCloseable {
         }
         Running r = new Running(taskId, dauId, (Long) q[2], period, begin, end, new AtomicReference<>());
         running.put(dauId, r);
+        attributions.put(dauId, r);
         CommandGateway.Origin origin = "AUTO".equals(q[6]) ? CommandGateway.Origin.SYSTEM
                 : new CommandGateway.Origin(CommandGateway.Source.WEB, (String) q[7]);
         Map<String, String> params = new LinkedHashMap<>();
@@ -152,6 +155,7 @@ public class BackfillScheduler implements DataHook, AutoCloseable {
             submitted = g.submit((String) q[8], period.cn, params, props.getCommandTimeout(), origin);
         } catch (BizException e) {
             running.remove(dauId);
+            attributions.remove(dauId, r);
             if (e.getError() == CommonError.DEVICE_OFFLINE) {
                 // 刚好掉线：退回排队，不算一次
                 jdbc.update("update eh_backfill_task set status = 'QUEUED', attempts = attempts - 1, started_at = null "
@@ -162,6 +166,7 @@ public class BackfillScheduler implements DataHook, AutoCloseable {
             return false;
         } catch (RuntimeException e) {
             running.remove(dauId);
+            attributions.remove(dauId, r);
             finish(r, "FAILED", 0, e.toString());
             return false;
         }
@@ -175,6 +180,8 @@ public class BackfillScheduler implements DataHook, AutoCloseable {
     /** 命令结束：按最终状态落任务；超时的没到次数上限就重新排队。 */
     void completed(Running r, CommandGateway.CommandResult res, Throwable ex) {
         running.remove(r.dauId(), r);
+        // 回包经总线、写入队列入库要一会儿，9012 往往先到：命令结束后再留一分钟用来认领晚到的回包
+        worker.schedule(() -> attributions.remove(r.dauId(), r), 60, TimeUnit.SECONDS);
         if (ex != null) {
             finish(r, "FAILED", 0, ex.getCause() != null ? ex.getCause().getMessage() : ex.getMessage());
             return;
@@ -217,10 +224,10 @@ public class BackfillScheduler implements DataHook, AutoCloseable {
         return s == null || s.length() <= 500 ? s : s.substring(0, 500);
     }
 
-    /** 补采回包归属到正在跑的任务的命令。 */
+    /** 补采回包归属到正在跑（或刚结束不到一分钟）的任务的命令。 */
     @Override
     public Long attribute(long dauId, HubEvent.Period period, Instant dataTime) {
-        Running r = running.get(dauId);
+        Running r = attributions.get(dauId);
         if (r == null || !r.period().name().equals(period.name()) || dataTime.isBefore(r.begin())
                 || dataTime.isAfter(r.end())) {
             return null;

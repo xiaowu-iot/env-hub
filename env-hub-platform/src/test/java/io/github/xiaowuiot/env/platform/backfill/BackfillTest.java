@@ -272,6 +272,9 @@ class BackfillTest extends IntegrationTestSupport {
             assertThat(scheduler.dispatch()).isEqualTo(1);
             gateway.complete(2, "SUCCESS", 3);
             await().atMost(Duration.ofSeconds(5)).until(() -> "SUCCESS".equals(status(tasks.get(1))));
+            // 9012 往往比回包先入库：任务结束后晚到的回包也认得出来
+            assertThat(scheduler.attribute(online, HubEvent.Period.HOUR, h.plus(Duration.ofHours(30))))
+                    .isEqualTo(gateway.calls.get(2).id());
             Map<String, Object> done = jdbc.queryForMap("select * from eh_backfill_task where id = ?", tasks.get(1));
             assertThat(((Number) done.get("data_count")).intValue()).isEqualTo(3);
             assertThat(((Number) done.get("command_id")).longValue()).isEqualTo(gateway.calls.get(2).id());
