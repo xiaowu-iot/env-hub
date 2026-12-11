@@ -17,6 +17,7 @@ Create tokens under Integration → Open API (permission `openapi:manage`):
 | Expiry | Empty means no expiry |
 
 - Tokens look like `eho_` + 43 characters and are **shown only once**, on creation or regeneration; only a hash is stored. If you lose one, regenerate it; the old token stops working immediately.
+- Regenerating hands out a new token, so a command-scope token can be regenerated only by someone who holds `command:send` themselves.
 - Calls are audited as `openapi:<token name>` and filtered by data scope like console users.
 - Behind a reverse proxy, configure forwarded headers (see [deployment](deployment.md) section 5), otherwise the allowlist sees the proxy's address.
 

@@ -81,7 +81,9 @@ java -jar env-hub-server/target/env-hub.jar
 | 互联 | `forward:view` `forward:manage` `push:view` `push:manage` `openapi:view` `openapi:manage` |
 | AI | `ai:use` `ai:manage` `mcp:manage` `patrol:view` `patrol:manage` |
 
-内置角色「管理员」拥有全部权限，「监控员」只读（概览、监测数据、报警、台账）。MCP 密钥的管理目前用的是 `ai:manage`。
+内置角色「管理员」拥有全部权限，「监控员」只读（概览、监测数据、报警、台账）。
+
+权限点之外还有数据范围：除超级管理员外，用户只能看本组织及下级的数据。全平台共用的配置（系统设置、角色、推送目标和订阅、转发上级平台和绑定、AI 模型、全组织的 MCP 密钥、全局报警规则）只有超级管理员能改，受组织范围限制的用户即使有对应的权限点（包括拿到内置「管理员」角色的下级组织管理员）也只能看，后端返回 403，前端隐藏或置灰写操作（`auth.canGlobal`）。
 
 ## 8. 配置
 

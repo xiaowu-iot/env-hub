@@ -37,7 +37,7 @@ Client configuration (the same for Claude Desktop, Cursor and others):
 
 ## 3. Access keys
 
-Create keys under AI Assistant → Model settings → MCP keys (permission `ai:manage`):
+Create keys under AI Assistant → Model settings → MCP keys (permission `mcp:manage`; using a key also requires its creator to hold `ai:use`, so someone with only `mcp:manage` can create keys whose calls are rejected):
 
 | Item | Description |
 |---|---|
@@ -46,7 +46,7 @@ Create keys under AI Assistant → Model settings → MCP keys (permission `ai:m
 | Expiry | Empty means no expiry |
 
 - Keys look like `ehm_` + 43 characters and are **shown only once**, on creation; only a hash is stored.
-- A key acts with the **creator's current permissions**, limited to the bound organization and its children, never beyond the creator's own scope. Authentication fails if the creator is disabled, no longer covers the bound organization, or the key has expired.
+- A key acts with the **creator's current permissions**, limited to the bound organization and its children, never beyond the creator's own scope. This is checked on every request: if the creator is disabled, no longer covers the bound organization, or the key has expired, authentication fails (401); if the creator no longer holds `ai:use`, the request is refused (403).
 - A deleted key stops working immediately on this node.
 - Browser requests (with an Origin header) must match `eh.ai.mcp.allowed-origins`, which allows nothing by default; command-line and desktop clients send no Origin and are unaffected.
 
@@ -61,7 +61,7 @@ Create keys under AI Assistant → Model settings → MCP keys (permission `ai:m
 | `device_status` | Unit online state, connections, version, encryption, key expiry (fingerprint only), last data, clock offset, online history | Read | `dau:view` |
 | `recent_frames` | Recent raw frames (encrypted ones decrypted), passwords and keys masked | Read | `raw:view` |
 | `data_validity` | Monthly transmission rate, valid rate and other completeness figures | Read | `validity:view` |
-| `forward_links` | State of HJ 212 forwarding and push links | Read | `forward:view` |
+| `forward_links` | State of HJ 212 forwarding and push links (push links also need `push:view`; users limited to an organization scope get states and counts only, without link names or details) | Read | `forward:view` |
 | `command_records` | Command history | Read | `command:view` |
 | `diagnose_access` | Access diagnosis: why no data arrives, why frames cannot be decrypted… | Read | `dau:view` |
 | `explain_frame` | Segment-by-segment frame explanation (no keys accepted) | Read | `tool:use` |
@@ -76,8 +76,10 @@ Tool results are masked before they are returned (access passwords, keys, tokens
 When MCP calls a write tool, **nothing is executed**. A pending action is created and the reply reads "pending action #id created".
 
 - The creator of the key is the requester; the action expires after 30 minutes by default (`eh.ai.action.ttl`).
-- The requester or anyone with `ai:manage` can confirm or reject it; confirmation re-checks the confirmer's permissions and data scope, and may adjust the command parameters or alarm remark.
-- In this version the console shows confirmation cards only inside AI assistant conversations. Confirm actions created over MCP through the API: `GET /api/v1/ai/actions?status=PENDING` to list, `POST /api/v1/ai/actions/{id}/confirm` to confirm, `POST /api/v1/ai/actions/{id}/reject` to reject.
+- Review and handle them on the Pending actions tab under AI Assistant → AI assistant: open an action to see its parameters, adjust the command parameters or alarm remark if needed, then confirm or reject. While actions are pending, the AI assistant menu item and the floating button in the bottom-right corner show their count.
+- The requester or anyone with `ai:manage` can confirm or reject it (users limited to an organization scope only for requesters within that scope); confirmation re-checks the confirmer's permissions and data scope.
+- An action that was executing when the process stopped is marked failed ("execution interrupted") at the next startup and is not run again.
+- The API works too: `GET /api/v1/ai/actions?status=PENDING` to list, `POST /api/v1/ai/actions/{id}/confirm` to confirm, `POST /api/v1/ai/actions/{id}/reject` to reject.
 - Creation, confirmation and rejection are all audited.
 
 ## 6. Troubleshooting
@@ -86,7 +88,7 @@ When MCP calls a write tool, **nothing is executed**. A pending action is create
 |---|---|
 | 503 | `eh.ai.enabled` or `eh.ai.mcp.enabled` is off |
 | 401 | No key, wrong or expired key, or the creator is disabled |
-| 403 | The browser's Origin is not in `allowed-origins` |
+| 403 | The browser's Origin is not in `allowed-origins`, or the key's creator no longer holds `ai:use` |
 | 400 | The client's `MCP-Protocol-Version` is not supported |
 | No write tools listed | The key does not allow writes |
 | A tool says permission denied | The key's creator lacks that permission |
