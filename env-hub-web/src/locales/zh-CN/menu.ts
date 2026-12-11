@@ -31,7 +31,7 @@ export default {
   openTokens: '开放接口',
   aiAssistant: 'AI 助手',
   aiPatrol: '运维值守',
-  aiModels: '模型接入',
+  aiModels: '模型设置',
   orgs: '组织机构',
   users: '用户管理',
   roles: '角色权限',

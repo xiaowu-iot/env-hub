@@ -11,6 +11,7 @@ export {}
 /* prettier-ignore */
 declare module 'vue' {
   export interface GlobalComponents {
+    AiStatusAlert: typeof import('./components/ai/AiStatusAlert.vue')['default']
     AlarmDetailDrawer: typeof import('./components/alarm/AlarmDetailDrawer.vue')['default']
     AlarmMiniTable: typeof import('./components/alarm/AlarmMiniTable.vue')['default']
     AppLogo: typeof import('./components/common/AppLogo.vue')['default']
@@ -60,6 +61,7 @@ declare module 'vue' {
     ElResult: typeof import('element-plus/es')['ElResult']
     ElScrollbar: typeof import('element-plus/es')['ElScrollbar']
     ElSelect: typeof import('element-plus/es')['ElSelect']
+    ElSlider: typeof import('element-plus/es')['ElSlider']
     ElStep: typeof import('element-plus/es')['ElStep']
     ElSteps: typeof import('element-plus/es')['ElSteps']
     ElSubMenu: typeof import('element-plus/es')['ElSubMenu']

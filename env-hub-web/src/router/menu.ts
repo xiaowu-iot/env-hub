@@ -119,7 +119,7 @@ export const menu: MenuEntry[] = [
     children: [
       page('/ai-assistant', 'ai-assistant', placeholder, 'ai:use'),
       page('/ai-patrol', 'ai-patrol', placeholder, 'patrol:view'),
-      page('/ai-models', 'ai-models', placeholder, 'ai:manage'),
+      page('/ai-models', 'ai-models', () => import('@/views/ai/ModelSettingView.vue'), 'ai:manage'),
     ],
   },
   {
