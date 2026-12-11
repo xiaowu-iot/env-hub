@@ -207,6 +207,7 @@ eh:
     #   dead-retention: 30d             # 死信保留多久
     #   replay-max-rows: 50000          # 一次按时间段补发最多多少条
     #   extract-max-rows: 5000          # 上级提取历史数据时一次最多回多少条
+    #   max-upstream-requests: 8        # 一个上级平台同时在处理的请求上限（提取、取时间等），多出来的回 9011 QnRtn=2
     #   previous-key-grace: 24h         # 上级 1014 换钥后旧密钥还留多久
 
   ai:

@@ -124,7 +124,9 @@ public class ForwardAdminService {
                              Boolean enabled,
                              @Size(max = 255) String remark,
                              @Schema(description = "改了主机或端口时必须为 true：清除这个上级平台下所有绑定的上级密码、密钥并停用这些绑定，"
-                                     + "之后逐条重新填写（库里的秘密不能发给新地址）") Boolean clearSecrets) {
+                                     + "之后逐条重新填写（库里的秘密不能发给新地址）") Boolean clearSecrets,
+                             @Schema(description = "原样透传的上级平台改主机或端口、并且已有绑定时必须为 true：原始报文里带着"
+                                     + "设备的访问密码，改地址后会发到新地址") Boolean confirmRawRedirect) {
     }
 
     /** 上级平台列表；受限用户看不到（返回空）。 */
@@ -161,8 +163,14 @@ public class ForwardAdminService {
             throw new BizException(IntegrationError.NAME_EXISTS);
         }
         boolean moved = !t.getHost().equalsIgnoreCase(form.host().trim()) || t.getPort() != form.port();
-        List<ForwardBinding> withSecrets = moved ? bindings.findByTargetId(id).stream()
-                .filter(b -> b.getUpstreamPwEnc() != null || b.getUpstreamKeyEnc() != null).toList() : List.of();
+        List<ForwardBinding> existing = moved ? bindings.findByTargetId(id) : List.of();
+        if (moved && Mode.RAW.name().equals(form.mode()) && !existing.isEmpty()
+                && !Boolean.TRUE.equals(form.confirmRawRedirect())) {
+            // 原样透传发的是设备原始报文，里面有设备的访问密码（PW=）：换地址等于把它们发给新地址，要明确确认
+            throw BizException.i18n(IntegrationError.INVALID_CONFIG, "forward.form.rawRedirect", existing.size());
+        }
+        List<ForwardBinding> withSecrets = existing.stream()
+                .filter(b -> b.getUpstreamPwEnc() != null || b.getUpstreamKeyEnc() != null).toList();
         if (!withSecrets.isEmpty() && !Boolean.TRUE.equals(form.clearSecrets())) {
             // 上级密码、密钥只写不读：换地址还沿用，等于把它们随每一帧（PW=）发给新地址
             throw BizException.i18n(IntegrationError.INVALID_CONFIG, "forward.form.secretAgain", withSecrets.size());
@@ -224,7 +232,7 @@ public class ForwardAdminService {
         t.setEncrypt(encrypt);
         t.setDataTypes(DataType.join(DataType.parse(String.join(",", f.dataTypes()))));
         t.setWaitAck(f.waitAck() == null || f.waitAck());
-        t.setHeartbeatSec(f.heartbeatSec() == null ? 60 : f.heartbeatSec());
+        t.setHeartbeatSec(f.heartbeatSec() == null ? defaultHeartbeatSec(mode, version) : f.heartbeatSec());
         t.setLinkMode(f.linkMode() == null || f.linkMode().isBlank() ? LinkMode.PER_DEVICE.name() : f.linkMode());
         t.setAckTimeoutSec(f.ackTimeoutSec() == null ? 10 : f.ackTimeoutSec());
         t.setResendCount(f.resendCount() == null ? 2 : f.resendCount());
@@ -232,6 +240,14 @@ public class ForwardAdminService {
         t.setBacklogLimit(f.backlogLimit() == null ? 100_000 : f.backlogLimit());
         t.setEnabled(f.enabled() == null || f.enabled());
         t.setRemark(f.remark());
+    }
+
+    /**
+     * 没填心跳间隔时的默认值：重组成 2017 的不发心跳（9015 是 2025 新增的，2017 没有），其余 60 秒
+     * （原样透传按每台设备的版本，只给 2025 的发）。
+     */
+    static int defaultHeartbeatSec(Mode mode, String version) {
+        return mode == Mode.REBUILD && "2017".equals(version) ? 0 : 60;
     }
 
     private TargetView view(ForwardTarget t, long bindingCount) {

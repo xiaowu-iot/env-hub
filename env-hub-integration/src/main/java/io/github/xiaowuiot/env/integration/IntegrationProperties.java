@@ -131,5 +131,7 @@ public class IntegrationProperties {
         private Duration maintenanceInterval = Duration.ofSeconds(30);
         /** 连通测试等应答的时间。 */
         private Duration testTimeout = Duration.ofSeconds(5);
+        /** 一个上级平台同时在处理的请求上限（提取历史数据、取时间等），多出来的回 9011 QnRtn=2。 */
+        private int maxUpstreamRequests = 8;
     }
 }

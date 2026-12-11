@@ -45,15 +45,13 @@ import java.util.regex.Pattern;
  *       9011 → 保存新密钥 → 9012。不满足的回 9011 QnRtn=2（明文 1014 不能换掉加密链路的密钥）</li>
  *   <li>其他：9011 QnRtn=2（请求被拒绝）；MN 不认识回 QnRtn=4，密码不对回 QnRtn=3</li>
  * </ul>
- * 上级请求各开一个虚拟线程处理，同一个上级平台同时最多 {@value #MAX_IN_FLIGHT} 个，多出来的直接回 QnRtn=2。
+ * 上级请求各开一个虚拟线程处理，同一个上级平台同时最多处理
+ * {@code eh.integration.forward.max-upstream-requests} 个（默认 8），多出来的直接回 QnRtn=2。
  */
 @Slf4j
 final class TargetRuntime implements UpstreamLink.Listener {
 
     private static final Pattern KEY = Pattern.compile("[0-9a-zA-Z]{16}");
-    /** 一个上级平台同时在处理的请求上限 */
-    static final int MAX_IN_FLIGHT = 8;
-
     private final AtomicInteger inFlight = new AtomicInteger();
     /** 每条链路正在处理的提取请求（同时只处理一个） */
     private final Map<UpstreamLink, Semaphore> extracting = new ConcurrentHashMap<>();
@@ -191,8 +189,7 @@ final class TargetRuntime implements UpstreamLink.Listener {
 
     @Override
     public void onRequest(UpstreamLink link, Hj212Packet request) {
-        if (inFlight.incrementAndGet() > MAX_IN_FLIGHT) {
-            inFlight.decrementAndGet();
+        if (!tryStartRequest()) {
             log.debug("HJ 212 转发 {}：上级请求太多，拒绝 {}", target.getName(), request.getCn());
             // 在 IO 线程里，只发不等
             link.write(Hj212Format.frameBytes(Hj212Format.format(request.reply(Hj212Commands.REQUEST_ACK)
@@ -205,9 +202,22 @@ final class TargetRuntime implements UpstreamLink.Listener {
             } catch (RuntimeException e) {
                 log.warn("HJ 212 转发 {}：处理上级请求 {} 出错：{}", target.getName(), request.getCn(), e.toString());
             } finally {
-                inFlight.decrementAndGet();
+                finishRequest();
             }
         });
+    }
+
+    /** 占一个处理名额；同时在处理的已经到上限（{@code max-upstream-requests}，至少 1）时返回 false。 */
+    boolean tryStartRequest() {
+        if (inFlight.incrementAndGet() > Math.max(1, ctx.props().getMaxUpstreamRequests())) {
+            inFlight.decrementAndGet();
+            return false;
+        }
+        return true;
+    }
+
+    void finishRequest() {
+        inFlight.decrementAndGet();
     }
 
     // ======================= 上级的请求 =======================
