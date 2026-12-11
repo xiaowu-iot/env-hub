@@ -13,7 +13,7 @@ import TablePager from '@/components/common/TablePager.vue'
 const { t, te } = useI18n()
 const store = useFactorStore()
 
-/** 协议库的分类；详细设计里的 PROCESS_E / PROCESS_G / POWER 是同一类的别名，显示时一并认 */
+/** 协议库的分类；PROCESS_E / PROCESS_G / POWER 是同一类的别名，显示时一并认 */
 const CATEGORIES = [
   'WATER',
   'GAS',
