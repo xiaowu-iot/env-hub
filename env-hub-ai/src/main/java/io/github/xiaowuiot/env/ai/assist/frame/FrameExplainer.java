@@ -76,6 +76,7 @@ public final class FrameExplainer {
     /** 值要打码的参数（新访问密码、新密钥） */
     private static final Set<String> SECRET_PARAMS = Set.of("NewPW", "NewSK");
     public static final String MASK = "******";
+    private static final Pattern MASKED_PW = Pattern.compile("(?<![0-9A-Za-z])PW=\\*{6}(?=[;,&])");
     /** DataTime 比 QN 晚多少算异常 */
     static final Duration FUTURE_TOLERANCE = Duration.ofMinutes(1);
     /** 小时、日数据的 QN 和 DataTime 差不到这么多，多半是把结束时间写成了 DataTime */
@@ -233,6 +234,12 @@ public final class FrameExplainer {
                 check("LENGTH_OK", Level.OK, declared);
                 return;
             }
+            if (maskedPassword(data)) {
+                // 报文监视给的帧访问密码已打码，打码前后位数不一定一样：长度没法按原报文核对
+                segments.add(new Segment("length", lengthText, String.valueOf(declared), msg("seg.length"), Level.WARN));
+                check("LENGTH_PW_MASKED", Level.WARN, declared, actual);
+                return;
+            }
             segments.add(new Segment("length", lengthText, String.valueOf(declared), msg("seg.length"), Level.ERROR));
             if (cipher || !validUtf8(data)) {
                 check("LENGTH_MISMATCH", Level.ERROR, declared, actual);
@@ -272,6 +279,12 @@ public final class FrameExplainer {
             if (actual == declared) {
                 segments.add(new Segment("CRC", crcText, hex4(actual), msg("seg.crc"), Level.OK));
                 check("CRC_OK", Level.OK, hex4(actual));
+                return;
+            }
+            if (maskedPassword(data)) {
+                // 访问密码已打码：CRC 是按原密码算的，没法核对，不算错
+                segments.add(new Segment("CRC", crcText, null, msg("seg.crc"), Level.WARN));
+                check("CRC_PW_MASKED", Level.WARN, crcText);
                 return;
             }
             segments.add(new Segment("CRC", crcText, hex4(actual), msg("seg.crc"), Level.ERROR));
@@ -848,6 +861,11 @@ public final class FrameExplainer {
         int start = cp + CP_START.length();
         int end = Math.max(start, data.length - 2);
         return CP_START + HexFormat.of().withUpperCase().formatHex(data, start, end) + "&&";
+    }
+
+    /** 报文监视给的帧，访问密码打成了 ******（没有 dau:key 权限时）。 */
+    static boolean maskedPassword(byte[] data) {
+        return MASKED_PW.matcher(new String(data, StandardCharsets.ISO_8859_1)).find();
     }
 
     static String maskSecrets(String text) {

@@ -1,5 +1,6 @@
 package io.github.xiaowuiot.env.ai.assist;
 
+import io.github.xiaowuiot.env.ai.assist.anomaly.AnomalyService;
 import io.github.xiaowuiot.env.ai.assist.diagnosis.DiagnosisService;
 import io.github.xiaowuiot.env.ai.assist.frame.FrameExplainService;
 import io.github.xiaowuiot.env.core.common.ApiResponse;
@@ -33,6 +34,7 @@ public class AiAssistController {
     private final AssistGate gate;
     private final FrameExplainService frames;
     private final DiagnosisService diagnosis;
+    private final AnomalyService anomalies;
     private final DiagnosisStore store;
     private final DataScopes scopes;
 
@@ -67,6 +69,15 @@ public class AiAssistController {
     public ApiResponse<DiagnosisService.Result> diagnose(@PathVariable long dauId) {
         gate.requireEnabled();
         return ApiResponse.ok(diagnosis.diagnose(dauId));
+    }
+
+    @Operation(summary = "数据异常研判", description = "恒值、突变、标记、同站工况参数的相关性、现场机信息（3020）对照，"
+            + "给出仪器问题还是真实排放变化的倾向和依据；period 不填按时间跨度自动选；结果存档")
+    @PreAuthorize("hasAuthority('ai:use') and hasAuthority('data:view')")
+    @PostMapping("/anomaly")
+    public ApiResponse<AnomalyService.Result> anomaly(@RequestBody AnomalyService.Request req) {
+        gate.requireEnabled();
+        return ApiResponse.ok(anomalies.analyze(req));
     }
 
     /**

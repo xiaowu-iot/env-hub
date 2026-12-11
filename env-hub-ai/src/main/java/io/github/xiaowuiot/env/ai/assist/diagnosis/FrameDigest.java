@@ -31,6 +31,7 @@ import java.util.regex.Pattern;
  */
 public final class FrameDigest {
 
+    private static final String MASKED = "******";
     private static final Pattern PW = Pattern.compile("(?<![0-9A-Za-z])PW=([^;,&]*)");
     private static final DateTimeFormatter QN = DateTimeFormatter.ofPattern("uuuuMMddHHmmssSSS");
     /** 分包最后一包到了以后再等多久才算丢了（还在陆续到的不算） */
@@ -119,7 +120,8 @@ public final class FrameDigest {
                 unauth++;
                 lastUnauth = max(lastUnauth, f.time());
                 String pw = find(PW, f.frame());
-                if (pw != null && !passwordOk.test(pw)) {
+                // 打了码的（******）比不了，不算密码错
+                if (pw != null && !MASKED.equals(pw) && !passwordOk.test(pw)) {
                     pwBad++;
                 }
                 continue;

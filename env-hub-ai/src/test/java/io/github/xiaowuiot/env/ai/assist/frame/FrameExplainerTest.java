@@ -34,6 +34,20 @@ class FrameExplainerTest {
     }
 
     @Test
+    void maskedPasswordFromFrameMonitor() {
+        // 报文监视给没有密钥权限的人看的帧：PW 打成 ******，前端原样发来
+        FrameExplainer.Result six = explain(Hj212Format.frame(RTD).replace("PW=123456", "PW=******"));
+        assertThat(codes(six, Level.ERROR)).isEmpty();
+        assertThat(codes(six, Level.WARN)).containsExactly("CRC_PW_MASKED");
+        assertThat(codes(six, Level.OK)).contains("LENGTH_OK");
+        String four = Hj212Format.frame(RTD.replace("PW=123456", "PW=1234")).replace("PW=1234", "PW=******");
+        FrameExplainer.Result r = explain(four);
+        assertThat(codes(r, Level.ERROR)).isEmpty();
+        assertThat(codes(r, Level.WARN)).containsExactlyInAnyOrder("LENGTH_PW_MASKED", "CRC_PW_MASKED");
+        assertThat(r.segments()).extracting(FrameExplainer.Segment::name).contains("w01018-Rtd");
+    }
+
+    @Test
     void correctFrameHasNoProblems() {
         FrameExplainer.Result r = explain(Hj212Format.frame(RTD));
         assertThat(r.version()).isEqualTo("2025");
