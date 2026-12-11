@@ -16,6 +16,7 @@ import io.github.xiaowuiot.env.integration.forward.ForwardTypes.LinkMode;
 import io.github.xiaowuiot.env.integration.forward.ForwardTypes.Mode;
 import io.github.xiaowuiot.env.integration.forward.ForwardTypes.Status;
 import io.github.xiaowuiot.env.integration.support.OutboundGuard;
+import io.github.xiaowuiot.env.integration.support.ScopeGuard;
 import io.github.xiaowuiot.env.platform.common.DataScope;
 import io.github.xiaowuiot.env.platform.common.DbTimes;
 import io.github.xiaowuiot.env.platform.common.PageQuery;
@@ -47,6 +48,9 @@ import java.util.stream.Collectors;
  * <p>
  * 上级密码、密钥只写不读：存库前用 {@link SecretFields} 加密（附加认证数据绑定本行），接口只返回「有没有密码」和密钥指纹。
  * 绑定和队列按数据范围（数采仪所属站点的组织）过滤；上级平台本身是全局配置，不分组织。
+ * <p>
+ * 上级平台和绑定是全平台共用的配置：增删改、测试、重发、补发只允许不受数据范围限制的用户；
+ * 受限用户看不到上级平台列表，绑定、队列里也不带上级平台名称和错误信息（{@link ScopeGuard}）。
  */
 @Service
 @ConditionalOnHubRole(HubRole.INTEGRATION)
@@ -66,11 +70,12 @@ public class ForwardAdminService {
     private final JdbcTemplate jdbc;
     private final JsonMapper json;
     private final ObjectProvider<DataScopeResolver> scopes;
+    private final ScopeGuard global;
 
     public ForwardAdminService(ForwardTargetRepository targets, ForwardBindingRepository bindings,
                                ForwardService runtime, OutboxStore store, ForwardDevices devices, SecretFields secrets,
                                OutboundGuard guard, JdbcTemplate jdbc, JsonMapper json,
-                               ObjectProvider<DataScopeResolver> scopes) {
+                               ObjectProvider<DataScopeResolver> scopes, ScopeGuard global) {
         this.targets = targets;
         this.bindings = bindings;
         this.runtime = runtime;
@@ -81,6 +86,7 @@ public class ForwardAdminService {
         this.jdbc = jdbc;
         this.json = json;
         this.scopes = scopes;
+        this.global = global;
     }
 
     // ======================= 上级平台 =======================
@@ -119,17 +125,23 @@ public class ForwardAdminService {
                              @Size(max = 255) String remark) {
     }
 
+    /** 上级平台列表；受限用户看不到（返回空）。 */
     public List<TargetView> listTargets() {
+        if (!global.unrestricted()) {
+            return List.of();
+        }
         Map<Long, Long> bindingCount = bindingCounts();
         return targets.findAllByOrderByIdAsc().stream().map(t -> view(t, bindingCount.getOrDefault(t.getId(), 0L)))
                 .toList();
     }
 
     public TargetView getTarget(long id) {
+        global.requireUnrestricted();
         return view(target(id), bindingCounts().getOrDefault(id, 0L));
     }
 
     public TargetView createTarget(TargetForm form) {
+        global.requireUnrestricted();
         if (targets.existsByName(form.name().trim())) {
             throw new BizException(IntegrationError.NAME_EXISTS);
         }
@@ -141,6 +153,7 @@ public class ForwardAdminService {
     }
 
     public TargetView updateTarget(long id, TargetForm form) {
+        global.requireUnrestricted();
         ForwardTarget t = target(id);
         if (targets.existsByNameAndIdNot(form.name().trim(), id)) {
             throw new BizException(IntegrationError.NAME_EXISTS);
@@ -152,6 +165,7 @@ public class ForwardAdminService {
     }
 
     public void deleteTarget(long id) {
+        global.requireUnrestricted();
         ForwardTarget t = target(id);
         List<ForwardBinding> list = bindings.findByTargetId(id);
         bindings.deleteAll(list);
@@ -161,6 +175,7 @@ public class ForwardAdminService {
     }
 
     public LinkTester.Result test(long id) {
+        global.requireUnrestricted();
         return runtime.test(target(id));
     }
 
@@ -229,7 +244,11 @@ public class ForwardAdminService {
                           int linksTotal) {
     }
 
+    /** 汇总；链路名称和错误只给不受限用户，受限用户返回空。 */
     public List<Summary> summary() {
+        if (!global.unrestricted()) {
+            return List.of();
+        }
         List<Summary> out = new ArrayList<>();
         for (ForwardTarget t : targets.findAllByOrderByIdAsc()) {
             ForwardService.State s = runtime.state(t);
@@ -275,8 +294,7 @@ public class ForwardAdminService {
         List<ForwardBinding> list = targetId != null ? bindings.findByTargetId(targetId) : bindings.findAll();
         Map<Long, ForwardDevices.Dau> daus = devices.find(list.stream().map(ForwardBinding::getDauId)
                 .collect(Collectors.toSet()));
-        Map<Long, String> names = targets.findAll().stream()
-                .collect(Collectors.toMap(ForwardTarget::getId, ForwardTarget::getName));
+        Map<Long, String> names = targetNames();
         List<BindingView> out = new ArrayList<>();
         for (ForwardBinding b : list) {
             ForwardDevices.Dau d = daus.get(b.getDauId());
@@ -293,10 +311,11 @@ public class ForwardAdminService {
     public BindingView getBinding(long id) {
         ForwardBinding b = binding(id);
         ForwardDevices.Dau d = dau(b.getDauId());
-        return view(b, target(b.getTargetId()).getName(), d);
+        return view(b, global.unrestricted() ? target(b.getTargetId()).getName() : null, d);
     }
 
     public BindingView createBinding(BindingForm form) {
+        global.requireUnrestricted();
         ForwardTarget t = target(form.targetId());
         ForwardDevices.Dau d = dau(form.dauId());
         if (bindings.existsByTargetIdAndDauId(t.getId(), d.id())) {
@@ -313,6 +332,7 @@ public class ForwardAdminService {
     }
 
     public BindingView updateBinding(long id, BindingForm form) {
+        global.requireUnrestricted();
         ForwardBinding b = binding(id);
         if (!b.getTargetId().equals(form.targetId()) || !b.getDauId().equals(form.dauId())) {
             throw BizException.i18n(CommonError.BAD_REQUEST, "forward.form.bindingKeyChanged");
@@ -326,6 +346,7 @@ public class ForwardAdminService {
     }
 
     public void deleteBinding(long id) {
+        global.requireUnrestricted();
         ForwardBinding b = binding(id);
         dau(b.getDauId());
         bindings.delete(b);
@@ -487,7 +508,8 @@ public class ForwardAdminService {
                 rs.getLong("binding_id"), rs.getLong("dau_id"), rs.getString("mn"), rs.getString("site_name"),
                 rs.getString("upstream_mn"), rs.getString("cn"), rs.getString("data_type"),
                 DbTimes.get(rs, "data_time"), rs.getString("status"), rs.getInt("attempts"),
-                DbTimes.get(rs, "next_at"), rs.getString("last_error"), rs.getString("qn"), rs.getBoolean("refill"),
+                DbTimes.get(rs, "next_at"), scope.unrestricted() ? rs.getString("last_error") : null,
+                rs.getString("qn"), rs.getBoolean("refill"),
                 DbTimes.get(rs, "sent_at"), DbTimes.get(rs, "acked_at"), DbTimes.get(rs, "created_at")),
                 pageArgs.toArray());
         return new PageResult<>(items, total == null ? 0 : total, page.page(), page.size());
@@ -534,11 +556,13 @@ public class ForwardAdminService {
         ForwardDevices.Dau d = dau(r.dauId());
         OutboxView v = new OutboxView(r.id(), r.targetId(), targetNames().get(r.targetId()), r.bindingId(), r.dauId(),
                 r.mn(), d.siteName(), r.upstreamMn(), r.cn(), r.dataType().name(), r.dataTime(), r.status().name(),
-                r.attempts(), r.nextAt(), r.lastError(), r.qn(), r.refill(), r.sentAt(), r.ackedAt(), r.createdAt());
+                r.attempts(), r.nextAt(), global.unrestricted() ? r.lastError() : null, r.qn(), r.refill(), r.sentAt(),
+                r.ackedAt(), r.createdAt());
         return new OutboxDetail(v, r.frame(), r.deviceEncrypted());
     }
 
     public void retry(long id) {
+        global.requireUnrestricted();
         OutboxStore.Row r = store.find(id).orElseThrow(() -> new BizException(IntegrationError.FORWARD_OUTBOX_NOT_FOUND));
         dau(r.dauId());
         store.retry(id, Instant.now());
@@ -557,6 +581,7 @@ public class ForwardAdminService {
     }
 
     public ReplayResult replay(long targetId, ReplayForm form) {
+        global.requireUnrestricted();
         ForwardTarget t = target(targetId);
         if (t.modeEnum() == Mode.RAW) {
             throw new BizException(IntegrationError.FORWARD_REPLAY_RAW);
@@ -580,7 +605,11 @@ public class ForwardAdminService {
 
     // ======================= 工具 =======================
 
+    /** 上级平台名称；受限用户不给（空表）。 */
     private Map<Long, String> targetNames() {
+        if (!global.unrestricted()) {
+            return Map.of();
+        }
         return targets.findAll().stream().collect(Collectors.toMap(ForwardTarget::getId, ForwardTarget::getName));
     }
 

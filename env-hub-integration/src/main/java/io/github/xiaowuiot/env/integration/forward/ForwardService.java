@@ -19,10 +19,12 @@ import io.github.xiaowuiot.env.integration.forward.ForwardTypes.DataType;
 import io.github.xiaowuiot.env.integration.forward.ForwardTypes.Mode;
 import io.github.xiaowuiot.env.integration.support.Backoff;
 import io.github.xiaowuiot.env.integration.support.OutboundGuard;
+import io.github.xiaowuiot.env.integration.support.ScopeGuard;
 import io.netty.channel.EventLoopGroup;
 import io.netty.channel.MultiThreadIoEventLoopGroup;
 import io.netty.channel.nio.NioIoHandler;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.SmartLifecycle;
 import org.springframework.stereotype.Service;
 import tools.jackson.core.type.TypeReference;
@@ -92,10 +94,14 @@ public class ForwardService implements SmartLifecycle, LinkStatusProvider, Forwa
     private volatile ScheduledExecutorService maintenance;
     private volatile boolean running;
 
+    private final ObjectProvider<ScopeGuard> scopeGuard;
+
     public ForwardService(IntegrationProperties props, ForwardTargetRepository targets,
                           ForwardBindingRepository bindings, OutboxStore store, HistoryReader history,
                           ForwardDevices devices, SecretFields secrets, EventBus bus, OutboundGuard guard, Clock clock,
-                          ProtocolZone protocolZone, ZoneId hubZone, JsonMapper json) {
+                          ProtocolZone protocolZone, ZoneId hubZone, JsonMapper json,
+                          ObjectProvider<ScopeGuard> scopeGuard) {
+        this.scopeGuard = scopeGuard;
         this.props = props.getForward();
         this.targets = targets;
         this.bindings = bindings;
@@ -471,7 +477,7 @@ public class ForwardService implements SmartLifecycle, LinkStatusProvider, Forwa
             }
             out.add(new LinkStatus(CATEGORY, String.valueOf(t.getId()), t.getName(), s.linkState(), detail, s.since()));
         }
-        return out;
+        return ScopeGuard.forCaller(out, scopeGuard);
     }
 
     /** 连通测试：另建一条连接，2025 有绑定时发 9015 等 9013。 */

@@ -57,7 +57,17 @@ public interface OutboxStore {
 
     long countDead(Long targetId);
 
-    PageResult<DeadLetter> deadLetters(Long targetId, Instant from, Instant to, int page, int size);
+    default PageResult<DeadLetter> deadLetters(Long targetId, Instant from, Instant to, int page, int size) {
+        return deadLetters(targetId, from, to, page, size, null);
+    }
+
+    /**
+     * 死信，按组织过滤。
+     *
+     * @param orgIds 只要这些组织的站点的消息（没挂站点的不要）；null 表示不限
+     */
+    PageResult<DeadLetter> deadLetters(Long targetId, Instant from, Instant to, int page, int size,
+                                       Collection<Long> orgIds);
 
     /**
      * 投递日志（outbox 里的记录：待重发和死信），新的在前。
@@ -66,7 +76,17 @@ public interface OutboxStore {
      * @param from   落库时间不早于
      * @param to     落库时间早于
      */
-    PageResult<Record> page(Long targetId, String status, Instant from, Instant to, int page, int size);
+    default PageResult<Record> page(Long targetId, String status, Instant from, Instant to, int page, int size) {
+        return page(targetId, status, from, to, page, size, null);
+    }
+
+    /**
+     * 投递日志，按组织过滤。
+     *
+     * @param orgIds 只要这些组织的站点的消息（没挂站点的不要）；null 表示不限
+     */
+    PageResult<Record> page(Long targetId, String status, Instant from, Instant to, int page, int size,
+                            Collection<Long> orgIds);
 
     /** 单条死信重新投递：次数清零、立即到期。返回是否找到。 */
     boolean redeliver(long id, Instant now);

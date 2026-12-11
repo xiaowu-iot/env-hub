@@ -12,6 +12,7 @@ import io.github.xiaowuiot.env.integration.IntegrationError;
 import io.github.xiaowuiot.env.integration.IntegrationProperties;
 import io.github.xiaowuiot.env.integration.push.PushDtos.ReplayRequest;
 import io.github.xiaowuiot.env.integration.push.PushDtos.ReplayResult;
+import io.github.xiaowuiot.env.integration.support.ScopeGuard;
 import io.github.xiaowuiot.env.integration.support.SiteScope;
 import io.github.xiaowuiot.env.platform.data.store.DataTables;
 import io.github.xiaowuiot.env.platform.data.store.StatRow;
@@ -71,10 +72,12 @@ public class PushReplayService {
     private final JsonMapper json;
     private final IntegrationProperties props;
     private final Clock clock;
+    private final ScopeGuard scopes;
 
     public PushReplayService(PushSubscriptionRepository subscriptions, ObjectProvider<PushDispatcher> dispatcher,
                              ObjectProvider<DataTables> tables, ObjectProvider<OrgHierarchy> hierarchy,
-                             JdbcTemplate jdbc, JsonMapper json, IntegrationProperties props, Clock clock) {
+                             JdbcTemplate jdbc, JsonMapper json, IntegrationProperties props, Clock clock,
+                             ScopeGuard scopes) {
         this.subscriptions = subscriptions;
         this.dispatcher = dispatcher;
         this.tables = tables;
@@ -83,9 +86,12 @@ public class PushReplayService {
         this.json = json;
         this.props = props;
         this.clock = clock;
+        this.scopes = scopes;
     }
 
+    /** 补推是往全局目标推数据，只允许不受限用户。 */
     public ReplayResult replay(ReplayRequest request) {
+        scopes.requireUnrestricted();
         if (!request.end().isAfter(request.begin())) {
             throw BizException.badRequest(Messages.get("push.range.endAfterStart"));
         }
