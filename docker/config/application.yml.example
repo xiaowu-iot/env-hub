@@ -1,0 +1,19 @@
+# 容器里常改的几项。复制成同目录的 application.yml 生效；数据库连接在 compose.yaml 里配好了。
+# 完整的配置项和说明见仓库根目录的 config/application.yml.example。
+
+eh:
+  # 业务时区：按天统计、页面展示按它
+  zone: Asia/Shanghai
+  # 平台默认语言（zh-CN / en）：通知、导出、定时报告用它
+  locale: zh-CN
+  hj212:
+    # 未登记数采仪：AUTO_CREATE 自动建档 / PENDING 进待审核列表 / REJECT 拒绝
+    unknown-device: PENDING
+  platform:
+    security:
+      # 首次启动建 admin 用的密码；不填时随机生成，写在数据卷里的 initial-admin-password.txt
+      # （查看：docker compose -f docker/compose.yaml exec env-hub cat /app/data/initial-admin-password.txt）
+      # bootstrap-admin-password:
+  ai:
+    # AI 与 Agent 默认关闭；模型地址和 key 在后台配置
+    enabled: false

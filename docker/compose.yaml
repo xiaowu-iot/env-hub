@@ -1,0 +1,58 @@
+# 一键启动 env-hub（单节点，全部角色在一个容器里）+ MySQL 8。先在仓库根目录构建好 jar（见 docker/Dockerfile 开头），再：
+#   docker compose -f docker/compose.yaml up -d
+# 数据库密码用环境变量或同目录的 .env 文件改：EH_DB_PASSWORD、EH_DB_ROOT_PASSWORD。
+# 部署配置写在 docker/config/application.yml（参考仓库根目录的 config/application.yml.example）。
+
+name: env-hub
+
+services:
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: env_hub
+      MYSQL_USER: env_hub
+      MYSQL_PASSWORD: ${EH_DB_PASSWORD:-change-me}
+      MYSQL_ROOT_PASSWORD: ${EH_DB_ROOT_PASSWORD:-change-me-too}
+      TZ: UTC
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_0900_ai_ci", "--max-connections=500"]
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uenv_hub", "-p${EH_DB_PASSWORD:-change-me}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  env-hub:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    image: env-hub:latest
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      # 时间列一律按 UTC 存，连接的会话时区固定成 UTC
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/env_hub?useUnicode=true&characterEncoding=utf8&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true&rewriteBatchedStatements=true
+      SPRING_DATASOURCE_USERNAME: env_hub
+      SPRING_DATASOURCE_PASSWORD: ${EH_DB_PASSWORD:-change-me}
+    ports:
+      - "8087:8087"   # Web：后台、接口、WebSocket、开放接口、MCP
+      - "9212:9212"   # HJ 212 数采仪接入
+    volumes:
+      - eh-data:/app/data
+      - eh-logs:/app/logs
+      - ./config:/app/config:ro
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8087/actuator/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
+
+volumes:
+  mysql-data:
+  eh-data:
+  eh-logs:

@@ -6,3 +6,4 @@ target/
 /data/
 /logs/
 /config/application.yml
+/docker/config/application.yml
