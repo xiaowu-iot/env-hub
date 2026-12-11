@@ -119,7 +119,10 @@ public sealed interface HubEvent {
         }
     }
 
-    /** 2013 / 2021 / 2041 / 2052 / 2062 / 2081 / 2111 和工况、用电实时数据，按 CN 区分。 */
+    /**
+     * 2013 / 2021 / 2041 / 2052 / 2062 / 2081 / 2111 和工况、用电实时数据，按 CN 区分。
+     * 报文里不属于因子的参数（如 2081 的 RestartTime）放在空编码下：{@code {"": {"RestartTime": "..."}}}。
+     */
     record OtherDataReported(DeviceRef device, String version, String cn, Instant dataTime, boolean refill,
                              Map<String, Map<String, String>> values, Instant occurredAt) implements DeviceEvent {
         public OtherDataReported {
@@ -134,7 +137,8 @@ public sealed interface HubEvent {
     /**
      * 现场机信息 3020（日志 / 状态 / 参数）和设备唯一标识 3019。
      *
-     * @param values 因子或设备编码 → InfoId → 值；日志 {@code //...//} 原样保留
+     * @param values 3020：监测因子（PolId，没有时为空编码）→ InfoId → 值；3019：因子 → SN → 设备唯一标识；
+     *               日志 {@code //...//} 原样保留
      */
     record SiteInfoReported(DeviceRef device, String version, String cn, Instant dataTime,
                             Map<String, Map<String, String>> values, Instant occurredAt) implements DeviceEvent {

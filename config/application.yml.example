@@ -53,6 +53,11 @@ eh:
     # 附录 H 多媒体文件、VOCs 谱图上传（HTTP）端口
     port: 9213
 
+  data:
+    # 实时数据、分钟数据保留天数：按月分表，整月都过期的表直接删除；0 表示不清理。小时、日数据不清理
+    rtd-retention-days: 90
+    minute-retention-days: 400
+
   platform:
     security:
       # 不填时首次启动自动生成并保存在 {data-dir}/keys/jwt.key；集群部署时各节点要用同一个

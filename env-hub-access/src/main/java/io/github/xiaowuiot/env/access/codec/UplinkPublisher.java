@@ -17,6 +17,8 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
@@ -90,16 +92,55 @@ public final class UplinkPublisher implements Hj212Server.Listener {
             case Hj212Commands.SECRET_KEY -> new HubEvent.KeyEvent(device, HubEvent.KeyAction.REQUESTED,
                     p.getParam("SKCreateTime"), null, now);
             default -> {
+                if (Hj212Commands.GET_INFO.equals(cn)) {
+                    yield new HubEvent.SiteInfoReported(device, version, cn, dataTime, infoByPolId(p), now);
+                }
                 if (SITE_INFO.contains(cn)) {
                     yield new HubEvent.SiteInfoReported(device, version, cn, dataTime, p.getFactors(), now);
                 }
                 if (cn.length() == 4 && cn.charAt(0) == '2') {
-                    yield new HubEvent.OtherDataReported(device, version, cn, dataTime, p.isRefill(), p.getFactors(),
-                            now);
+                    yield new HubEvent.OtherDataReported(device, version, cn, dataTime, p.isRefill(),
+                            withParams(p), now);
                 }
                 yield null;
             }
         };
+    }
+
+    /**
+     * 3020 现场机信息按「监测因子（PolId）→ InfoId → 值」组织：同一包里 PolId 后面的 i 编码都属于这个因子，
+     * 没有 PolId 的（数采仪、辅助设备的信息）放在空编码下。
+     */
+    static Map<String, Map<String, String>> infoByPolId(Hj212Packet p) {
+        Map<String, Map<String, String>> out = new LinkedHashMap<>();
+        String pol = "";
+        for (Hj212Packet.Item it : p.getItems()) {
+            if (it.code() == null) {
+                if ("PolId".equals(it.field())) {
+                    pol = it.value() == null ? "" : it.value();
+                }
+                continue;
+            }
+            if ("Info".equals(it.field())) {
+                out.computeIfAbsent(pol, k -> new LinkedHashMap<>()).put(it.code(), it.value());
+            }
+        }
+        return out;
+    }
+
+    /**
+     * 其他数据：因子照常，报文里不属于因子的参数（如 2081 的 RestartTime）放在空编码下；DataTime 已经单独给出，不重复放。
+     */
+    static Map<String, Map<String, String>> withParams(Hj212Packet p) {
+        Map<String, String> params = new LinkedHashMap<>(p.getParams());
+        params.remove("DataTime");
+        if (params.isEmpty()) {
+            return p.getFactors();
+        }
+        Map<String, Map<String, String>> out = new LinkedHashMap<>();
+        out.put("", params);
+        out.putAll(p.getFactors());
+        return out;
     }
 
     private static HubEvent stat(DeviceRef device, String version, Hj212Packet p, HubEvent.Period period,
