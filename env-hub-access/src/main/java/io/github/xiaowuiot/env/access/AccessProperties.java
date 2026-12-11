@@ -34,8 +34,70 @@ public class AccessProperties {
     /** 连接多久没有收到任何报文判定断线。 */
     private Duration idleTimeout = Duration.ofMinutes(10);
 
-    /** 每台数采仪在内存里保留最近多少帧收发的报文（报文监视），0 表示不保留。 */
+    /** 接入端口最多同时有多少条连接，超过的新连接直接断开；0 表示不限。 */
+    private int maxConnections = 20_000;
+
+    /**
+     * 同一个远端 IP 最多同时有多少条连接，0 表示不限（默认）。物联网卡走运营商专网时很多台共用一个出口 IP，
+     * 设之前先看现场的出口情况。
+     */
+    private int maxConnectionsPerIp = 0;
+
+    /** 同一个 MN 最多同时保留多少条连接，再上来的挤掉最久没有报文的那条；0 表示不限。 */
+    private int maxConnectionsPerMn = 8;
+
+    /**
+     * 连上之后多久还没有一帧通过密码校验（也没有发联网激活请求 1001）就断开，0 表示不限。
+     * 正常的数采仪连上就发数据或心跳，默认 60 秒很宽松。
+     */
+    private Duration authTimeout = Duration.ofSeconds(60);
+
+    /**
+     * 一条连接上最多报几个不同的硬件序号（联网激活 1001，MN 为空、不校验密码），超了断开；0 表示不限。
+     * 一台没激活的数采仪一条连接只有一个硬件序号。
+     */
+    private int maxHardwareSnPerConnection = 2;
+
+    /** 待激活列表最多记多少个硬件序号，满了新的不再记（已有的照常更新）；0 表示不限。 */
+    private int maxPendingActivations = 10_000;
+
+    /**
+     * 一条连接上最多出现几个不同的未登记 MN（密码校验没通过、台账里没有），超了断开；0 表示不限。
+     * 一台数采仪一条连接只用一个 MN。
+     */
+    private int maxUnknownMnPerConnection = 2;
+
+    /** 自动建档（AUTO_CREATE）每分钟最多建几台，超了的这一帧按未登记处理；0 表示不限。 */
+    private int autoCreatePerMinute = 60;
+
+    /** 自动建档最多建到多少台（按台账里自动建档的数采仪算），满了不再自动建；0 表示不限。 */
+    private int maxAutoCreated = 10_000;
+
+    /**
+     * 档案、密钥没进缓存时触发查库，所有连接合计每秒最多多少次（每条连接另有每秒 2 次的限制）；0 表示不限。
+     * 重启后成千上万台同时重连也只是排队慢慢加载，查不到的这一帧先不收，现场机会重发。
+     */
+    private int profileLoadsPerSecond = 200;
+
+    /**
+     * 上行数据的 DataTime 最多允许比收到时间晚多少（未来时间），超了不入库、计数、记到设备状态（时钟异常）；0 表示不查。
+     * 现场机时钟比服务器快几分钟很常见，默认 10 分钟。
+     */
+    private Duration dataTimeFutureTolerance = Duration.ofMinutes(10);
+
+    /**
+     * 上行数据的 DataTime 最早允许到多久以前，更早的同样不入库（补传、补采的历史数据都在这个范围里）；0 表示不查。默认约 5 年。
+     */
+    private Duration dataTimeMaxAge = Duration.ofDays(1826);
+
+    /** 每台数采仪在内存里保留最近多少帧收发的报文（报文监视），0 表示不保留，最多 1000。 */
     private int recentFrames = 200;
+
+    /** 报文监视全部设备合计最多占多少内存（估算），超了按最久没有报文的整台淘汰；0 表示不限。 */
+    private org.springframework.util.unit.DataSize recentFramesMaxBytes = org.springframework.util.unit.DataSize.ofMegabytes(256);
+
+    /** 报文监视里单帧最多存多少个字符（界面本来就截断显示，完整原文用临时抓包看）。 */
+    private int recentFrameMaxChars = 2048;
 
     /** 临时抓包抓到的报文保留多久（从抓包结束算起）。 */
     private Duration rawCaptureRetention = Duration.ofHours(24);

@@ -11,9 +11,6 @@ eh:
   hj212:
     # 数采仪接入端口
     port: 9212
-  media:
-    # 附录 H 文件上传（HTTP）端口
-    port: 9213
 
 server:
   port: 8087
@@ -39,7 +36,9 @@ spring:
   lifecycle:
     timeout-per-shutdown-phase: 20s
   datasource:
-    url: jdbc:h2:file:${eh.data-dir}/db/env-hub;MODE=MySQL;DATABASE_TO_LOWER=TRUE;CASE_INSENSITIVE_IDENTIFIERS=TRUE;AUTO_SERVER=TRUE
+    # 不带 AUTO_SERVER=TRUE：它会在所有网卡上开一个 H2 TCP 端口（单进程部署用不到）。要用外部工具看库时先停服务，
+    # 或者临时加上、看完去掉
+    url: jdbc:h2:file:${eh.data-dir}/db/env-hub;MODE=MySQL;DATABASE_TO_LOWER=TRUE;CASE_INSENSITIVE_IDENTIFIERS=TRUE
     username: sa
     password: ""
     hikari:

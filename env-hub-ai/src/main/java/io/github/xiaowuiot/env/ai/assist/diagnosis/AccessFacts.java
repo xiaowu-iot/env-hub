@@ -42,11 +42,22 @@ public record AccessFacts(long dauId, String mn, String status, String registere
     /**
      * @param clockOffsetMs   1011 回的现场机时间减平台时间（毫秒）
      * @param decryptFailedAt 最近一次收到解不开的密文
+     * @param clockAnomalyAt  最近一次上行数据的 DataTime 超出合理范围（没入库）的收到时间
+     * @param clockAnomalyValue 那条数据的 DataTime
      */
     public record StateFacts(boolean online, int connections, Instant lastSeen, Instant connectedAt, String remoteAddr,
                              String protocolVersion, boolean encrypted, Instant lastRtdAt, Instant lastMinuteAt,
                              Instant lastHourAt, Instant lastDayAt, Instant bootAt, Long clockOffsetMs,
-                             Instant decryptFailedAt) {
+                             Instant decryptFailedAt, Instant clockAnomalyAt, String clockAnomalyValue) {
+
+        /** 不带时钟异常的（没有这两列的老数据、测试）。 */
+        public StateFacts(boolean online, int connections, Instant lastSeen, Instant connectedAt, String remoteAddr,
+                          String protocolVersion, boolean encrypted, Instant lastRtdAt, Instant lastMinuteAt,
+                          Instant lastHourAt, Instant lastDayAt, Instant bootAt, Long clockOffsetMs,
+                          Instant decryptFailedAt) {
+            this(online, connections, lastSeen, connectedAt, remoteAddr, protocolVersion, encrypted, lastRtdAt,
+                    lastMinuteAt, lastHourAt, lastDayAt, bootAt, clockOffsetMs, decryptFailedAt, null, null);
+        }
     }
 
     /** @param updatedAt 这一行最后改动的时间（换钥、重置） */

@@ -18,6 +18,7 @@ eh:
 
   # 没开 platform 角色的进程（只跑 access）没有登录和权限点：接入管理接口 /api/v1/access/** 要带请求头
   # X-Admin-Token，值等于这里；不配置时这些接口一律拒绝。开了 platform 角色时走平台登录，不用这一项
+  # 同一个令牌也保护这类节点上的监控 /actuator/**（health 除外）和接口文档；短于 32 个字符启动时会打警告
   # access:
   #   admin-token: 换成足够长的随机串
 
@@ -29,11 +30,40 @@ eh:
     # 接收上限固定：数据段最长 9999 字节（长度字段 4 位），超过标准 1024 字节的照收并记异常；
     # CRC 错的帧丢弃、计数，在报文监视里能看到
     # 未登记数采仪：AUTO_CREATE 自动建档 / PENDING 进待审核列表 / REJECT 拒绝。后台系统设置里改过的以页面为准
+    # AUTO_CREATE 谁连上来都给建档，只适合内网或调试；公网部署用 PENDING（默认）或 REJECT
     unknown-device: PENDING
     # 连接多久没有收到任何报文判定断线
     # idle-timeout: 10m
-    # 每台数采仪在内存里保留最近多少帧收发的报文（报文监视），0 表示不保留
+    # ---- 接入端口的防护上限：默认值对正常现场足够宽松，一般不用改 ----
+    # 最多同时多少条连接（超了新连接直接断开），0 表示不限
+    max-connections: 20000
+    # 同一远端 IP 最多多少条连接，0 表示不限。物联网卡走运营商专网（APN）时很多台共用一个出口 IP，设之前先看现场
+    max-connections-per-ip: 0
+    # 同一 MN 最多保留多少条连接，再上来的挤掉最久没有报文的那条；0 表示不限
+    max-connections-per-mn: 8
+    # 连上之后多久还没有一帧通过密码校验（也没发联网激活 1001）就断开，0 表示不限
+    auth-timeout: 60s
+    # 一条连接上最多报几个不同的硬件序号（联网激活 1001 不校验密码），超了断开；0 表示不限
+    max-hardware-sn-per-connection: 2
+    # 待激活列表最多记多少个硬件序号，满了新的不记；0 表示不限
+    max-pending-activations: 10000
+    # 一条连接上最多出现几个不同的未登记 MN，超了断开；0 表示不限
+    max-unknown-mn-per-connection: 2
+    # 自动建档（AUTO_CREATE）每分钟最多建几台、最多建到多少台；0 表示不限
+    auto-create-per-minute: 60
+    max-auto-created: 10000
+    # 档案、密钥没进缓存时触发查库，所有连接合计每秒最多几次（每条连接另限每秒 2 次）；0 表示不限
+    profile-loads-per-second: 200
+    # 上行数据 DataTime 的合理范围：比收到时间晚超过 data-time-future-tolerance（未来时间）、或早于 data-time-max-age 的
+    # 不入库，计数并记到设备状态（时钟异常，诊断里提示校时）；0 表示那一侧不查。补传、补采的历史数据都在范围内
+    data-time-future-tolerance: 10m
+    data-time-max-age: 1826d
+    # 每台数采仪在内存里保留最近多少帧收发的报文（报文监视），0 表示不保留，最多 1000
     recent-frames: 200
+    # 报文监视全部设备合计最多占多少内存（估算），超了按最久没有报文的整台淘汰；0 表示不限
+    recent-frames-max-bytes: 256MB
+    # 报文监视里单帧最多存多少个字符（完整原文用临时抓包看）
+    recent-frame-max-chars: 2048
     # 临时抓包抓到的报文保留多久（从抓包结束算起）
     raw-capture-retention: 24h
     # 命令收到 9011 之后多久没有回包或执行结果算超时（下发时没指定超时用它）

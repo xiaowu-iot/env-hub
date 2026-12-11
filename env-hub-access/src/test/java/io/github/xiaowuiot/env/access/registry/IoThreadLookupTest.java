@@ -152,6 +152,46 @@ class IoThreadLookupTest {
         ch.finishAndReleaseAll();
     }
 
+    /** 随机 MN 刷进来：所有连接合计每秒只触发有限次查库，超过的直接放过去；不合法的 MN 不查库 */
+    @Test
+    void gateHasGlobalLoadLimitAndSkipsInvalidMns() {
+        AtomicInteger loads = new AtomicInteger();
+        ProfileGate gate = new ProfileGate(mn -> false, mn -> {
+            loads.incrementAndGet();
+            return new CompletableFuture<>();
+        }, 5);
+        List<EmbeddedChannel> channels = new ArrayList<>();
+        AtomicInteger passed = new AtomicInteger();
+        for (int i = 0; i < 50; i++) {
+            EmbeddedChannel ch = new EmbeddedChannel();
+            ch.pipeline().addLast(ProfileGate.FRAME_DECODER, new ChannelInboundHandlerAdapter());
+            ch.pipeline().addLast("sink", new ChannelInboundHandlerAdapter() {
+                @Override
+                public void channelRead(ChannelHandlerContext ctx, Object msg) {
+                    passed.incrementAndGet();
+                    ((ByteBuf) msg).release();
+                }
+            });
+            gate.install(ch);
+            ch.writeInbound(Unpooled.copiedBuffer("##0100QN=1;ST=32;CN=2011;PW=1;MN=R" + i + ";Flag=5;CP=&&&&0000",
+                    StandardCharsets.US_ASCII));
+            channels.add(ch);
+        }
+        // 一秒的窗口可能刚好跨过去一次
+        assertThat(loads.get()).isBetween(5, 10);
+        assertThat(passed.get()).isEqualTo(50 - loads.get());
+        assertThat(gate.throttled()).isEqualTo(50 - loads.get());
+        int before = loads.get();
+        EmbeddedChannel bad = new EmbeddedChannel();
+        bad.pipeline().addLast(ProfileGate.FRAME_DECODER, new ChannelInboundHandlerAdapter());
+        gate.install(bad);
+        bad.writeInbound(Unpooled.copiedBuffer("##0100QN=1;ST=32;CN=2011;PW=1;MN=AAAAAAAAAAAAAAAAAAAAAAAAAAAAA;Flag=5;CP=&&&&0000",
+                StandardCharsets.US_ASCII));
+        assertThat(loads.get()).isEqualTo(before);
+        channels.forEach(EmbeddedChannel::finishAndReleaseAll);
+        bad.finishAndReleaseAll();
+    }
+
     private static ByteBuf frame(String qn) {
         return Unpooled.copiedBuffer("##0100QN=" + qn + ";ST=32;CN=2011;PW=123456;MN=" + MN + ";Flag=5;CP=&&&&0000",
                 StandardCharsets.US_ASCII);

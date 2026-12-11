@@ -8,7 +8,9 @@ import io.github.xiaowuiot.env.access.crypto.VaultKeyLookup;
 import io.github.xiaowuiot.env.access.registry.DeviceProfile;
 import io.github.xiaowuiot.env.access.raw.FrameTap;
 import io.github.xiaowuiot.env.access.registry.DeviceStore;
+import io.github.xiaowuiot.env.access.registry.Mns;
 import io.github.xiaowuiot.env.access.registry.ProfileGate;
+import io.github.xiaowuiot.env.access.session.ConnectionGuard;
 import io.github.xiaowuiot.env.access.session.MultiSessionManager;
 import io.github.xiaowuiot.env.core.common.Addresses;
 import io.github.xiaowuiot.env.core.config.RuntimeSettings;
@@ -56,6 +58,10 @@ public final class Hj212AccessService implements SmartLifecycle {
     private static final AttributeKey<String> CLOSE_REASON = AttributeKey.valueOf("iot.closeReason");
     private static final RateLimitedLog UNKNOWN_FULL_LOG = new RateLimitedLog(
             org.slf4j.LoggerFactory.getLogger(Hj212AccessService.class), 60_000);
+    private static final RateLimitedLog REJECT_LOG = new RateLimitedLog(
+            org.slf4j.LoggerFactory.getLogger(Hj212AccessService.class), 10_000);
+    private static final RateLimitedLog AUTO_CREATE_LOG = new RateLimitedLog(
+            org.slf4j.LoggerFactory.getLogger(Hj212AccessService.class), 60_000);
 
     private final AccessProperties props;
     private final EventBus bus;
@@ -64,7 +70,9 @@ public final class Hj212AccessService implements SmartLifecycle {
     private final ActivationService activation;
     private final Optional<RuntimeSettings> settings;
     private final Clock clock;
-    private final MultiSessionManager sessions = new MultiSessionManager();
+    private final MultiSessionManager sessions;
+    private final ConnectionGuard guard;
+    private final io.github.xiaowuiot.env.access.store.LoadLimiter autoCreateLimiter;
     private final UplinkPublisher uplink;
     private final Hj212Server server;
     private volatile boolean running;
@@ -92,6 +100,10 @@ public final class Hj212AccessService implements SmartLifecycle {
         this.settings = settings;
         this.clock = clock;
         this.uplink = new UplinkPublisher(bus, registry, zone, clock, meters);
+        uplink.dataTimeRange(props.getDataTimeFutureTolerance(), props.getDataTimeMaxAge());
+        this.sessions = new MultiSessionManager(props.getMaxConnectionsPerMn());
+        this.guard = new ConnectionGuard(props.getAuthTimeout(), props.getMaxHardwareSnPerConnection());
+        this.autoCreateLimiter = new io.github.xiaowuiot.env.access.store.LoadLimiter(props.getAutoCreatePerMinute(), 60_000);
         this.server = Hj212Server.builder()
                 .port(props.getPort())
                 .idleSeconds((int) Math.max(30, props.getIdleTimeout().toSeconds()))
@@ -104,6 +116,11 @@ public final class Hj212AccessService implements SmartLifecycle {
         if (props.getBindAddress() != null && !props.getBindAddress().isBlank()) {
             server.getTcpServer().setBindAddress(props.getBindAddress().trim());
         }
+        // 公网端口：总连接数、单 IP 连接数有上限（ConnectionLimiter 在流水线最前面，超了直接断开）
+        server.getTcpServer().setConnectionLimits(Math.max(0, props.getMaxConnections()),
+                Math.max(0, props.getMaxConnectionsPerIp()));
+        // 协议库自带的原始报文记录用不到（报文监视是 FrameTap / RecentFrames），还会在内存里留一份带明文 PW 的原文
+        server.getTcpServer().setRawRecording(false);
         server.getCommandSender().setKeyEvents(this::onKeyChanged);
         activation.attach(server::getCommandSender);
         sessions.addSessionListener(new MultiSessionManager.Listener() {
@@ -123,6 +140,7 @@ public final class Hj212AccessService implements SmartLifecycle {
         sessions.addListener(new SessionListener() {
             @Override
             public void onConnect(String protocol, Channel channel) {
+                guard.install(channel);
                 if (tap != null) {
                     tap.install(channel);
                 }
@@ -150,6 +168,17 @@ public final class Hj212AccessService implements SmartLifecycle {
                         .count()).tag("version", v).register(meters);
             }
             Gauge.builder("eh.access.connections", sessions, MultiSessionManager::size).register(meters);
+            io.github.xiaowuiot.protocol.codec.server.ConnectionLimiter limiter = server.getTcpServer().getLimiter();
+            if (limiter != null) {
+                Gauge.builder("eh.access.tcp.connections", limiter,
+                        io.github.xiaowuiot.protocol.codec.server.ConnectionLimiter::connections).register(meters);
+                io.micrometer.core.instrument.FunctionCounter.builder("eh.access.connections.rejected", limiter,
+                        io.github.xiaowuiot.protocol.codec.server.ConnectionLimiter::rejected).register(meters);
+            }
+            io.micrometer.core.instrument.FunctionCounter.builder("eh.access.auth.timeouts", guard,
+                    ConnectionGuard::authTimeouts).register(meters);
+            io.micrometer.core.instrument.FunctionCounter.builder("eh.access.connections.kicked", guard,
+                    ConnectionGuard::kicked).register(meters);
         }
     }
 
@@ -198,6 +227,10 @@ public final class Hj212AccessService implements SmartLifecycle {
 
     /** 在 IO 线程上调用：只读内存（{@link io.github.xiaowuiot.env.access.registry.ProfileGate} 已经把档案查好）。 */
     private boolean checkPassword(String mn, String pw) {
+        if (!Mns.valid(mn)) {
+            // 超长、带怪字符的 MN：不查库、不建档，按未通过处理（onRejected 里断开）
+            return false;
+        }
         Optional<DeviceProfile> p = registry.find(mn);
         if (p.isPresent()) {
             return !p.get().disabled() && p.get().passwordMatches(pw);
@@ -207,6 +240,15 @@ public final class Hj212AccessService implements SmartLifecycle {
             return false;
         }
         if (unknownDevicePolicy() == UnknownDevicePolicy.AUTO_CREATE) {
+            if (ConnectionGuard.currentSession() != null) {
+                // 这条连接已经以别的 MN 上线了：协议库只认第一个 MN，这一帧随后会被丢掉，不能先给它建档
+                return false;
+            }
+            if (!autoCreateAllowed()) {
+                AUTO_CREATE_LOG.warn("自动建档超过上限（每分钟 " + props.getAutoCreatePerMinute() + " 台、最多 "
+                        + props.getMaxAutoCreated() + " 台），按未登记处理", mn, null);
+                return false;
+            }
             // 内存里先建好，写库交给写库线程
             registry.autoCreate(mn, pw);
             log.info("未登记的数采仪 {} 按策略自动建档", mn);
@@ -215,8 +257,21 @@ public final class Hj212AccessService implements SmartLifecycle {
         return false;
     }
 
-    /** 密码校验没通过：未登记的记进列表、发事件（每条连接一次），拒绝策略还要断开连接；停用的断开。 */
+    private boolean autoCreateAllowed() {
+        int max = props.getMaxAutoCreated();
+        return (max <= 0 || registry.autoCreatedCount() < max) && autoCreateLimiter.tryAcquire();
+    }
+
+    /**
+     * 密码校验没通过：未登记的记进列表、发事件（每个 MN 第一次出现时），拒绝策略还要断开连接；停用的断开；
+     * MN 不合法、一条连接上换着好几个未登记 MN 的断开。
+     */
     private void onRejected(Channel channel, String mn) {
+        if (mn != null && !Mns.valid(mn)) {
+            REJECT_LOG.warn("MN 不合法（超过 24 位或带非法字符），断开", Addresses.format(channel.remoteAddress()), null);
+            guard.kick(channel, "MN 不合法");
+            return;
+        }
         if (mn != null && !registry.known(mn)) {
             // 档案还没查到（查库限流了）：不知道是密码错还是没登记，先不记
             return;
@@ -229,11 +284,18 @@ public final class Hj212AccessService implements SmartLifecycle {
             return;
         }
         if (mn == null || profile.isPresent()) {
-            log.warn("数采仪 {} 密码错误，来自 {}", mn, Addresses.format(channel.remoteAddress()));
+            REJECT_LOG.warn("数采仪密码错误", mn + "，来自 " + Addresses.format(channel.remoteAddress()), null);
             return;
         }
         UnknownDevicePolicy policy = unknownDevicePolicy();
         String remote = Addresses.format(channel.remoteAddress());
+        if (!ConnectionGuard.noteUnknownMn(channel, mn, props.getMaxUnknownMnPerConnection())) {
+            // 一台数采仪一条连接只用一个 MN：换着未登记 MN 发的连接断开，免得把待审核列表、事件刷满
+            REJECT_LOG.warn("一条连接上出现的未登记 MN 超过 " + props.getMaxUnknownMnPerConnection() + " 个，断开", remote,
+                    null);
+            guard.kick(channel, "未登记的 MN 过多");
+            return;
+        }
         if (!registry.acceptsUnknown(mn)) {
             // 待审核列表满了：多半是有人换着 MN 刷，不再记录、不再发事件
             UNKNOWN_FULL_LOG.warn("待审核列表已满（" + DeviceStore.MAX_PENDING + "），未登记的数采仪不再记录",
@@ -245,8 +307,12 @@ public final class Hj212AccessService implements SmartLifecycle {
             return;
         }
         boolean first = registry.seenUnknown(mn, remote, policy.name(), channel.attr(FrameTap.LAST_FRAME).get());
-        log.info("未登记的数采仪 {}（{}），按策略 {} 处理{}", mn, remote, policy, first ? "" : "（再次出现）");
-        bus.publish(new HubEvent.UnknownDeviceSeen(DeviceRef.unregistered(mn), remote, policy.name(), clock.instant()));
+        if (first) {
+            // 日志和事件只在这个 MN 第一次出现时发（再次出现只在列表里累计次数），换着 MN 刷也刷不出事件洪水
+            log.info("未登记的数采仪 {}（{}），按策略 {} 处理", mn, remote, policy);
+            bus.publish(new HubEvent.UnknownDeviceSeen(DeviceRef.unregistered(mn), remote, policy.name(),
+                    clock.instant()));
+        }
         if (policy == UnknownDevicePolicy.REJECT) {
             channel.attr(CLOSE_REASON).setIfAbsent("未登记，按策略拒绝");
             channel.close();
@@ -269,6 +335,11 @@ public final class Hj212AccessService implements SmartLifecycle {
      */
     public void onKeyRequest(BiConsumer<Session, Hj212Packet> handler) {
         uplink.onKeyRequest(handler);
+    }
+
+    /** 上行数据的 DataTime 不合理、没有入库时回调（IO 线程上），设备状态据此记时钟异常。 */
+    public void onClockAnomaly(Consumer<UplinkPublisher.ClockAnomaly> listener) {
+        uplink.onClockAnomaly(listener);
     }
 
     /** 上行统计数据归哪条命令（命令网关按命令跟踪提供），归上的在 DATA_STAT 事件里带命令 ID。 */

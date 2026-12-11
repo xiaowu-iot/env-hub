@@ -97,4 +97,48 @@ class JdbcDeviceStoreTest {
             assertThat(inserted).containsExactly(good.substring(0, 24));
         }
     }
+
+    /** 待激活：列表有上限（满了新硬件序号不记，已有的照常），同一硬件序号反复发的攒着、每批只写一次 */
+    @Test
+    void activationsAreCappedAndBatched() {
+        List<Object[]> writes = new java.util.concurrent.CopyOnWriteArrayList<>();
+        JdbcTemplate jdbc = new JdbcTemplate() {
+            @Override
+            public <T> List<T> queryForList(String sql, Class<T> elementType) {
+                return List.of();
+            }
+
+            @Override
+            public int update(String sql, Object... args) {
+                if (sql.contains("ACTIVATION")) {
+                    writes.add(args);
+                }
+                return sql.startsWith("update") ? 1 : 0;
+            }
+        };
+        try (AsyncWriter writer = new AsyncWriter("test-db");
+             JdbcDeviceStore store = new JdbcDeviceStore(jdbc, new SecretFields(new MasterKeyCipher(dir.resolve("master.key"))),
+                     Clock.systemUTC(), writer)) {
+            store.setMaxPendingActivations(2);
+            for (int i = 0; i < 100; i++) {
+                assertThat(store.activationRequested(candidate("HW1"))).isTrue();
+            }
+            assertThat(store.activationRequested(candidate("HW2"))).isTrue();
+            assertThat(store.activationRequested(candidate("HW3"))).isFalse();
+            assertThat(store.activationRequested(candidate("HW1"))).isTrue();
+            store.flushSeen();
+            writer.flush();
+            // 每个硬件序号一条 update，次数累加
+            assertThat(writes).hasSize(2);
+            assertThat(writes).anySatisfy(a -> {
+                assertThat(a[a.length - 1]).isEqualTo("HW1");
+                assertThat(a[6]).isEqualTo(101L);
+            });
+        }
+    }
+
+    private static io.github.xiaowuiot.env.core.command.CommandGateway.ActivationCandidate candidate(String sn) {
+        return new io.github.xiaowuiot.env.core.command.CommandGateway.ActivationCandidate("c1", sn, null, List.of(),
+                "2025", "127.0.0.1:1", Instant.now());
+    }
 }

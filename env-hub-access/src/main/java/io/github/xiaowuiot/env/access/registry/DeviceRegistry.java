@@ -90,6 +90,11 @@ public class DeviceRegistry implements DeviceStore {
     }
 
     @Override
+    public int autoCreatedCount() {
+        return (int) devices.values().stream().filter(DeviceProfile::autoCreated).count();
+    }
+
+    @Override
     public boolean acceptsUnknown(String mn) {
         return pending.containsKey(mn) || pending.size() < MAX_PENDING;
     }

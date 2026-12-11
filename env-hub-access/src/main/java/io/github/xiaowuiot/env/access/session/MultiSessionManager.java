@@ -31,8 +31,21 @@ public class MultiSessionManager extends SessionManager {
         void onOffline(Session session);
     }
 
+    private static final io.github.xiaowuiot.protocol.codec.util.RateLimitedLog SPREAD_LOG =
+            new io.github.xiaowuiot.protocol.codec.util.RateLimitedLog(org.slf4j.LoggerFactory.getLogger(MultiSessionManager.class), 60_000);
+
     private final Map<String, List<Session>> byMn = new ConcurrentHashMap<>();
     private final List<Listener> listeners = new CopyOnWriteArrayList<>();
+    private final int maxPerMn;
+
+    public MultiSessionManager() {
+        this(0);
+    }
+
+    /** @param maxPerMn 同一 MN 最多保留几条连接，超了挤掉最久没有报文的；0 表示不限 */
+    public MultiSessionManager(int maxPerMn) {
+        this.maxPerMn = Math.max(0, maxPerMn);
+    }
 
     public void addSessionListener(Listener listener) {
         listeners.add(listener);
@@ -52,13 +65,32 @@ public class MultiSessionManager extends SessionManager {
         // 加入列表要和 unregister 里"删空就移除列表"在同一个原子操作里：否则另一条连接同时下线时，
         // 可能把列表从表里移除之后才加进去，新会话就丢了（查不到、下线也不发事件）
         int[] count = {0};
+        Session[] evicted = {null};
         byMn.compute(deviceId, (k, list) -> {
             List<Session> l = list != null ? list : new CopyOnWriteArrayList<>();
+            if (maxPerMn > 0 && l.size() >= maxPerMn) {
+                // 同一 MN 的连接到上限：挤掉最久没有报文的那条（重连时旧连接还没断的、冒用的空连接）
+                Session oldest = null;
+                for (Session s : l) {
+                    if (oldest == null || s.getLastActiveTime() < oldest.getLastActiveTime()) {
+                        oldest = s;
+                    }
+                }
+                evicted[0] = oldest;
+            }
             l.add(session);
             count[0] = l.size();
             return l;
         });
+        if (evicted[0] != null) {
+            log.info("数采仪 {} 的连接超过 {} 条，断开最久没有报文的 {}", deviceId, maxPerMn, evicted[0]);
+            SessionManager.closeReason(evicted[0].getChannel(), "同一 MN 连接数超过上限");
+            evicted[0].getChannel().close();
+        }
         log.info("数采仪上线 {}（这个 MN 现有 {} 条连接）", session, count[0]);
+        if (count[0] > 1) {
+            warnIfSpread(deviceId);
+        }
         for (Listener l : listeners) {
             try {
                 l.onOnline(session);
@@ -142,6 +174,21 @@ public class MultiSessionManager extends SessionManager {
             if (protocol == null || protocol.equals(s.getProtocol())) {
                 s.close();
             }
+        }
+    }
+
+    /**
+     * 同一 MN 的连接来自不同的远端 IP：可能有人抓到明文的 MN、PW 另开连接冒充，打告警日志（改密码、换钥在这种情况下会被拒绝）。
+     */
+    private void warnIfSpread(String mn) {
+        java.util.Set<String> hosts = new java.util.TreeSet<>();
+        for (Session s : sessionsOf(mn)) {
+            if (s.getChannel().remoteAddress() instanceof java.net.InetSocketAddress a) {
+                hosts.add(a.getAddress() != null ? a.getAddress().getHostAddress() : a.getHostString());
+            }
+        }
+        if (hosts.size() > 1) {
+            SPREAD_LOG.warn("同一 MN 的连接来自不同地址，可能被冒用", mn + " " + hosts, null);
         }
     }
 

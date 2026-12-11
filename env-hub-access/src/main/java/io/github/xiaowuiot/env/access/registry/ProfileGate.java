@@ -22,8 +22,8 @@ import java.util.function.Predicate;
  * 查库（档案和密钥一起），这条连接上的报文先排队，查完回到这条连接的 EventLoop 按原顺序继续处理。这样解码（取密钥、
  * 加密要求）、密码校验、业务处理在 IO 线程上都只读内存。
  * <ul>
- *   <li>每条连接每秒最多触发 {@value #LOADS_PER_CONNECTION} 次查库，换着 MN 刷的连接超过的直接放过去，
- *   按"还没查到"处理（这一帧不收）</li>
+ *   <li>每条连接每秒最多触发 {@value #LOADS_PER_CONNECTION} 次查库，所有连接合计也有上限（{@code eh.hj212.profile-loads-per-second}），
+ *   换着 MN 刷的连接超过的直接放过去，按"还没查到"处理（这一帧不收）</li>
  *   <li>每条连接最多挂 {@value #MAX_HELD} 帧，再多的丢弃</li>
  * </ul>
  */
@@ -50,14 +50,30 @@ public final class ProfileGate extends ChannelInboundHandlerAdapter {
 
     private final Predicate<String> ready;
     private final Function<String, CompletableFuture<?>> loader;
+    private final LoadLimiter global;
+    private final java.util.concurrent.atomic.LongAdder throttled = new java.util.concurrent.atomic.LongAdder();
 
     /**
      * @param ready  这个 MN 的档案、密钥是否都已在缓存里
      * @param loader 后台加载这个 MN 的档案、密钥
      */
     public ProfileGate(Predicate<String> ready, Function<String, CompletableFuture<?>> loader) {
+        this(ready, loader, 0);
+    }
+
+    /**
+     * @param loadsPerSecond 所有连接合计每秒最多触发多少次查库，0 表示不限。随机 MN 刷进来时超过的按"还没查到"处理，
+     *                       不把加载线程池和数据库连接池占满
+     */
+    public ProfileGate(Predicate<String> ready, Function<String, CompletableFuture<?>> loader, int loadsPerSecond) {
         this.ready = ready;
         this.loader = loader;
+        this.global = new LoadLimiter(loadsPerSecond);
+    }
+
+    /** 因为超过查库上限（单连接或全局）没查、直接放过去的帧数。 */
+    public long throttled() {
+        return throttled.sum();
     }
 
     /** 连接建立时插进流水线（切帧之后，报文监视的取样点之前）。 */
@@ -87,7 +103,13 @@ public final class ProfileGate extends ChannelInboundHandlerAdapter {
     /** 能放行就放行（返回 true）；要等加载就开始加载、返回 false（调用方把这帧挂起）。 */
     private boolean passOrWait(ChannelHandlerContext ctx, Held held, ByteBuf buf) {
         String mn = mnOf(buf);
-        if (mn == null || mn.isEmpty() || ready.test(mn) || !held.limiter.tryAcquire()) {
+        if (mn == null || mn.isEmpty() || !Mns.valid(mn) || ready.test(mn)) {
+            // 不合法的 MN 不查库：放过去由密码校验拒绝（接入服务随后断开）
+            ctx.fireChannelRead(buf);
+            return true;
+        }
+        if (!held.limiter.tryAcquire() || !global.tryAcquire()) {
+            throttled.increment();
             ctx.fireChannelRead(buf);
             return true;
         }

@@ -15,6 +15,7 @@ import io.github.xiaowuiot.env.core.device.KeyVault;
 import io.github.xiaowuiot.env.core.event.EventBus;
 import io.github.xiaowuiot.env.core.event.HubEvent;
 import io.github.xiaowuiot.protocol.codec.session.Session;
+import io.github.xiaowuiot.protocol.codec.util.RateLimitedLog;
 import io.github.xiaowuiot.protocol.hj212.server.Hj212Activation;
 import io.github.xiaowuiot.protocol.hj212.server.Hj212ActivationHandler;
 import io.github.xiaowuiot.protocol.hj212.server.Hj212CommandSender;
@@ -59,8 +60,44 @@ public class ActivationService implements Hj212ActivationHandler {
         this.sender = sender;
     }
 
+    /**
+     * 1001 不校验密码、现场机会反复发：同一个硬件序号多久才再打一次日志、再发一次 ACTIVATION_REQUEST 事件
+     * （事件会经推送转给外部系统）
+     */
+    static final long RENOTIFY_MILLIS = 3_600_000L;
+    static final int MAX_NOTIFIED = 10_000;
+    private static final RateLimitedLog FULL_LOG = new RateLimitedLog(
+            org.slf4j.LoggerFactory.getLogger(ActivationService.class), 60_000);
+
+    /** 硬件序号 → 上次发事件的时间（毫秒），最多记 {@value #MAX_NOTIFIED} 个，满了丢最老的。 */
+    private final Map<String, Long> notified = new LinkedHashMap<>(16, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, Long> eldest) {
+            return size() > MAX_NOTIFIED;
+        }
+    };
+
     @Override
     public void onHardwareInfo(Hj212Activation a) {
+        if (a.hardwareSn() == null) {
+            // 没有硬件序号赋不了码（协议库已经打过警告）
+            return;
+        }
+        if (!registry.activationRequested(candidate(a))) {
+            // 待激活列表满了（多半是有人刷 1001）：不记、不发事件
+            FULL_LOG.warn("待激活列表已满，新的硬件序号不再记录", Addresses.normalize(a.remoteAddress()), null);
+            return;
+        }
+        long now = clock.millis();
+        String key = String.valueOf(a.hardwareSn());
+        synchronized (notified) {
+            Long last = notified.get(key);
+            if (last != null && now - last < RENOTIFY_MILLIS) {
+                // 同一个硬件序号刚报过：列表里已经更新，日志和事件不重复
+                return;
+            }
+            notified.put(key, now);
+        }
         log.info("收到联网激活请求：硬件序号 {}，来自 {}", a.hardwareSn(), Addresses.normalize(a.remoteAddress()));
         Map<String, String> hardware = new LinkedHashMap<>();
         put(hardware, "i23005", a.hardwareSn());
@@ -71,7 +108,6 @@ public class ActivationService implements Hj212ActivationHandler {
         }
         bus.publish(new HubEvent.ActivationRequested(DeviceRef.unregistered(""), Addresses.normalize(a.remoteAddress()),
                 hardware, clock.instant()));
-        registry.activationRequested(candidate(a));
     }
 
     @Override

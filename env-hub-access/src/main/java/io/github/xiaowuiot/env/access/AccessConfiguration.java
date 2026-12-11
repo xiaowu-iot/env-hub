@@ -92,6 +92,7 @@ public class AccessConfiguration {
         DeviceStore store;
         if (template != null) {
             JdbcDeviceStore s = new JdbcDeviceStore(template, secrets, clock, writer);
+            s.setMaxPendingActivations(props.getMaxPendingActivations());
             if (vault instanceof JdbcKeyVault jv) {
                 s.onInvalidate(jv::invalidate);
                 s.onSecretsOverridden(jv::dropPending);
@@ -99,7 +100,7 @@ public class AccessConfiguration {
             store = s;
             MeterRegistry registry = meters.getIfAvailable();
             if (registry != null) {
-                writeMetrics(registry, s, vault instanceof JdbcKeyVault jv ? jv : null);
+                writeMetrics(registry, s, vault instanceof JdbcKeyVault jv ? jv : null, writer);
             }
         } else {
             log.info("没有数据库：数采仪登记、密钥只在内存里，重启后以配置 eh.hj212.devices 为准");
@@ -112,7 +113,11 @@ public class AccessConfiguration {
     /**
      * 「内存先换上、库后写」的新密码、新密钥还有几台没写进库、累计失败几次，平台监控据此提示（持续写不进库时告警日志）。
      */
-    private static void writeMetrics(MeterRegistry registry, JdbcDeviceStore store, JdbcKeyVault vault) {
+    private static void writeMetrics(MeterRegistry registry, JdbcDeviceStore store, JdbcKeyVault vault,
+                                     AsyncWriter writer) {
+        // 写库队列排着多少、满了丢掉多少（新密钥、新密码不会丢，排不上会过一会再排）
+        Gauge.builder("eh.access.write.queue", writer, AsyncWriter::queued).register(registry);
+        FunctionCounter.builder("eh.access.write.dropped", writer, AsyncWriter::dropped).register(registry);
         Gauge.builder("eh.access.pending.writes", store, JdbcDeviceStore::pendingPasswordWrites)
                 .tag("kind", "password").register(registry);
         FunctionCounter.builder("eh.access.write.failures", store, JdbcDeviceStore::passwordWriteFailures)
@@ -146,8 +151,18 @@ public class AccessConfiguration {
     }
 
     @Bean
-    RecentFrames recentFrames(AccessProperties props, DeviceStore store) {
-        RecentFrames recent = new RecentFrames(props.getRecentFrames());
+    RecentFrames recentFrames(AccessProperties props, DeviceStore store, ObjectProvider<MeterRegistry> meters) {
+        if (props.getRecentFrames() < 0 || props.getRecentFrames() > RecentFrames.MAX_PER_DEVICE) {
+            log.warn("eh.hj212.recent-frames={} 超出范围 0~{}，按 {} 处理", props.getRecentFrames(),
+                    RecentFrames.MAX_PER_DEVICE, Math.max(0, Math.min(props.getRecentFrames(), RecentFrames.MAX_PER_DEVICE)));
+        }
+        RecentFrames recent = new RecentFrames(props.getRecentFrames(),
+                props.getRecentFramesMaxBytes() == null ? 0 : props.getRecentFramesMaxBytes().toBytes(),
+                props.getRecentFrameMaxChars());
+        MeterRegistry registry = meters.getIfAvailable();
+        if (registry != null) {
+            Gauge.builder("eh.access.recent.frames.bytes", recent, RecentFrames::bytes).register(registry);
+        }
         if (store instanceof JdbcDeviceStore s) {
             // 档案删了（或 MN 改了）：这个 MN 在内存里的最近帧一起清掉
             s.onInvalidate(mn -> {
@@ -196,21 +211,76 @@ public class AccessConfiguration {
     Hj212AccessService hj212AccessService(AccessProperties props, EventBus bus, DeviceStore registry, KeyVault vault,
                                           ActivationService activation, ObjectProvider<RuntimeSettings> settings,
                                           ProtocolZone zone, Clock clock, ObjectProvider<MeterRegistry> meters,
-                                          FrameTap tap) {
-        return new Hj212AccessService(props, bus, registry, vault, activation,
+                                          FrameTap tap, AccessBackground background) {
+        Hj212AccessService access = new Hj212AccessService(props, bus, registry, vault, activation,
                 Optional.ofNullable(settings.getIfAvailable()), zone, clock, meters.getIfAvailable(), tap,
-                profileGate(registry, vault));
+                profileGate(registry, vault, props.getProfileLoadsPerSecond(), meters.getIfAvailable()));
+        DeviceStateTracker states = background.states();
+        if (states != null) {
+            // DataTime 不合理、没入库的数据：设备状态记时钟异常（诊断里提示校时）
+            access.onClockAnomaly(a -> {
+                Long dauId = registry.resolve(a.mn()).dauId();
+                if (dauId != null) {
+                    states.clockAnomaly(dauId, a.dataTime(), a.receivedAt());
+                }
+            });
+            // 上下线事件丢了也能自己纠正：定时按会话表里的真实连接数校正在线状态
+            states.liveConnections(() -> {
+                java.util.Map<Long, Integer> live = new java.util.HashMap<>();
+                for (io.github.xiaowuiot.protocol.codec.session.Session s : access.sessions().all()) {
+                    Long dauId = registry.resolve(s.getDeviceId()).dauId();
+                    if (dauId != null && s.isActive()) {
+                        live.merge(dauId, 1, Integer::sum);
+                    }
+                }
+                return live;
+            });
+        }
+        return access;
     }
 
     /** 数据库台账：档案、密钥没进缓存时挂起报文、后台查库；内存登记不需要。 */
-    private static ProfileGate profileGate(DeviceStore registry, KeyVault vault) {
+    private static ProfileGate profileGate(DeviceStore registry, KeyVault vault, int loadsPerSecond,
+                                           MeterRegistry meters) {
         if (!(registry instanceof JdbcDeviceStore store)) {
             return null;
         }
         JdbcKeyVault keys = vault instanceof JdbcKeyVault jv ? jv : null;
-        return new ProfileGate(mn -> store.known(mn) && (keys == null || keys.known(mn)),
+        ProfileGate gate = new ProfileGate(mn -> store.known(mn) && (keys == null || keys.known(mn)),
                 mn -> keys == null ? store.prefetch(mn) : CompletableFuture.allOf(
-                        store.prefetch(mn).toCompletableFuture(), keys.prefetch(mn).toCompletableFuture()));
+                        store.prefetch(mn).toCompletableFuture(), keys.prefetch(mn).toCompletableFuture()),
+                loadsPerSecond);
+        if (meters != null) {
+            FunctionCounter.builder("eh.access.profile.throttled", gate, ProfileGate::throttled).register(meters);
+        }
+        return gate;
+    }
+
+    /**
+     * 接入层流水表的保留期删除，平台的保留期任务调用（清理任务、保留天数归平台）。没有数据库时什么也不删。
+     */
+    @Bean
+    io.github.xiaowuiot.env.core.retention.AccessRetention accessRetention(ObjectProvider<JdbcTemplate> jdbc) {
+        JdbcTemplate template = jdbc.getIfAvailable();
+        if (template != null) {
+            return new io.github.xiaowuiot.env.access.store.AccessPurge(template);
+        }
+        return new io.github.xiaowuiot.env.core.retention.AccessRetention() {
+            @Override
+            public int purgeOnlineLogs(java.time.Instant before) {
+                return 0;
+            }
+
+            @Override
+            public int purgeCommands(java.time.Instant before) {
+                return 0;
+            }
+
+            @Override
+            public int purgePendingDevices(String kind, java.time.Instant before, boolean includeNew) {
+                return 0;
+            }
+        };
     }
 
     @Bean

@@ -59,6 +59,11 @@ public interface DeviceStore extends DeviceDirectory {
      */
     DeviceProfile register(Registration registration);
 
+    /** 台账里按「自动建档」建的数采仪大约有多少台（IO 线程上调用，只读内存），自动建档的总量上限用。 */
+    default int autoCreatedCount() {
+        return 0;
+    }
+
     /** 按「自动建档」策略登记一台（IO 线程上调用：实现不能等数据库）。 */
     default DeviceProfile autoCreate(String mn, String password) {
         return register(Registration.of(mn, password, null, null, true));
@@ -92,8 +97,13 @@ public interface DeviceStore extends DeviceDirectory {
     /** 未登记的数采仪，按首次出现时间排。 */
     List<PendingDevice> pending();
 
-    /** 2025 数采仪发来 1001（MN 为空）：记进待激活列表，同一硬件序号更新原记录。 */
-    default void activationRequested(CommandGateway.ActivationCandidate candidate) {
+    /**
+     * 2025 数采仪发来 1001（MN 为空）：记进待激活列表，同一硬件序号更新原记录。
+     *
+     * @return false 表示列表满了、这个新的硬件序号没有记
+     */
+    default boolean activationRequested(CommandGateway.ActivationCandidate candidate) {
+        return true;
     }
 
     /** 赋码执行成功：档案记下硬件信息、激活时间，待激活记录标为已登记。 */

@@ -91,11 +91,36 @@ class CommandTimelineTest {
         assertThat(events).filteredOn(e -> "DATA".equals(e.kind())).first()
                 .satisfies(e -> assertThat(e.summary()).isEqualTo("CN=2061 DataTime=20240601080000 factors=1"));
         assertThat(progress).first().satisfies(p -> assertThat(p.status()).isEqualTo("ACCEPTED"));
-        assertThat(progress).last().satisfies(p -> {
-            assertThat(p.status()).isEqualTo("RECEIVING");
-            assertThat(p.dataCount()).isEqualTo(CommandTimeline.MAX_DATA_EVENTS + 5);
-        });
+        assertThat(progress).last().satisfies(p -> assertThat(p.status()).isEqualTo("RECEIVING"));
+        // 进度合并着写（每秒最多一次），不是每条回包写一次库
+        assertThat(progress.size()).isLessThan(10);
         assertThat(timeline.tracking()).isZero();
+    }
+
+    /**
+     * 别的连接（密码错的、冒用 MN 的）发来同 QN 的 9011 和回包：不记进时间线、不更新进度；
+     * 真设备那条连接上同 QN 的 9011 重复发也只记一次
+     */
+    @Test
+    void repliesFromOtherConnectionsAreIgnored() {
+        CommandTimeline timeline = new CommandTimeline(store, Clock.systemUTC());
+        EmbeddedChannel device = channel(timeline);
+        EmbeddedChannel attacker = channel(timeline);
+        timeline.track(1L, MN, "1011");
+        timeline.sent(1L, Instant.now(), Map.of());
+        device.writeOutbound(packet("20240601085857223", "1011"));
+        for (int i = 0; i < 5; i++) {
+            attacker.writeInbound(packet("20240601085857223", "9011").putParam("QnRtn", "1"));
+            attacker.writeInbound(packet("20240601085857223", "1011").putParam("SystemTime", "20990101000000"));
+        }
+        assertThat(progress).isEmpty();
+        assertThat(events).extracting(CommandStore.Event::kind).containsExactly("SENT");
+        assertThat(timeline.owner(packet("20240601085857223", "1011"))).isEqualTo(1L);
+        for (int i = 0; i < 3; i++) {
+            device.writeInbound(packet("20240601085857223", "9011").putParam("QnRtn", "1"));
+        }
+        assertThat(events).extracting(CommandStore.Event::kind).containsExactly("SENT", "QN_RTN");
+        assertThat(progress).singleElement().satisfies(p -> assertThat(p.status()).isEqualTo("ACCEPTED"));
     }
 
     /** 回传数据归哪条命令：同设备、同 CN、已收到 9011、DataTime 在请求时段内；同时有两条时取 QN 新的。 */

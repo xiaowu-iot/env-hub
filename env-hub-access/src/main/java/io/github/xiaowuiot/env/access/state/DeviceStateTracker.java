@@ -33,6 +33,8 @@ import java.util.concurrent.TimeUnit;
 public final class DeviceStateTracker implements AutoCloseable {
 
     static final int FLUSH_SECONDS = 5;
+    /** 多久按接入层的真实连接数校正一次在线状态 */
+    static final int RECONCILE_SECONDS = 60;
 
     /** 一台数采仪的状态，只在本类的锁里改。 */
     private static final class State {
@@ -51,6 +53,9 @@ public final class DeviceStateTracker implements AutoCloseable {
         Instant keyExpiresAt;
         boolean keyExpiring;
         Instant decryptFailedAt;
+        /** 最近一次 DataTime 超出合理范围（时钟异常）的收到时间和那个 DataTime */
+        Instant clockAnomalyAt;
+        String clockAnomalyValue;
         boolean dirty;
 
         State(long dauId) {
@@ -66,6 +71,7 @@ public final class DeviceStateTracker implements AutoCloseable {
     private final Map<Long, State> states = new HashMap<>();
     private final ScheduledExecutorService scheduler;
     private final EventBus.Subscription subscription;
+    private volatile java.util.function.Supplier<Map<Long, Integer>> live;
 
     public DeviceStateTracker(JdbcTemplate jdbc, AsyncWriter writer, EventBus bus, KeyVault vault, Clock clock,
                               Duration remind) {
@@ -81,6 +87,7 @@ public final class DeviceStateTracker implements AutoCloseable {
             return t;
         });
         scheduler.scheduleWithFixedDelay(this::flush, FLUSH_SECONDS, FLUSH_SECONDS, TimeUnit.SECONDS);
+        scheduler.scheduleWithFixedDelay(this::reconcileQuietly, RECONCILE_SECONDS, RECONCILE_SECONDS, TimeUnit.SECONDS);
         this.subscription = bus.subscribe(EventBus.Spec.of("device-state", EventType.SESSION_ONLINE,
                 EventType.SESSION_OFFLINE, EventType.DATA_RTD, EventType.DATA_STAT, EventType.DATA_OTHER,
                 EventType.SITE_INFO, EventType.KEY_EVENT).capacity(65_536), this::onEvent);
@@ -183,7 +190,75 @@ public final class DeviceStateTracker implements AutoCloseable {
         });
     }
 
+    /**
+     * 这台的上行数据 DataTime 超出合理范围（现场机时钟异常），数据没有入库：设备状态里记下时间和那个 DataTime，
+     * 诊断据此提示校时。在 IO 线程上调用，只改内存。
+     */
+    public void clockAnomaly(long dauId, String dataTime, Instant at) {
+        update(dauId, s -> {
+            s.clockAnomalyAt = at;
+            s.clockAnomalyValue = dataTime;
+        });
+    }
+
+    /**
+     * 接上接入层的真实连接数（数采仪 ID → 连接数）。上下线按事件加减，事件走有界队列、满了会丢：丢了下线事件的话
+     * 这台就一直显示在线、连接数偏大。定时按真实连接数校正一次。
+     */
+    public void liveConnections(java.util.function.Supplier<Map<Long, Integer>> live) {
+        this.live = live;
+    }
+
+    private void reconcileQuietly() {
+        try {
+            reconcile();
+        } catch (RuntimeException e) {
+            log.warn("校正设备在线状态失败：{}", e.toString());
+        }
+    }
+
+    /** 按真实连接数校正在线状态和连接数；从在线校正成离线的，把没结束的上线记录关掉。 */
+    public void reconcile() {
+        java.util.function.Supplier<Map<Long, Integer>> source = live;
+        if (source == null) {
+            return;
+        }
+        Map<Long, Integer> actual = source.get();
+        List<Long> wentOffline = new ArrayList<>();
+        Instant now = clock.instant();
+        synchronized (states) {
+            for (State s : states.values()) {
+                int n = actual.getOrDefault(s.dauId, 0);
+                if (s.connections != n || s.online != (n > 0)) {
+                    if (s.online && n == 0) {
+                        wentOffline.add(s.dauId);
+                    }
+                    log.info("数采仪 {} 的连接数按实际校正：{} → {}", s.dauId, s.connections, n);
+                    s.connections = n;
+                    s.online = n > 0;
+                    s.dirty = true;
+                }
+            }
+            for (Map.Entry<Long, Integer> e : actual.entrySet()) {
+                if (e.getValue() > 0 && !states.containsKey(e.getKey())) {
+                    State s = new State(e.getKey());
+                    s.connections = e.getValue();
+                    s.online = true;
+                    s.lastSeen = now;
+                    s.dirty = true;
+                    states.put(e.getKey(), s);
+                }
+            }
+        }
+        for (Long dauId : wentOffline) {
+            writer.submit("校正上线记录", () -> jdbc.update("update eh_online_log set offline_at = ?, reason = ? "
+                    + "where dau_id = ? and offline_at is null", Db.toDb(now), "连接已断开（校正）", dauId));
+        }
+        flush();
+    }
+
     /** 把有变化的状态写库。 */
+
     public void flush() {
         List<State> dirty = new ArrayList<>();
         synchronized (states) {
@@ -204,6 +279,8 @@ public final class DeviceStateTracker implements AutoCloseable {
                     copy.keyExpiresAt = s.keyExpiresAt;
                     copy.keyExpiring = s.keyExpiring;
                     copy.decryptFailedAt = s.decryptFailedAt;
+                    copy.clockAnomalyAt = s.clockAnomalyAt;
+                    copy.clockAnomalyValue = s.clockAnomalyValue;
                     dirty.add(copy);
                     s.dirty = false;
                 }
@@ -224,14 +301,17 @@ public final class DeviceStateTracker implements AutoCloseable {
                 Object[] args = {s.online, Db.toDb(s.lastSeen), Db.toDb(s.connectedAt), Db.cut(s.remoteAddr, 64),
                         s.connections, s.version, s.encrypted, Db.toDb(s.lastRtd), Db.toDb(s.lastMinute),
                         Db.toDb(s.lastHour), Db.toDb(s.lastDay), Db.toDb(s.keyExpiresAt), s.keyExpiring,
-                        Db.toDb(s.decryptFailedAt), Db.toDb(now), s.dauId};
+                        Db.toDb(s.decryptFailedAt), Db.toDb(s.clockAnomalyAt), Db.cut(s.clockAnomalyValue, 32),
+                        Db.toDb(now), s.dauId};
                 int n = jdbc.update("update eh_device_state set online = ?, last_seen = coalesce(?, last_seen), "
                         + "connected_at = coalesce(?, connected_at), remote_addr = coalesce(?, remote_addr), "
                         + "connection_count = ?, protocol_version = coalesce(?, protocol_version), encrypted = ?, "
                         + "last_rtd_at = coalesce(?, last_rtd_at), last_minute_at = coalesce(?, last_minute_at), "
                         + "last_hour_at = coalesce(?, last_hour_at), last_day_at = coalesce(?, last_day_at), "
                         + "key_expires_at = coalesce(?, key_expires_at), key_expiring = ?, "
-                        + "decrypt_failed_at = coalesce(?, decrypt_failed_at), updated_at = ? "
+                        + "decrypt_failed_at = coalesce(?, decrypt_failed_at), "
+                        + "clock_anomaly_at = coalesce(?, clock_anomaly_at), clock_anomaly_value = coalesce(?, clock_anomaly_value), "
+                        + "updated_at = ? "
                         + "where dau_id = ?", args);
                 if (n == 0) {
                     // 只给还在台账里的数采仪建状态行：删除数采仪时平台删了状态行，这里不能再写回去
@@ -239,8 +319,9 @@ public final class DeviceStateTracker implements AutoCloseable {
                     insertArgs[args.length] = s.dauId;
                     int inserted = jdbc.update("insert into eh_device_state (online, last_seen, connected_at, "
                             + "remote_addr, connection_count, protocol_version, encrypted, last_rtd_at, last_minute_at, "
-                            + "last_hour_at, last_day_at, key_expires_at, key_expiring, decrypt_failed_at, updated_at, "
-                            + "dau_id) select ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? from eh_dau where id = ?",
+                            + "last_hour_at, last_day_at, key_expires_at, key_expiring, decrypt_failed_at, clock_anomaly_at, "
+                            + "clock_anomaly_value, updated_at, dau_id) "
+                            + "select ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? from eh_dau where id = ?",
                             insertArgs);
                     if (inserted == 0) {
                         forget(s.dauId);
