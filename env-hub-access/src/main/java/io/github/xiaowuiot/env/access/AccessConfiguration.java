@@ -245,6 +245,33 @@ public class AccessConfiguration {
         return gate;
     }
 
+    /**
+     * 接入层流水表的保留期删除，平台的保留期任务调用（清理任务、保留天数归平台）。没有数据库时什么也不删。
+     */
+    @Bean
+    io.github.xiaowuiot.env.core.retention.AccessRetention accessRetention(ObjectProvider<JdbcTemplate> jdbc) {
+        JdbcTemplate template = jdbc.getIfAvailable();
+        if (template != null) {
+            return new io.github.xiaowuiot.env.access.store.AccessPurge(template);
+        }
+        return new io.github.xiaowuiot.env.core.retention.AccessRetention() {
+            @Override
+            public int purgeOnlineLogs(java.time.Instant before) {
+                return 0;
+            }
+
+            @Override
+            public int purgeCommands(java.time.Instant before) {
+                return 0;
+            }
+
+            @Override
+            public int purgePendingDevices(String kind, java.time.Instant before, boolean includeNew) {
+                return 0;
+            }
+        };
+    }
+
     @Bean
     SessionRegistry sessionRegistry(Hj212AccessService access) {
         return new Hj212SessionRegistry(access);
