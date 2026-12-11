@@ -16,12 +16,15 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.security.GeneralSecurityException;
 import java.security.SecureRandom;
 import java.util.Base64;
+import java.util.List;
+import java.util.Objects;
 
 /**
- * AES-256-GCM 加密，密钥放在 {@code {eh.data-dir}/keys/integration.key}，第一次用时生成。
+ * 早期版本推送目标秘密字段的加密：AES-256-GCM，密钥文件 {@code integration.key}。
  * <p>
- * 密文格式 {@code enc:v1:Base64(IV 12 字节 + 密文 + 标签)}，带版本前缀，将来换算法时能区分新旧数据。
- * 密钥文件和数据库分开存放：只拿到数据库备份解不出口令。
+ * 现在推送目标、转发绑定的秘密都用主密钥（{@code eh.hj212.key.master-key-file}）加密成 {@code enc:v2:}，
+ * 这里只剩读旧数据：用 {@link #legacyReader(List)} 找已有的密钥文件，找不到也不再生成新的。
+ * 密文格式 {@code enc:v1:Base64(IV 12 字节 + 密文 + 标签)}。
  */
 @Slf4j
 public final class AesGcmSecretCipher implements SecretCipher {
@@ -33,8 +36,24 @@ public final class AesGcmSecretCipher implements SecretCipher {
     private final SecretKeySpec key;
     private final SecureRandom random = new SecureRandom();
 
+    /** 读密钥文件，不存在时生成。 */
     public AesGcmSecretCipher(Path keyFile) {
         this.key = new SecretKeySpec(loadOrCreate(keyFile), "AES");
+    }
+
+    /**
+     * 只读旧数据用：按顺序找第一个存在的密钥文件；都不存在时返回的实现遇到旧密文直接报错（说明要把文件放在哪），
+     * 不会生成新的密钥文件。
+     */
+    public static SecretCipher legacyReader(List<Path> candidates) {
+        for (Path p : candidates) {
+            if (p != null && Files.isRegularFile(p)) {
+                log.info("找到早期版本的互联密钥文件 {}，只用来读旧的推送配置，启动后转成主密钥加密",
+                        p.toAbsolutePath());
+                return new AesGcmSecretCipher(p);
+            }
+        }
+        return new Missing(candidates.stream().filter(Objects::nonNull).toList());
     }
 
     @Override
@@ -68,6 +87,24 @@ public final class AesGcmSecretCipher implements SecretCipher {
         } catch (GeneralSecurityException | IllegalArgumentException e) {
             // 密钥文件被换掉或数据被篡改：不能静默返回空，否则会用空口令去连对端
             throw new IllegalStateException("解密失败，请检查密钥文件是否被替换", e);
+        }
+    }
+
+    /** 没有旧密钥文件：没加密的值原样返回，遇到旧密文报错。 */
+    private record Missing(List<Path> candidates) implements SecretCipher {
+
+        @Override
+        public String encrypt(String plain) {
+            throw new UnsupportedOperationException("旧格式只读，新数据用主密钥加密");
+        }
+
+        @Override
+        public String decrypt(String stored) {
+            if (stored == null || !stored.startsWith(PREFIX)) {
+                return stored;
+            }
+            throw new IllegalStateException("早期版本的推送配置要用原来的 integration.key 才能解开：把它放到 "
+                    + candidates + " 之一后重启，或者在页面上重新填写这个推送目标的密码、密钥");
         }
     }
 
