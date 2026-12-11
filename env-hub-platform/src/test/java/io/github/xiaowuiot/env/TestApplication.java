@@ -1,5 +1,7 @@
 package io.github.xiaowuiot.env;
 
+import io.github.xiaowuiot.env.core.device.DeviceDirectory;
+import io.github.xiaowuiot.env.core.device.DeviceRef;
 import io.github.xiaowuiot.env.core.ops.LinkStatus;
 import io.github.xiaowuiot.env.core.ops.LinkStatusProvider;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
@@ -11,6 +13,7 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
@@ -28,6 +31,31 @@ public class TestApplication {
     @Bean
     FakeLinks fakeLinks() {
         return new FakeLinks();
+    }
+
+    /** 平台单独测试时没有接入层：目录同没有接入层时的兜底实现，另外记下被要求失效的 MN。 */
+    @Bean
+    RecordingDirectory recordingDirectory() {
+        return new RecordingDirectory();
+    }
+
+    public static final class RecordingDirectory implements DeviceDirectory {
+        public final List<String> invalidated = new CopyOnWriteArrayList<>();
+
+        @Override
+        public DeviceRef resolve(String mn) {
+            return DeviceDirectory.NONE.resolve(mn);
+        }
+
+        @Override
+        public Optional<DeviceRef> findByDau(long dauId) {
+            return DeviceDirectory.NONE.findByDau(dauId);
+        }
+
+        @Override
+        public void invalidate(String mn) {
+            invalidated.add(mn);
+        }
     }
 
     /** 假的链路状态提供者：测试往里放链路。 */

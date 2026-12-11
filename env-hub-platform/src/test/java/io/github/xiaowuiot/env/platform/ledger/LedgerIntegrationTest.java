@@ -358,7 +358,8 @@ class LedgerIntegrationTest extends IntegrationTestSupport {
         long orgB = createdId(call(HttpMethod.POST, "/api/v1/orgs", admin, Map.of("name", "丁" + s, "parentId", 1),
                 200));
         long role = createdId(call(HttpMethod.POST, "/api/v1/roles", admin, Map.of("code", "activate" + s,
-                "name", "激活" + s, "permissions", List.of("site:view", "dau:view", "dau:activate", "command:view")),
+                "name", "激活" + s, "permissions", List.of("site:view", "dau:view", "dau:activate", "command:view",
+                        "dau:manage")),
                 200));
         call(HttpMethod.POST, "/api/v1/users", admin, Map.of("username", "c" + s, "displayName", "c",
                 "password", "Passw0rd1", "orgId", orgA, "roleIds", List.of(role)), 200);
@@ -381,6 +382,19 @@ class LedgerIntegrationTest extends IntegrationTestSupport {
         call(HttpMethod.POST, "/api/v1/activations/" + pendingId + "/ignore", userA, null, 403);
         call(HttpMethod.PUT, "/api/v1/settings", admin, Map.of("activation.unrestricted-only", "false"), 200);
         try {
+            // 只有 dau:activate：写初始密钥要 dau:key，重新激活要 dau:manage（和台账登记、修改一致）
+            long narrow = createdId(call(HttpMethod.POST, "/api/v1/roles", admin, Map.of("code", "act" + s,
+                    "name", "只激活" + s, "permissions", List.of("site:view", "dau:view", "dau:activate")), 200));
+            call(HttpMethod.POST, "/api/v1/users", admin, Map.of("username", "n" + s, "displayName", "n",
+                    "password", "Passw0rd1", "orgId", orgA, "roleIds", List.of(narrow)), 200);
+            String narrowUser = login("n" + s, "Passw0rd1");
+            call(HttpMethod.POST, "/api/v1/activations/" + pendingId + "/approve", narrowUser,
+                    Map.of("siteId", siteA, "initialKey", "0123456789abcdef"), 403);
+            call(HttpMethod.POST, "/api/v1/activations/" + pendingId + "/approve", narrowUser,
+                    Map.of("siteId", siteA, "mn", hexMn, "reactivate", true), 403);
+            // 不带密钥、不重新激活的照常往下走（测试里没有接入层，到下发那一步 503）
+            call(HttpMethod.POST, "/api/v1/activations/" + pendingId + "/approve", narrowUser,
+                    Map.of("siteId", siteA), 503);
             // 放开以后：用别的组织已登记的 MN 重新激活，400「MN 不可用」（不到下发那一步，也不说它已登记）
             JsonNode taken = call(HttpMethod.POST, "/api/v1/activations/" + pendingId + "/approve", userA,
                     Map.of("siteId", siteA, "mn", hexMn, "reactivate", true), 400);

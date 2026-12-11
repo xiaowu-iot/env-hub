@@ -3,12 +3,16 @@ package io.github.xiaowuiot.env.platform.security;
 import io.github.xiaowuiot.env.core.common.CommonError;
 import io.github.xiaowuiot.env.core.common.BizException;
 
+import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 
 /**
- * 密码规则：8~64 位，至少包含字母和数字。
+ * 密码规则：8~64 位，至少包含字母和数字；按 UTF-8 不超过 72 字节（BCrypt 只认前 72 字节，超过的会直接报错）。
  */
 public final class PasswordPolicy {
+
+    /** BCrypt 能处理的最大字节数 */
+    public static final int MAX_BYTES = 72;
 
     private static final String ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
     private static final SecureRandom RANDOM = new SecureRandom();
@@ -19,6 +23,9 @@ public final class PasswordPolicy {
     public static void check(String password) {
         if (password == null || password.length() < 8 || password.length() > 64) {
             throw BizException.i18n(CommonError.BAD_REQUEST, "platform.password.length");
+        }
+        if (password.getBytes(StandardCharsets.UTF_8).length > MAX_BYTES) {
+            throw BizException.i18n(CommonError.BAD_REQUEST, "platform.password.tooManyBytes", MAX_BYTES);
         }
         boolean letter = password.chars().anyMatch(Character::isLetter);
         boolean digit = password.chars().anyMatch(Character::isDigit);

@@ -195,13 +195,14 @@ public class EmissionService implements ValidityListener {
             statuses.computeIfAbsent(rs.getLong("dau_id") + "|" + rs.getString("factor_code"),
                     k -> new ArrayList<>()).add(Status.valueOf(rs.getString("status")));
         }, siteId, DbTimes.toDb(from), DbTimes.toDb(to));
-        // 上报的日数据
+        // 上报的日数据：DataTime 落在这个业务日里的那条（设备按协议时区的 0 点报，业务时区不是北京时间时两者不相等）
         Map<String, BigDecimal[]> reported = new HashMap<>();
-        jdbc.query("select dau_id, factor_code, v_avg, v_cou from eh_stat_day where site_id = ? and data_time = ?",
+        jdbc.query("select dau_id, factor_code, v_avg, v_cou from eh_stat_day where site_id = ? and data_time >= ? "
+                        + "and data_time < ? order by data_time",
                 rs -> {
                     reported.put(rs.getLong("dau_id") + "|" + rs.getString("factor_code"),
                             new BigDecimal[]{rs.getBigDecimal("v_avg"), rs.getBigDecimal("v_cou")});
-                }, siteId, DbTimes.toDb(from));
+                }, siteId, DbTimes.toDb(from), DbTimes.toDb(to));
         List<Object[]> inserts = new ArrayList<>();
         points.forEach((key, list) -> {
             String[] m = meta.get(key);
