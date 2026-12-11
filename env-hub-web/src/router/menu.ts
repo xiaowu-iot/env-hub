@@ -105,7 +105,7 @@ export const menu: MenuEntry[] = [
         'forward:view',
         'forward:manage',
       ]),
-      page('/push', 'push', placeholder, 'push:view'),
+      page('/push', 'push', () => import('@/views/integration/PushView.vue'), ['push:view', 'push:manage']),
       page(
         '/open-tokens',
         'open-tokens',
