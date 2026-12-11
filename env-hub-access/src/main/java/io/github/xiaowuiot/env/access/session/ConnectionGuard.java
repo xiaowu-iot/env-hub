@@ -38,6 +38,8 @@ public final class ConnectionGuard extends ChannelInboundHandlerAdapter {
     private static final AttributeKey<Boolean> ACTIVATING = AttributeKey.valueOf("eh.activating");
     /** 这条连接上报过的硬件序号（1001），连接级、只增不减 */
     private static final AttributeKey<Set<String>> HARDWARE_SNS = AttributeKey.valueOf("eh.hardwareSns");
+    /** 这条连接上出现过的未登记 MN */
+    private static final AttributeKey<Set<String>> UNKNOWN_MNS = AttributeKey.valueOf("eh.unknownMns");
     private static final ThreadLocal<Channel> CURRENT = new ThreadLocal<>();
     private static final io.github.xiaowuiot.protocol.codec.util.RateLimitedLog LIMIT_LOG =
             new io.github.xiaowuiot.protocol.codec.util.RateLimitedLog(org.slf4j.LoggerFactory.getLogger(ConnectionGuard.class), 10_000);
@@ -112,6 +114,28 @@ public final class ConnectionGuard extends ChannelInboundHandlerAdapter {
     private static String hardwareSn(Hj212Packet p) {
         Map<String, String> f = p.getFactors().get("i23005");
         return f == null ? null : f.get("Info");
+    }
+
+    /**
+     * 记下这条连接上又出现了一个未登记的 MN（IO 线程上调用）。
+     *
+     * @param max 一条连接最多几个，0 表示不限
+     * @return false 表示超过上限，调用方断开连接
+     */
+    public static boolean noteUnknownMn(Channel ch, String mn, int max) {
+        if (max <= 0) {
+            return true;
+        }
+        Set<String> seen = ch.attr(UNKNOWN_MNS).get();
+        if (seen == null) {
+            seen = new HashSet<>();
+            ch.attr(UNKNOWN_MNS).set(seen);
+        }
+        if (seen.size() > max) {
+            return false;
+        }
+        seen.add(mn);
+        return seen.size() <= max;
     }
 
     /** 因为超出各项上限被断开了多少条连接（不含认证超时）。 */

@@ -93,6 +93,8 @@ public final class JdbcDeviceStore implements DeviceStore, AutoCloseable {
     private final Set<String> knownActivations = ConcurrentHashMap.newKeySet();
     private final Map<String, ActivationSeen> activationSeen = new HashMap<>();
     private volatile int maxActivations = 10_000;
+    /** 台账里自动建档的数采仪数（启动时、定时从库里读，自动建档时加一） */
+    private final java.util.concurrent.atomic.AtomicInteger autoCreated = new java.util.concurrent.atomic.AtomicInteger();
     private final java.util.concurrent.ScheduledExecutorService flusher;
     private volatile boolean pendingLoaded;
     private final List<Consumer<String>> invalidationListeners = new java.util.concurrent.CopyOnWriteArrayList<>();
@@ -347,6 +349,7 @@ public final class JdbcDeviceStore implements DeviceStore, AutoCloseable {
         long id = Ids.next();
         DeviceProfile p = new DeviceProfile(id, mn, password, EncryptMode.NONE, null, null, null, null, true,
                 DauStatus.ACTIVE, null, now);
+        autoCreated.incrementAndGet();
         cachePut(mn, Optional.of(p));
         writer.submit("自动建档", () -> {
             try {
@@ -472,6 +475,7 @@ public final class JdbcDeviceStore implements DeviceStore, AutoCloseable {
                         "select mn from eh_pending_device where kind = 'UNKNOWN' and mn is not null", String.class));
                 knownActivations.addAll(jdbc.queryForList(
                         "select hw_sn from eh_pending_device where kind = 'ACTIVATION' and hw_sn is not null", String.class));
+                autoCreated.set(countAutoCreated());
                 pendingLoaded = true;
             }
         }
@@ -491,6 +495,22 @@ public final class JdbcDeviceStore implements DeviceStore, AutoCloseable {
         }
         knownPending.retainAll(unknown);
         knownActivations.retainAll(activations);
+        autoCreated.set(countAutoCreated());
+    }
+
+    private int countAutoCreated() {
+        try {
+            Integer n = jdbc.queryForObject("select count(*) from eh_dau where auto_created = true", Integer.class);
+            return n == null ? 0 : n;
+        } catch (RuntimeException e) {
+            log.warn("读取自动建档数失败：{}", e.toString());
+            return autoCreated.get();
+        }
+    }
+
+    @Override
+    public int autoCreatedCount() {
+        return autoCreated.get();
     }
 
     private void refreshKnownQuietly() {

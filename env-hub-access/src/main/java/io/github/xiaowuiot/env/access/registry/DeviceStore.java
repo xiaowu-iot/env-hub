@@ -59,6 +59,11 @@ public interface DeviceStore extends DeviceDirectory {
      */
     DeviceProfile register(Registration registration);
 
+    /** 台账里按「自动建档」建的数采仪大约有多少台（IO 线程上调用，只读内存），自动建档的总量上限用。 */
+    default int autoCreatedCount() {
+        return 0;
+    }
+
     /** 按「自动建档」策略登记一台（IO 线程上调用：实现不能等数据库）。 */
     default DeviceProfile autoCreate(String mn, String password) {
         return register(Registration.of(mn, password, null, null, true));

@@ -22,6 +22,7 @@ eh:
     # 接收上限固定：数据段最长 9999 字节（长度字段 4 位），超过标准 1024 字节的照收并记异常；
     # CRC 错的帧丢弃、计数，在报文监视里能看到
     # 未登记数采仪：AUTO_CREATE 自动建档 / PENDING 进待审核列表 / REJECT 拒绝。后台系统设置里改过的以页面为准
+    # AUTO_CREATE 谁连上来都给建档，只适合内网或调试；公网部署用 PENDING（默认）或 REJECT
     unknown-device: PENDING
     # ---- 接入端口的防护上限：默认值对正常现场足够宽松，一般不用改 ----
     # 最多同时多少条连接（超了新连接直接断开），0 表示不限
@@ -36,6 +37,11 @@ eh:
     max-hardware-sn-per-connection: 2
     # 待激活列表最多记多少个硬件序号，满了新的不记；0 表示不限
     max-pending-activations: 10000
+    # 一条连接上最多出现几个不同的未登记 MN，超了断开；0 表示不限
+    max-unknown-mn-per-connection: 2
+    # 自动建档（AUTO_CREATE）每分钟最多建几台、最多建到多少台；0 表示不限
+    auto-create-per-minute: 60
+    max-auto-created: 10000
     # 每台数采仪在内存里保留最近多少帧收发的报文（报文监视），0 表示不保留
     recent-frames: 200
     # 临时抓包抓到的报文保留多久（从抓包结束算起）

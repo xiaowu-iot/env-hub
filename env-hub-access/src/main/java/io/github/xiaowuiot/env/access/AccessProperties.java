@@ -61,6 +61,18 @@ public class AccessProperties {
     /** 待激活列表最多记多少个硬件序号，满了新的不再记（已有的照常更新）；0 表示不限。 */
     private int maxPendingActivations = 10_000;
 
+    /**
+     * 一条连接上最多出现几个不同的未登记 MN（密码校验没通过、台账里没有），超了断开；0 表示不限。
+     * 一台数采仪一条连接只用一个 MN。
+     */
+    private int maxUnknownMnPerConnection = 2;
+
+    /** 自动建档（AUTO_CREATE）每分钟最多建几台，超了的这一帧按未登记处理；0 表示不限。 */
+    private int autoCreatePerMinute = 60;
+
+    /** 自动建档最多建到多少台（按台账里自动建档的数采仪算），满了不再自动建；0 表示不限。 */
+    private int maxAutoCreated = 10_000;
+
     /** 每台数采仪在内存里保留最近多少帧收发的报文（报文监视），0 表示不保留。 */
     private int recentFrames = 200;
 
