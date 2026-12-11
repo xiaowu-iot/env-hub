@@ -17,7 +17,9 @@ public enum SecretField {
     /** HJ 212 转发：上级平台的通信密钥（当前） */
     FORWARD_KEY("eh_forward_binding", "upstream_key_enc"),
     /** HJ 212 转发：上级 1014 换钥后保留的上一把密钥 */
-    FORWARD_PREVIOUS_KEY("eh_forward_binding", "upstream_prev_key_enc");
+    FORWARD_PREVIOUS_KEY("eh_forward_binding", "upstream_prev_key_enc"),
+    /** AI 模型接口的 key */
+    AI_MODEL_KEY("eh_ai_model", "api_key_enc");
 
     private final String table;
     private final String column;
