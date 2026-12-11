@@ -21,7 +21,9 @@ public enum SecretField {
     /** AI 模型接口的 key */
     AI_MODEL_KEY("eh_ai_model", "api_key_enc"),
     /** 数据推送目标配置里的秘密字段（密码、密钥、Webhook 请求头值和地址里的查询串），整份配置是一列 JSON */
-    PUSH_TARGET_SECRET("eh_push_target", "config");
+    PUSH_TARGET_SECRET("eh_push_target", "config"),
+    /** 通知渠道配置里的秘密字段（机器人 / Webhook 地址、加签密钥、请求头值），整份配置是一列 JSON */
+    NOTIFY_CHANNEL_SECRET("eh_notify_channel", "config");
 
     private final String table;
     private final String column;

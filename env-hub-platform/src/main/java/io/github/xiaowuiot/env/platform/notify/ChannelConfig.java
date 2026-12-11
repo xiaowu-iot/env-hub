@@ -52,6 +52,12 @@ public sealed interface ChannelConfig {
     /** 新配置里仍是打码值的字段沿用旧配置。 */
     ChannelConfig keepSecrets(ChannelConfig old);
 
+    /**
+     * 对所有秘密字段做同一个变换（存库加密、读库解密）：机器人地址、Webhook 地址（令牌在地址里）、加签密钥、
+     * Webhook 请求头的值。邮件收件人不算秘密。
+     */
+    ChannelConfig mapSecrets(UnaryOperator<String> fn);
+
     /** 要请求的地址，发送前做出站地址检查；邮件没有。 */
     @JsonIgnore
     default String targetUrl() {
@@ -92,6 +98,10 @@ public sealed interface ChannelConfig {
             String url = keepUrl(webhook, o.webhook, ChannelConfig::maskQuery);
             return new DingTalk(url, keep(secret, o.secret, url.equals(o.webhook)), atMobiles, atAll);
         }
+
+        public ChannelConfig mapSecrets(UnaryOperator<String> fn) {
+            return new DingTalk(fn.apply(webhook), fn.apply(secret), atMobiles, atAll);
+        }
     }
 
     /**
@@ -116,6 +126,10 @@ public sealed interface ChannelConfig {
             return old instanceof WeCom o ? new WeCom(keepUrl(webhook, o.webhook, ChannelConfig::maskQuery),
                     mentionedMobiles) : this;
         }
+
+        public ChannelConfig mapSecrets(UnaryOperator<String> fn) {
+            return new WeCom(fn.apply(webhook), mentionedMobiles);
+        }
     }
 
     /**
@@ -138,6 +152,10 @@ public sealed interface ChannelConfig {
             }
             String url = keepUrl(webhook, o.webhook, ChannelConfig::maskPathTail);
             return new Feishu(url, keep(secret, o.secret, url.equals(o.webhook)));
+        }
+
+        public ChannelConfig mapSecrets(UnaryOperator<String> fn) {
+            return new Feishu(fn.apply(webhook), fn.apply(secret));
         }
     }
 
@@ -163,6 +181,10 @@ public sealed interface ChannelConfig {
         }
 
         public ChannelConfig keepSecrets(ChannelConfig old) {
+            return this;
+        }
+
+        public ChannelConfig mapSecrets(UnaryOperator<String> fn) {
             return this;
         }
     }
@@ -195,6 +217,12 @@ public sealed interface ChannelConfig {
             Map<String, String> merged = new LinkedHashMap<>(headers);
             merged.replaceAll((k, v) -> keep(v, o.headers.getOrDefault(k, ""), same));
             return new Webhook(target, keep(secret, o.secret, same), merged);
+        }
+
+        public ChannelConfig mapSecrets(UnaryOperator<String> fn) {
+            Map<String, String> mapped = new LinkedHashMap<>();
+            headers.forEach((k, v) -> mapped.put(k, fn.apply(v)));
+            return new Webhook(fn.apply(url), fn.apply(secret), mapped);
         }
 
         private static Map<String, String> maskValues(Map<String, String> headers) {
