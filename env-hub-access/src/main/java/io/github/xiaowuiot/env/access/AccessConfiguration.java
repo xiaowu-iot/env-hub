@@ -204,18 +204,24 @@ public class AccessConfiguration {
                                           FrameTap tap) {
         return new Hj212AccessService(props, bus, registry, vault, activation,
                 Optional.ofNullable(settings.getIfAvailable()), zone, clock, meters.getIfAvailable(), tap,
-                profileGate(registry, vault));
+                profileGate(registry, vault, props.getProfileLoadsPerSecond(), meters.getIfAvailable()));
     }
 
     /** 数据库台账：档案、密钥没进缓存时挂起报文、后台查库；内存登记不需要。 */
-    private static ProfileGate profileGate(DeviceStore registry, KeyVault vault) {
+    private static ProfileGate profileGate(DeviceStore registry, KeyVault vault, int loadsPerSecond,
+                                           MeterRegistry meters) {
         if (!(registry instanceof JdbcDeviceStore store)) {
             return null;
         }
         JdbcKeyVault keys = vault instanceof JdbcKeyVault jv ? jv : null;
-        return new ProfileGate(mn -> store.known(mn) && (keys == null || keys.known(mn)),
+        ProfileGate gate = new ProfileGate(mn -> store.known(mn) && (keys == null || keys.known(mn)),
                 mn -> keys == null ? store.prefetch(mn) : CompletableFuture.allOf(
-                        store.prefetch(mn).toCompletableFuture(), keys.prefetch(mn).toCompletableFuture()));
+                        store.prefetch(mn).toCompletableFuture(), keys.prefetch(mn).toCompletableFuture()),
+                loadsPerSecond);
+        if (meters != null) {
+            FunctionCounter.builder("eh.access.profile.throttled", gate, ProfileGate::throttled).register(meters);
+        }
+        return gate;
     }
 
     @Bean

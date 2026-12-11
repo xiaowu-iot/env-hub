@@ -73,6 +73,12 @@ public class AccessProperties {
     /** 自动建档最多建到多少台（按台账里自动建档的数采仪算），满了不再自动建；0 表示不限。 */
     private int maxAutoCreated = 10_000;
 
+    /**
+     * 档案、密钥没进缓存时触发查库，所有连接合计每秒最多多少次（每条连接另有每秒 2 次的限制）；0 表示不限。
+     * 重启后成千上万台同时重连也只是排队慢慢加载，查不到的这一帧先不收，现场机会重发。
+     */
+    private int profileLoadsPerSecond = 200;
+
     /** 每台数采仪在内存里保留最近多少帧收发的报文（报文监视），0 表示不保留。 */
     private int recentFrames = 200;
 

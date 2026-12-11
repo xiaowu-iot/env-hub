@@ -42,6 +42,8 @@ eh:
     # 自动建档（AUTO_CREATE）每分钟最多建几台、最多建到多少台；0 表示不限
     auto-create-per-minute: 60
     max-auto-created: 10000
+    # 档案、密钥没进缓存时触发查库，所有连接合计每秒最多几次（每条连接另限每秒 2 次）；0 表示不限
+    profile-loads-per-second: 200
     # 每台数采仪在内存里保留最近多少帧收发的报文（报文监视），0 表示不保留
     recent-frames: 200
     # 临时抓包抓到的报文保留多久（从抓包结束算起）
