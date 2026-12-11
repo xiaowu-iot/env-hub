@@ -12,6 +12,7 @@ import TablePager from '@/components/common/TablePager.vue'
 import SiteSelect from '@/components/ledger/SiteSelect.vue'
 import VersionTag from '@/components/ledger/VersionTag.vue'
 import DauFormDialog from './DauFormDialog.vue'
+import ChangePasswordDialog from './ChangePasswordDialog.vue'
 
 /** 数采仪台账「全部」页签 */
 const props = defineProps<{ selectedId?: Id | null }>()
@@ -62,6 +63,14 @@ async function remove(row: Dau) {
     })
   )
     void table.load()
+}
+
+// 改访问密码（下发 1072）
+const passwordVisible = ref(false)
+const passwordDau = ref<Dau | null>(null)
+function changePassword(row: Dau) {
+  passwordDau.value = row
+  passwordVisible.value = true
 }
 
 const rowClass = ({ row }: { row: Dau }) => (row.id === props.selectedId ? 'is-selected' : '')
@@ -213,6 +222,9 @@ defineExpose({ reload: () => table.load() })
               </el-button>
               <template #dropdown>
                 <el-dropdown-menu>
+                  <el-dropdown-item :disabled="!row.online" @click="changePassword(row as Dau)">
+                    {{ t('ledger.password.action') }}
+                  </el-dropdown-item>
                   <el-dropdown-item @click="toggle(row as Dau)">
                     {{ row.status === 'DISABLED' ? t('common.action.enable') : t('common.action.disable') }}
                   </el-dropdown-item>
@@ -229,6 +241,7 @@ defineExpose({ reload: () => table.load() })
     <TablePager :table="table" />
 
     <DauFormDialog ref="formRef" @saved="table.load()" />
+    <ChangePasswordDialog v-model="passwordVisible" :dau="passwordDau" />
   </div>
 </template>
 

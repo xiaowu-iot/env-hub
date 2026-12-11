@@ -84,7 +84,10 @@ export const menu: MenuEntry[] = [
     title: 'menu.group.command',
     icon: 'Promotion',
     children: [
-      page('/commands', 'commands', placeholder, ['command:view', 'command:send']),
+      page('/commands', 'commands', () => import('@/views/command/CommandCenterView.vue'), [
+        'command:view',
+        'command:send',
+      ]),
       page('/frame-tools', 'frame-tools', placeholder, 'tool:use'),
     ],
   },
