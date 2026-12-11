@@ -40,7 +40,7 @@ npm run preview      # 本地预览打包结果（同样走代理）
 - 打包用相对 base（`./`），**所有页面都是一级路由**（`/realtime`、`/daus`、`/open-tokens`……），参数走查询串或单段路径参数。
   这样资源、接口、WebSocket 都能基于当前地址拼（`src/utils/url.ts`），挂在反向代理的子路径下也不用改代码。
 - 路由是 history 模式，刷新页面由后端的单页回退返回 `index.html`。
-- 菜单按详细设计的页面清单排好，还没实现的页面先用占位页（`views/common/PlaceholderView.vue`）。
+- 菜单和路由在 `router/menu.ts`，按权限点过滤。
 
 ## 目录
 

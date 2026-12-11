@@ -39,7 +39,7 @@ To pack it into the backend: `npm run build`, then `mvn -B verify -Pweb` in the 
 
 - The bundle uses a relative base (`./`) and **every page is a first-level route** (`/realtime`, `/daus`, `/open-tokens`...); parameters go in the query string or a single path segment. Assets, API calls and WebSocket URLs are built from the current address (`src/utils/url.ts`), so it also works under a reverse-proxy sub-path without code changes.
 - Routing uses history mode; on refresh the backend's SPA fallback returns `index.html`.
-- The menu follows the page list of the design; pages not built yet show a placeholder (`views/common/PlaceholderView.vue`).
+- Menu and routes live in `router/menu.ts` and are filtered by permission.
 
 ## Layout
 

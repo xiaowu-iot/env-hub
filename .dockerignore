@@ -1,0 +1,3 @@
+# docker/Dockerfile 只用构建好的 jar，别的都不进构建上下文
+*
+!env-hub-server/target/env-hub.jar

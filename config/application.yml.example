@@ -1,14 +1,19 @@
 # env-hub 部署配置样例。复制成 config/application.yml（和 jar 同目录的 config 下），只改需要改的项。
-# 所有配置项的默认值都写在各模块的 *Properties 类里，下面列的是部署时最常改的。
+# 下面写出来的值都是默认值；注释掉的是不常改的项，要改时去掉 # 再改。
+# 完整的配置项和说明在各模块的 *Properties 类里（AccessProperties、PlatformProperties、IntegrationProperties、AiProperties 等）。
 
 eh:
-  # 启用的角色，空表示全部（单机）。拆分部署时每个进程只开一部分：access / platform / integration
+  # 启用的角色，空表示全部。当前版本只支持单节点全角色（一个进程），保持空即可
   roles: []
   # 集群部署时每个进程不同（0~1023），用来生成不重复的 ID
   node-id: 0
+  # 数据目录：H2 数据库、本地文件、主密钥、JWT 密钥、初始管理员密码
   data-dir: ./data
+  # 业务时区：按天统计、页面展示按它
   zone: Asia/Shanghai
-  # 平台默认语言（zh-CN / en）：通知、导出、定时报告用它
+  # 协议时区：报文里的 QN、DataTime 按标准是北京时间，一般不用改
+  # protocol-zone: Asia/Shanghai
+  # 平台默认语言（zh-CN / en）：通知、导出、定时报告用它；页面和接口按用户在前端选的语言
   locale: zh-CN
 
   # 没开 platform 角色的进程（只跑 access）没有登录和权限点：接入管理接口 /api/v1/access/** 要带请求头
@@ -19,10 +24,14 @@ eh:
   hj212:
     # 数采仪接入端口
     port: 9212
+    # 只监听某个网卡地址，不填表示所有网卡
+    # bind-address: 0.0.0.0
     # 接收上限固定：数据段最长 9999 字节（长度字段 4 位），超过标准 1024 字节的照收并记异常；
     # CRC 错的帧丢弃、计数，在报文监视里能看到
     # 未登记数采仪：AUTO_CREATE 自动建档 / PENDING 进待审核列表 / REJECT 拒绝。后台系统设置里改过的以页面为准
     unknown-device: PENDING
+    # 连接多久没有收到任何报文判定断线
+    # idle-timeout: 10m
     # 每台数采仪在内存里保留最近多少帧收发的报文（报文监视），0 表示不保留
     recent-frames: 200
     # 临时抓包抓到的报文保留多久（从抓包结束算起）
@@ -47,11 +56,8 @@ eh:
     #     site-name: 1 号排口
     #   - mn: "010000A8900016F000169DC0"
     #     password: "123456"
-    #     key: "1234567890abcdef"      # 2025 版加密的初始密钥，填了就按必须加密处理
-
-  media:
-    # 附录 H 多媒体文件、VOCs 谱图上传（HTTP）端口
-    port: 9213
+    #     key: "1234567890abcdef"      # 2025 版加密的初始密钥（16 个字符）
+    #     encrypt: REQUIRED            # NONE / OPTIONAL / REQUIRED；不填时有密钥按 REQUIRED，没有按 NONE
 
   data:
     # 实时数据、分钟数据保留天数：按月分表，整月都过期的表直接删除；0 表示不清理。小时、日数据不清理
@@ -59,10 +65,14 @@ eh:
     minute-retention-days: 400
     # 其他数据（运行状态、噪声等）和现场机信息保留天数，按到达时间分批删除；0 表示不清理
     other-retention-days: 400
+    # 入库队列容量（按报文条数），满了丢弃并计数
+    # queue-capacity: 50000
 
   validity:
     # 一个小时过去多少分钟还没有小时数据才算缺数
     grace-minutes: 20
+    # 后台每 10 分钟补算最近多少小时的完整性和排放量
+    # recalc-hours: 48
     # 2025 版废气设备：小时数据至少要几个有效分钟数据（附录 G.3 b）是 45），0 表示不按分钟数据判定
     # gas-min-valid-minutes: 45
     # 富氧燃烧的站点 ID（不按「氧含量 > 25% 无效」判定）
@@ -70,24 +80,26 @@ eh:
     # 补充修正规则：表 14 已内置；废水按 HJ 356 等（标准没给数值，按当地要求配置），废气补充表 14 没列的项目。
     # 值落在（control-limit, 0] 内或低于 detection-limit 时修正为 corrected-value（不填取检出限的一半）
     # correction-rules:
-    #   - kind: WATER
+    #   - kind: WATER                   # WATER 废水 / GAS 废气
     #     factor-code: w01018
     #     control-limit: -5
     #     detection-limit: 4
 
   backfill:
-    # 整点前后不下发补采（58-5 表示每小时 58 分到下一小时 5 分，北京时间）
+    # 整点前后不下发补采（58-5 表示每小时 58 分到下一小时 5 分，北京时间）；空表示不避开
     avoid-minutes: 58-5
     # 补采命令超时后最多试几次（含第一次）
     max-attempts: 2
+    # 每条提取命令收到 9011 之后多久没有回包或执行结果算超时
+    # command-timeout: 60s
     auto:
-      # 自动补采：每天固定时间按最近几天缺数的小时建任务
+      # 自动补采：每天固定时间（业务时区）按最近几天缺数的小时建任务
       enabled: false
       time: "02:30"
       lookback-days: 3
 
   alarm:
-    # 报警规则在页面上配置（保存即生效）；这里是引擎本身的参数
+    # 报警规则在页面上配置（保存即生效）；这里是引擎本身的参数。关掉后不判断报警，报警记录和处置照常可用
     enabled: true
     # 离线、密钥到期、转发中断的检查间隔
     tick-interval: 30s
@@ -98,28 +110,48 @@ eh:
 
   platform:
     security:
-      # 不填时首次启动自动生成并保存在 {data-dir}/keys/jwt.key；集群部署时各节点要用同一个
+      # JWT 签名密钥（Base64，至少 32 字节）。不填时首次启动自动生成并保存在 {data-dir}/keys/jwt.key；
+      # 多个平台节点要用同一个
       jwt-secret:
       access-token-ttl: 2h
       refresh-token-ttl: 7d
+      # 同一账号连续输错几次锁定、锁多久
+      # max-failed-attempts: 5
+      # lock-duration: 15m
       # 首次启动建 admin 用的密码；不填时随机生成，写在 {data-dir}/initial-admin-password.txt，改密码后自动删除
       # bootstrap-admin-password:
+    # 审计日志、登录日志保留天数
+    # retention:
+    #   audit-log-days: 180
+    #   login-log-days: 180
     # 通知的 Webhook 地址默认不允许指向本机和内网；内网接收端要放行：
     # notify:
     #   outbound:
     #     allowed-hosts: [10.0.8.0/24]
+    # 租约：报警判断、完整性补算、自动补采、过期数据清理、定时巡检只在持有租约的节点跑。
+    # 只是防止误开多个平台节点时定时任务重复执行，单节点不用改
+    # lease:
+    #   enabled: true
+    #   ttl: 30s                        # 持有者失联后最多这么久别的节点接管
+    #   renew-interval: 10s
     # web:
     #   # 前后端分开部署时填前端地址（默认只放行开发用的 http://localhost:5173）
     #   cors-allowed-origins: [https://env.example.com]
 
   integration:
     push:
+      # 推送中心总开关
       enabled: true
+      # 一条消息总共投递几次（推送目标上没单独配置时），超过进死信
       max-attempts: 10
+    # 开放接口令牌默认限流（每分钟请求数），令牌上可以单独设置
+    # open-api:
+    #   default-rate-limit: 600
     # 推送 / HJ 212 转发的出站地址检查：本机回环、链路本地（含云主机元数据地址）默认禁止，内网默认允许
     # outbound:
-    #   allow-private: false          # 部署在公有云时建议关掉内网，再用 allow-cidrs 精确放行
+    #   allow-private: true             # 部署在公有云时建议改成 false，再用 allow-cidrs 精确放行
     #   allow-cidrs: [10.1.2.0/24]
+    #   deny-cidrs: []                  # 一律禁止的地址段，优先级最高
     # HJ 212 转发（上级平台、绑定在后台配置）；下面是默认值，按需改
     # forward:
     #   enabled: true
@@ -130,11 +162,27 @@ eh:
     #   sent-retention: 3d              # 已发送、已确认的记录保留多久
     #   dead-retention: 30d             # 死信保留多久
     #   replay-max-rows: 50000          # 一次按时间段补发最多多少条
+    #   extract-max-rows: 5000          # 上级提取历史数据时一次最多回多少条
     #   previous-key-grace: 24h         # 上级 1014 换钥后旧密钥还留多久
 
   ai:
     # AI 与 Agent 默认关闭；模型地址和 key 在后台配置，加密存库
     enabled: false
+    # 模型接口地址默认不允许指向本机和内网；本机或内网部署的模型（如 Ollama）要放行：
+    # outbound:
+    #   allowed-hosts: [localhost, 127.0.0.1]
+    # 同时进行的模型调用上限，超出的排队
+    # model:
+    #   max-concurrency: 4
+    # 调用日志、工具日志保留天数
+    # log-retention-days: 30
+    # 待确认动作（助手、MCP 的写操作）多久没确认自动作废
+    # action:
+    #   ttl: 30m
+    # MCP Server（/mcp），还要求上面的 enabled: true；allowed-origins 是允许的浏览器来源，命令行和桌面客户端不受影响
+    # mcp:
+    #   enabled: true
+    #   allowed-origins: []
     # 运维值守（规则巡检，不受上面的 AI 开关影响；配了模型时附讲解）
     # patrol:
     #   enabled: true
@@ -143,10 +191,12 @@ eh:
     #   online-rate-min: 90             # 组织在线率低于多少（%）算问题
     #   missing-hours: 3                # 最近 24 小时缺几个小时的数据算缺数
     #   backlog: 1000                   # 转发积压多少条算问题
+    #   clock-offset-seconds: 120       # 现场机时钟偏差超过多少秒算问题
     #   max-per-kind: 100               # 同一类发现最多列多少条
     #   retention-days: 90              # 巡检报告保留天数
 
 server:
+  # Web 端口：管理后台、接口、WebSocket、开放接口、MCP
   port: 8087
 
 # 用 MySQL 8 时（默认是 data 目录下的 H2 文件库，开箱即用）。时间列一律按 UTC 存，连接的会话时区要固定成 UTC：
@@ -155,3 +205,13 @@ server:
 #     url: jdbc:mysql://127.0.0.1:3306/env_hub?useUnicode=true&characterEncoding=utf8&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true
 #     username: env_hub
 #     password: change-me
+
+# 通知渠道选「邮件」时的发件服务器（SMTP）：
+# spring:
+#   mail:
+#     host: smtp.example.com
+#     port: 465
+#     username: alarm@example.com
+#     password: change-me
+#     properties:
+#       mail.smtp.ssl.enable: true

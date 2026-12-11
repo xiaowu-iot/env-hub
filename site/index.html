@@ -1,0 +1,681 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>env-hub · HJ 212 环境监测设备平台</title>
+<meta name="description" content="env-hub：开源的 HJ 212 环境监测设备平台。2005 / 2017 / 2025 混接、2025 加密和联网激活、转发上级平台、数据推送、开放接口和 MCP、AI 助手，有效性和排放量算法按标准开源。">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<style>
+:root{
+  --brand:#0B8763;--brand-2:#0F9D76;--brand-soft:#E5F4EE;--brand-line:#BFE3D5;--sky:#2E86C1;--sky-soft:#E6F1F9;--amber:#E0A040;
+  --ink:#13201C;--ink-2:#43524C;--ink-3:#75837D;--line:#E2E8E5;--bg:#F8FAF9;--card:#FFFFFF;
+  --code-bg:#0E1916;--code-ink:#D3E2DC;--code-dim:#6E857C;
+  --radius:14px;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:72px}
+body{margin:0;font:16px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;color:var(--ink);background:var(--bg);-webkit-font-smoothing:antialiased}
+a{color:var(--brand);text-decoration:none}
+a:hover{text-decoration:underline}
+img{max-width:100%}
+.hero>*,.gallery>*,.qs>*,.qs-grid>*,.grid>*,.docs>*,.band>*{min-width:0}
+.wrap{max-width:1160px;margin:0 auto;padding:0 24px}
+code,pre,.mono{font-family:"JetBrains Mono","Cascadia Code",Consolas,"SFMono-Regular",Menlo,monospace}
+:not(pre)>code{background:#EEF3F1;border-radius:5px;padding:1px 6px;font-size:.9em}
+html[lang=en] .zh-only{display:none!important}
+html:not([lang=en]) .en-only{display:none!important}
+
+/* 顶栏 */
+header{position:sticky;top:0;z-index:10;background:rgba(248,250,249,.88);backdrop-filter:saturate(1.4) blur(10px);border-bottom:1px solid var(--line)}
+.nav{display:flex;align-items:center;gap:26px;height:64px}
+.brand{display:flex;align-items:center;gap:10px;color:var(--ink);font-weight:700;font-size:18px}
+.brand:hover{text-decoration:none}
+.brand img{width:30px;height:30px}
+.brand small{font-weight:500;color:var(--ink-3);font-size:13px;border-left:1px solid var(--line);padding-left:10px}
+.nav nav{display:flex;gap:22px;margin-left:auto}
+.nav nav a{color:var(--ink-2);font-size:15px}
+.lang{display:flex;border:1px solid var(--line);border-radius:999px;overflow:hidden;flex:none}
+.lang button{border:0;background:transparent;padding:5px 12px;font:inherit;font-size:13px;color:var(--ink-2);cursor:pointer}
+.lang button.on{background:var(--brand);color:#fff}
+.gh{display:inline-flex;align-items:center;gap:6px;color:var(--ink);font-size:15px}
+.gh svg{width:20px;height:20px}
+
+/* 首屏 */
+.hero{padding:64px 0 32px;display:grid;grid-template-columns:.95fr 1.05fr;gap:48px;align-items:center}
+.badge{display:inline-flex;align-items:center;gap:8px;background:var(--brand-soft);color:var(--brand);font-size:13px;font-weight:600;padding:5px 12px;border-radius:999px}
+.badge i{width:7px;height:7px;border-radius:50%;background:var(--brand-2);box-shadow:0 0 0 3px rgba(15,157,118,.22)}
+h1{font-size:42px;line-height:1.2;margin:18px 0 18px;letter-spacing:-.5px}
+h1 em{font-style:normal;color:var(--brand)}
+.lead{font-size:18px;color:var(--ink-2);margin:0 0 28px;max-width:540px}
+.cta{display:flex;gap:12px;flex-wrap:wrap}
+.btn{display:inline-flex;align-items:center;gap:8px;padding:12px 22px;border-radius:10px;font-weight:600;font-size:15px;border:1px solid transparent;cursor:pointer}
+.btn:hover{text-decoration:none}
+.btn svg{width:18px;height:18px}
+.btn.primary{background:var(--brand);color:#fff}
+.btn.primary:hover{background:var(--brand-2)}
+.btn.ghost{border-color:var(--line);background:var(--card);color:var(--ink)}
+.btn.ghost:hover{border-color:var(--brand)}
+.meta{margin-top:22px;color:var(--ink-3);font-size:14px;display:flex;gap:8px 18px;flex-wrap:wrap}
+.meta span::before{content:"✓";color:var(--brand);margin-right:6px;font-weight:700}
+
+/* 浏览器窗口外框 */
+.shot{background:var(--card);border-radius:14px;box-shadow:0 30px 60px -24px rgba(11,135,99,.38),0 0 0 1px rgba(19,32,28,.07);overflow:hidden}
+.shot-bar{display:flex;align-items:center;gap:7px;padding:10px 14px;background:#EEF2F0;border-bottom:1px solid var(--line)}
+.shot-bar b{width:10px;height:10px;border-radius:50%;background:#D3DAD7}
+.shot-bar span{margin-left:10px;flex:1;max-width:320px;background:#fff;border-radius:6px;padding:2px 10px;font-size:12px;color:var(--ink-3)}
+.shot img{display:block;width:100%;height:auto;aspect-ratio:1440/900}
+
+/* 区块 */
+section{padding:72px 0}
+.sec-h{max-width:800px;margin-bottom:36px}
+.sec-h .eyebrow{color:var(--brand);font-weight:700;font-size:13px;letter-spacing:1px;text-transform:uppercase}
+h2{font-size:32px;line-height:1.25;margin:8px 0 12px;letter-spacing:-.3px}
+.sec-h p{color:var(--ink-2);margin:0}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:24px}
+.card .ic{width:40px;height:40px;border-radius:10px;background:var(--brand-soft);display:grid;place-items:center;margin-bottom:14px}
+.card .ic svg{width:22px;height:22px;stroke:var(--brand);fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.card h3{margin:0 0 6px;font-size:17px}
+.card p{margin:0;color:var(--ink-2);font-size:15px}
+
+/* 版本条 */
+.vers{display:flex;gap:10px;flex-wrap:wrap;margin:-8px 0 26px}
+.vers span{font-size:13px;font-weight:600;color:var(--ink-2);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:4px 10px}
+.vers span b{color:var(--brand)}
+
+/* 界面截图 */
+.gallery{display:grid;grid-template-columns:300px 1fr;gap:24px;align-items:start}
+.tabs{display:flex;flex-direction:column;gap:8px}
+.tab{display:block;width:100%;text-align:left;border:1px solid var(--line);background:var(--card);border-radius:12px;padding:12px 16px;font:inherit;color:var(--ink);cursor:pointer}
+.tab b{display:block;font-size:15px}
+.tab small{display:block;color:var(--ink-3);font-size:13px;line-height:1.5;margin-top:2px}
+.tab:hover{border-color:var(--brand-line)}
+.tab.on{border-color:var(--brand);background:var(--brand-soft);box-shadow:inset 3px 0 0 var(--brand)}
+.gallery .shot a{display:block}
+
+/* 架构 */
+.arch{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:28px 24px}
+.arch-scroll{overflow-x:auto}
+.arch svg{display:block;width:100%;min-width:760px;height:auto}
+.arch svg text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+.a-box{fill:#fff;stroke:#CBD6D1;stroke-width:1.2}
+.a-core{fill:#F2FAF7;stroke:var(--brand-2);stroke-width:1.4;stroke-dasharray:6 5}
+.a-hl{fill:var(--brand-soft);stroke:var(--brand-2);stroke-width:1.3}
+.a-bus{fill:var(--brand);stroke:none}
+.a-out{fill:var(--sky-soft);stroke:#B7D4EA;stroke-width:1.2}
+.a-t{fill:var(--ink);font-size:15px;font-weight:700}
+.a-s{fill:var(--ink-2);font-size:12.5px}
+.a-w{fill:#fff;font-size:14px;font-weight:700}
+.a-c{fill:var(--brand);font-size:13px;font-weight:700}
+.a-l{fill:var(--ink-3);font-size:12px}
+.a-line{stroke:#8FA39B;stroke-width:1.6;fill:none}
+.a-cmd{stroke:var(--amber);stroke-width:1.6;fill:none}
+.a-dash{stroke:#8FA39B;stroke-width:1.6;fill:none;stroke-dasharray:5 4}
+.arch-notes{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:22px}
+.arch-notes p{margin:0;color:var(--ink-2);font-size:15px;background:var(--bg);border-radius:12px;padding:16px 18px}
+
+/* 快速开始 */
+.qs{display:grid;grid-template-columns:1fr;gap:12px}
+.code{position:relative;background:var(--code-bg);border-radius:14px;margin:0 0 16px;overflow:hidden}
+.code .code-h{display:flex;align-items:center;justify-content:space-between;padding:9px 14px;background:#15231F;color:#8FA59C;font-size:13px}
+.code pre{margin:0;padding:16px 18px;color:var(--code-ink);font-size:13.5px;line-height:1.75;overflow-x:auto;white-space:pre}
+.code pre .c{color:var(--code-dim)}
+.copy{border:1px solid #2A3D37;background:transparent;color:#AFC2BA;border-radius:6px;padding:2px 10px;font:inherit;font-size:12px;cursor:pointer}
+.copy:hover{color:#fff;border-color:#4A6A60}
+.req{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px}
+.req span{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:4px 10px;font-size:14px;color:var(--ink-2)}
+.qs-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.steps{display:contents;list-style:none;margin:0;padding:0}
+.steps li{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;color:var(--ink-2);font-size:15px}
+.steps li b{color:var(--ink)}
+.ports{display:grid;grid-template-columns:1fr;gap:12px}
+.ports div{background:var(--brand-soft);border-radius:12px;padding:14px 16px}
+.ports b{display:block;font-size:22px;color:var(--brand);font-family:"JetBrains Mono","Cascadia Code",Consolas,monospace}
+.ports span{font-size:14px;color:var(--ink-2)}
+
+/* 文档 */
+.docs{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+.doc{display:flex;gap:14px;align-items:flex-start;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px;color:var(--ink)}
+.doc:hover{text-decoration:none;border-color:var(--brand)}
+.doc .ic{flex:none;width:34px;height:34px;border-radius:9px;background:var(--brand-soft);display:grid;place-items:center}
+.doc .ic svg{width:18px;height:18px;stroke:var(--brand);fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.doc b{display:block;font-size:15.5px}
+.doc small{display:block;color:var(--ink-3);font-size:13.5px;line-height:1.5;margin-top:2px}
+
+/* 配套工具 */
+.tools .card h3{display:flex;align-items:center;gap:8px}
+.tools .card .tag{font-size:12px;font-weight:600;color:var(--sky);background:var(--sky-soft);border-radius:6px;padding:1px 8px}
+.tools .card a.more{display:inline-block;margin-top:12px;font-weight:600;font-size:14.5px}
+
+.band{background:linear-gradient(135deg,#0B8763,#08654B);color:#E6F4EF;border-radius:20px;padding:40px 44px;display:grid;grid-template-columns:1.3fr 1fr;gap:36px;align-items:center}
+.band h2{color:#fff;margin-top:0}
+.band p{color:#CDE6DC;margin:0}
+.band .contact{display:grid;gap:10px}
+.band .contact div{display:flex;gap:14px;align-items:center;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);border-radius:12px;padding:12px 16px}
+.band .contact b{min-width:64px;color:#fff;font-size:14px}
+.band .contact span,.band .contact a{color:#E6F4EF;font-size:14.5px}
+
+footer{border-top:1px solid var(--line);padding:32px 0 48px;color:var(--ink-3);font-size:14px}
+.foot{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+.foot .brand{font-size:15px}
+.foot .brand img{width:24px;height:24px}
+.foot .links{margin-left:auto;display:flex;gap:20px;flex-wrap:wrap}
+.foot .links a{color:var(--ink-2)}
+
+@media (max-width:980px){
+  .hero{grid-template-columns:1fr;padding-top:44px}
+  h1{font-size:36px}
+  .grid{grid-template-columns:1fr 1fr}
+  .gallery{grid-template-columns:1fr}
+  .tabs{flex-direction:row;overflow-x:auto;padding-bottom:4px}
+  .tab{flex:none;width:auto}
+  .tab small{display:none}
+  .qs-grid{grid-template-columns:1fr 1fr}
+  .band{grid-template-columns:1fr;padding:32px}
+  .nav nav{display:none}
+  .lang{margin-left:auto}
+}
+@media (max-width:640px){
+  .wrap{padding:0 16px}
+  section{padding:56px 0}
+  h1{font-size:30px}
+  h2{font-size:26px}
+  .grid,.docs,.arch-notes,.qs-grid{grid-template-columns:1fr}
+  .brand small{display:none}
+  .gh span{display:none}
+  .nav{gap:14px}
+  .arch{padding:18px 12px}
+  .band{padding:26px 20px}
+  .foot .links{margin-left:0}
+}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap nav">
+    <a class="brand" href="#"><img src="logo.svg" alt="env-hub"> env-hub <small data-i18n="brandSub">HJ 212 环境监测设备平台</small></a>
+    <nav>
+      <a href="#highlights" data-i18n="navHighlights">亮点</a>
+      <a href="#screens" data-i18n="navScreens">界面</a>
+      <a href="#architecture" data-i18n="navArch">架构</a>
+      <a href="#quick-start" data-i18n="navQuick">快速开始</a>
+      <a href="#docs" data-i18n="navDocs">文档</a>
+    </nav>
+    <div class="lang" role="group" aria-label="Language">
+      <button data-lang="zh-CN">中文</button><button data-lang="en">EN</button>
+    </div>
+    <a class="gh" href="https://github.com/xiaowu-iot/env-hub" aria-label="GitHub">
+      <svg viewBox="0 0 16 16" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg><span>GitHub</span>
+    </a>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <div class="hero">
+    <div>
+      <span class="badge"><i></i><span data-i18n="badge">开源 · HJ 212 2005 / 2017 / 2025</span></span>
+      <h1 data-i18n-html="title">从数采仪到<em>上级平台</em>，<br>一个平台走完</h1>
+      <p class="lead" data-i18n="lead">env-hub 是一个开源的 HJ 212 环境监测设备平台：三个版本的数采仪混接，数据入库并按标准判定有效性，命令下发和补采全程跟踪，超标、离线及时报警，再转发给上级平台、推送给业务系统，还有 AI 助手帮着值守。</p>
+      <div class="cta">
+        <a class="btn primary" href="https://github.com/xiaowu-iot/env-hub"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg><span data-i18n="ctaGithub">在 GitHub 查看</span></a>
+        <a class="btn ghost" href="#quick-start" data-i18n="ctaQuick">快速开始</a>
+      </div>
+      <div class="meta">
+        <span data-i18n="meta1">一个 jar 开箱即用</span>
+        <span data-i18n="meta2">自带数采仪模拟器</span>
+        <span data-i18n="meta3">中文 / English</span>
+        <span data-i18n="meta4">Apache-2.0 开源</span>
+      </div>
+    </div>
+    <div class="shot">
+      <div class="shot-bar"><b></b><b></b><b></b><span>localhost:8087</span></div>
+      <img data-shot="dashboard" src="images/dashboard.png" width="1440" height="900" data-i18n-alt="altDashboard" alt="首页概览">
+    </div>
+  </div>
+
+  <section id="highlights">
+    <div class="sec-h">
+      <div class="eyebrow" data-i18n="hEyebrow">亮点</div>
+      <h2 data-i18n="hTitle">新老数采仪一起接，2025 的新机制一样不落</h2>
+      <p data-i18n="hDesc">从报文进来到数据送出去，HJ 212 平台要做的事都在这里，算法和取舍口径全部公开。</p>
+    </div>
+    <div class="vers">
+      <span><b>HJ/T 212</b>—2005</span><span><b>HJ 212</b>—2017</span><span><b>HJ 212</b>—2025</span>
+    </div>
+    <div class="grid">
+      <div class="card"><div class="ic"><svg viewBox="0 0 24 24"><path d="M4 7h10M4 12h13M4 17h8"/><circle cx="19" cy="7" r="1.6"/><circle cx="20" cy="17" r="1.6"/></svg></div><h3 data-i18n="h1t">三个版本，一个端口</h3><p data-i18n="h1d">2005、2017、2025 的数采仪接同一个端口，按报文识别版本；回话用对方的版本，命令按设备的版本组包，命令清单也按版本过滤。</p></div>
+      <div class="card"><div class="ic"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/><path d="M12 15v2"/></svg></div><h3 data-i18n="h2t">2025 加密和联网激活</h3><p data-i18n="h2d">SM4 加密、密钥登记、1014 自动换钥和到期提醒，换钥过渡期新旧密钥都试；MN 为空的数采仪走 1001 → 管理员核对赋码 → 1002 完成激活。</p></div>
+      <div class="card"><div class="ic"><svg viewBox="0 0 24 24"><path d="M5 18h6a4 4 0 0 0 4-4V6"/><path d="M11 10l4-4 4 4"/><circle cx="5" cy="18" r="1.6"/></svg></div><h3 data-i18n="h3t">转发上级平台</h3><p data-i18n="h3d">一台数采仪转给一个或多个上级平台：原样透传，或换 MN 和密码、2017 ↔ 2025 跨版本、用上级的密钥加密后重组；断线积压补发带 RF=1，上级提取历史数据直接从本地库回。</p></div>
+      <div class="card"><div class="ic"><svg viewBox="0 0 24 24"><circle cx="6" cy="12" r="2"/><circle cx="18" cy="6" r="2"/><circle cx="18" cy="18" r="2"/><path d="M8 11l8-4M8 13l8 4"/></svg></div><h3 data-i18n="h4t">推送、开放接口和 MCP</h3><p data-i18n="h4d">Webhook（HMAC 签名）/ MQTT / Kafka 订阅推送，带字段模板、重试、熔断、死信和按时段补推；REST 开放接口按令牌限定组织；查询和命令以 MCP 工具开放给外部 Agent。</p></div>
+      <div class="card"><div class="ic"><svg viewBox="0 0 24 24"><path d="M12 3l1.8 4.6L18.5 9l-4.7 1.6L12 15l-1.8-4.4L5.5 9l4.7-1.4z"/><path d="M18 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/></svg></div><h3 data-i18n="h5t">AI 助手和接入诊断</h3><p data-i18n="h5d">报文解读、接入诊断、数据异常研判、平台助手、运维值守。不上数、解不开密文、分包丢失，直接给出原因和处理建议；规则优先，不配模型也能用，写操作都要人确认。</p></div>
+      <div class="card"><div class="ic"><svg viewBox="0 0 24 24"><path d="M4 20h16"/><path d="M6 16l4-5 3 3 5-7"/><path d="M15 7h3v3"/></svg></div><h3 data-i18n="h6t">有效性和排放量按标准开源</h3><p data-i18n="h6d">附录 G 有效数据判定、8.1.1 / 8.2.1 负值零值修正、附录 D 小时和日排放量全部内置，取舍口径写进文档，可以逐条对着标准核对。</p></div>
+    </div>
+  </section>
+
+  <section id="screens" style="padding-top:24px">
+    <div class="sec-h">
+      <div class="eyebrow" data-i18n="sEyebrow">界面</div>
+      <h2 data-i18n="sTitle">看数据、下命令、查报文，都在一个后台里</h2>
+      <p data-i18n="sDesc">界面支持中文和英文，带暗色主题。下面的截图随页面语言切换。</p>
+    </div>
+    <div class="gallery">
+      <div class="tabs" role="tablist">
+        <button class="tab on" data-tab="realtime"><b data-i18n="t1t">实时数据</b><small data-i18n="t1d">按站点看最新值和数据标记，超限标红</small></button>
+        <button class="tab" data-tab="site-curve"><b data-i18n="t2t">站点详情</b><small data-i18n="t2d">实时 / 分钟 / 小时 / 日曲线，带限值线和超限点</small></button>
+        <button class="tab" data-tab="commands"><b data-i18n="t3t">命令中心</b><small data-i18n="t3d">按设备版本列出可用命令，表单下发、全程跟踪</small></button>
+        <button class="tab" data-tab="raw-monitor"><b data-i18n="t4t">报文监视</b><small data-i18n="t4d">实时收发，加密报文显示明文，点一条逐段解析</small></button>
+        <button class="tab" data-tab="forward"><b data-i18n="t5t">HJ 212 转发</b><small data-i18n="t5d">上级平台链路、绑定、转发队列和补发</small></button>
+        <button class="tab" data-tab="alarms"><b data-i18n="t6t">报警</b><small data-i18n="t6d">超标、离线、标记异常、缺数等，确认和关闭</small></button>
+      </div>
+      <div class="shot">
+        <div class="shot-bar"><b></b><b></b><b></b><span>localhost:8087</span></div>
+        <a id="galleryLink" href="images/realtime.png" target="_blank" rel="noopener"><img id="galleryImg" data-shot="realtime" src="images/realtime.png" width="1440" height="900" alt="实时数据"></a>
+      </div>
+    </div>
+  </section>
+
+  <section id="architecture" style="padding-top:24px">
+    <div class="sec-h">
+      <div class="eyebrow" data-i18n="aEyebrow">架构</div>
+      <h2 data-i18n="aTitle">接入、平台、互联，用事件总线串起来</h2>
+      <p data-i18n="aDesc">数采仪的报文在接入层解出来后变成事件，入库、报警、转发、推送各自订阅，一个慢了不拖累接入。当前版本全部角色在一个进程里运行。</p>
+    </div>
+    <div class="arch">
+      <div class="arch-scroll">
+        <svg viewBox="0 0 1080 400" role="img" aria-labelledby="archTitle">
+          <title id="archTitle" data-i18n="aTitle">接入、平台、互联，用事件总线串起来</title>
+          <defs>
+            <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#8FA39B"/></marker>
+            <marker id="ar2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#E0A040"/></marker>
+          </defs>
+          <!-- 数采仪 -->
+          <rect class="a-box" x="10" y="145" width="180" height="110" rx="12"/>
+          <text class="a-t" x="100" y="190" text-anchor="middle" data-i18n="dDev">数采仪</text>
+          <text class="a-s" x="100" y="214" text-anchor="middle">HJ 212</text>
+          <text class="a-s" x="100" y="233" text-anchor="middle">2005 / 2017 / 2025</text>
+          <path class="a-line" d="M190 200H266" marker-end="url(#ar)"/>
+          <text class="a-l" x="228" y="190" text-anchor="middle">TCP</text>
+          <text class="a-l" x="228" y="220" text-anchor="middle" data-i18n="dTcp">2025 可加密</text>
+          <!-- env-hub 进程 -->
+          <rect class="a-core" x="270" y="16" width="530" height="368" rx="16"/>
+          <text class="a-c" x="290" y="44" data-i18n="dCore">env-hub（单进程）</text>
+          <rect class="a-hl" x="292" y="135" width="162" height="130" rx="12"/>
+          <text class="a-t" x="373" y="166" text-anchor="middle" data-i18n="dAccess">接入</text>
+          <text class="a-s" x="373" y="192" text-anchor="middle" data-i18n="dAccess1">会话 · 版本 · 加解密</text>
+          <text class="a-s" x="373" y="212" text-anchor="middle" data-i18n="dAccess2">联网激活 · 命令跟踪</text>
+          <text class="a-s" x="373" y="232" text-anchor="middle" data-i18n="dAccess3">补采下发</text>
+          <path class="a-line" d="M454 200H486" marker-end="url(#ar)"/>
+          <rect class="a-bus" x="490" y="178" width="104" height="44" rx="22"/>
+          <text class="a-w" x="542" y="205" text-anchor="middle" data-i18n="dBus">事件总线</text>
+          <path class="a-line" d="M594 192C612 192 606 120 626 120" marker-end="url(#ar)"/>
+          <path class="a-line" d="M594 208C612 208 606 288 626 288" marker-end="url(#ar)"/>
+          <rect class="a-box" x="630" y="62" width="150" height="122" rx="12"/>
+          <text class="a-t" x="705" y="92" text-anchor="middle" data-i18n="dPlat">平台</text>
+          <text class="a-s" x="705" y="117" text-anchor="middle" data-i18n="dPlat1">台账 · 数据 · 完整性</text>
+          <text class="a-s" x="705" y="137" text-anchor="middle" data-i18n="dPlat2">报警 · 通知</text>
+          <text class="a-s" x="705" y="157" text-anchor="middle" data-i18n="dPlat3">权限 · AI</text>
+          <rect class="a-box" x="630" y="232" width="150" height="110" rx="12"/>
+          <text class="a-t" x="705" y="263" text-anchor="middle" data-i18n="dInt">互联</text>
+          <text class="a-s" x="705" y="289" text-anchor="middle" data-i18n="dInt1">HJ 212 转发</text>
+          <text class="a-s" x="705" y="309" text-anchor="middle" data-i18n="dInt2">数据推送</text>
+          <!-- 命令回路 -->
+          <path class="a-cmd" d="M630 84H373V131" marker-end="url(#ar2)"/>
+          <text class="a-l" x="500" y="76" text-anchor="middle" data-i18n="dCmd">命令</text>
+          <!-- 对外 -->
+          <rect class="a-out" x="888" y="34" width="184" height="52" rx="12"/>
+          <text class="a-t" x="980" y="65" text-anchor="middle" style="font-size:14px" data-i18n="dBrowser">浏览器</text>
+          <rect class="a-out" x="888" y="118" width="184" height="66" rx="12"/>
+          <text class="a-t" x="980" y="146" text-anchor="middle" style="font-size:14px" data-i18n="dBiz1">行业系统</text>
+          <text class="a-s" x="980" y="168" text-anchor="middle" data-i18n="dBiz2">外部 Agent</text>
+          <rect class="a-out" x="888" y="222" width="184" height="52" rx="12"/>
+          <text class="a-t" x="980" y="253" text-anchor="middle" style="font-size:14px" data-i18n="dUpper">上级 HJ 212 平台</text>
+          <rect class="a-out" x="888" y="300" width="184" height="52" rx="12"/>
+          <text class="a-t" x="980" y="331" text-anchor="middle" style="font-size:13.5px">Webhook / MQTT / Kafka</text>
+          <path class="a-line" d="M780 88C830 88 830 60 884 60" marker-end="url(#ar)"/>
+          <path class="a-dash" d="M780 150H884" marker-end="url(#ar)"/>
+          <text class="a-l" x="836" y="140" text-anchor="middle" data-i18n="dApi">开放接口 / MCP</text>
+          <path class="a-line" d="M780 270C830 270 830 248 884 248" marker-end="url(#ar)"/>
+          <path class="a-line" d="M780 310C830 310 830 326 884 326" marker-end="url(#ar)"/>
+        </svg>
+      </div>
+      <div class="arch-notes">
+        <p data-i18n="aNote1">一个 jar 装配全部模块，内置 H2 下载就能跑，生产切 MySQL 8；技术栈是 JDK 21、Spring Boot 4.2、Netty、Flyway 和 Vue 3。</p>
+        <p data-i18n="aNote2">平台不包含监管业务（预警派单、处置审核、考核通报等），业务系统通过 HJ 212 转发、数据推送、开放接口或 MCP 接入。</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="quick-start" style="padding-top:24px">
+    <div class="sec-h">
+      <div class="eyebrow" data-i18n="qEyebrow">快速开始</div>
+      <h2 data-i18n="qTitle">三步跑起来，没有数采仪就用模拟器</h2>
+      <p data-i18n="qDesc">和仓库 README 的步骤一致。</p>
+    </div>
+    <div class="qs">
+      <div>
+        <div class="req"><span>JDK 21</span><span>Maven 3.9+</span><span>Node.js 22.12+</span></div>
+        <div class="code zh-only">
+          <div class="code-h"><span data-i18n="codeBuild">构建并启动</span><button class="copy" data-i18n="copy">复制</button></div>
+<pre><span class="c"># 1. 安装协议库（尚未发布到 Maven 中央仓库，按 env-hub 锁定的版本标签安装）</span>
+git clone --branch v0.2.0 https://github.com/xiaowu-iot/iot-protocols.git
+(cd iot-protocols &amp;&amp; mvn -B -pl protocol-hj212 -am install -DskipTests)
+
+<span class="c"># 2. 构建平台（含前端）</span>
+git clone https://github.com/xiaowu-iot/env-hub.git &amp;&amp; cd env-hub
+(cd env-hub-web &amp;&amp; npm ci &amp;&amp; npm run build)
+mvn -B verify -Pweb
+
+<span class="c"># 3. 启动（试用时让未登记的数采仪自动建档）</span>
+java -jar env-hub-server/target/env-hub.jar --eh.hj212.unknown-device=AUTO_CREATE</pre>
+        </div>
+        <div class="code en-only">
+          <div class="code-h"><span data-i18n="codeBuild">构建并启动</span><button class="copy" data-i18n="copy">复制</button></div>
+<pre><span class="c"># 1. Install the protocol library (not on Maven Central yet; use the tag env-hub is pinned to)</span>
+git clone --branch v0.2.0 https://github.com/xiaowu-iot/iot-protocols.git
+(cd iot-protocols &amp;&amp; mvn -B -pl protocol-hj212 -am install -DskipTests)
+
+<span class="c"># 2. Build the platform (with the web UI)</span>
+git clone https://github.com/xiaowu-iot/env-hub.git &amp;&amp; cd env-hub
+(cd env-hub-web &amp;&amp; npm ci &amp;&amp; npm run build)
+mvn -B verify -Pweb
+
+<span class="c"># 3. Run (for a trial, let unregistered units be registered automatically)</span>
+java -jar env-hub-server/target/env-hub.jar --eh.hj212.unknown-device=AUTO_CREATE</pre>
+        </div>
+        <div class="code zh-only">
+          <div class="code-h"><span data-i18n="codeSim">用模拟器试一下（另开一个终端）</span><button class="copy" data-i18n="copy">复制</button></div>
+<pre><span class="c"># 3 台 2017 废水数采仪，10 秒一条实时数据</span>
+java -jar env-hub-simulator/target/env-hub-simulator.jar --count=3 --version=2017 --rtd-interval=10
+
+<span class="c"># 2025 废气数采仪，SM4 加密 + 联网激活（在「台账 → 数采仪台账 → 待激活」里赋码）</span>
+java -jar env-hub-simulator/target/env-hub-simulator.jar --version=2025 --medium=gas --encrypt --key=1234567890abcdef --activate</pre>
+        </div>
+        <div class="code en-only">
+          <div class="code-h"><span data-i18n="codeSim">用模拟器试一下（另开一个终端）</span><button class="copy" data-i18n="copy">复制</button></div>
+<pre><span class="c"># Three 2017 wastewater units, real-time data every 10 seconds</span>
+java -jar env-hub-simulator/target/env-hub-simulator.jar --count=3 --version=2017 --rtd-interval=10
+
+<span class="c"># A 2025 flue gas unit with SM4 encryption and network activation</span>
+<span class="c"># (assign its MN under Ledger → Data acquisition units → Pending activation)</span>
+java -jar env-hub-simulator/target/env-hub-simulator.jar --version=2025 --medium=gas --encrypt --key=1234567890abcdef --activate</pre>
+        </div>
+        <div class="code">
+          <div class="code-h"><span>Docker</span><button class="copy" data-i18n="copy">复制</button></div>
+<pre><span class="c zh-only"># 单节点 + MySQL 8（先按上面第 2 步构建好 jar）</span><span class="c en-only"># Single node + MySQL 8 (build the jar first, step 2 above)</span>
+docker compose -f docker/compose.yaml up -d</pre>
+        </div>
+      </div>
+      <div class="qs-grid">
+        <ol class="steps">
+          <li data-i18n-html="qs1">浏览器打开 <a href="http://localhost:8087">http://localhost:8087</a>，管理员 <code>admin</code> 的初始密码在 <code>data/initial-admin-password.txt</code> 里，改密码后这个文件自动删除。</li>
+          <li data-i18n-html="qs2">把数采仪的上位机地址设为本机 IP、端口 <code>9212</code>。未登记的数采仪默认进「数采仪台账 → 未登记」列表等管理员登记，正式环境保持默认即可。</li>
+          <li data-i18n-html="qs3">默认使用内置 H2，数据在 <code>./data</code>。生产环境改用 MySQL 8，参考配置样例和<a data-doc="deployment" href="https://github.com/xiaowu-iot/env-hub/blob/main/docs/deployment.md">部署文档</a>。</li>
+          <li data-i18n-html="qs4">模拟器还能模拟超标、故障、断线补传，并应答平台下发的命令，见<a data-doc="simulator" href="https://github.com/xiaowu-iot/env-hub/blob/main/docs/simulator.md">模拟器文档</a>。</li>
+          <li data-i18n-html="qs5">接口文档：<a href="http://localhost:8087/swagger-ui.html">http://localhost:8087/swagger-ui.html</a>。</li>
+        </ol>
+        <div class="ports">
+          <div><b>8087</b><span data-i18n="port1">Web：后台、接口、WebSocket、开放接口、MCP</span></div>
+          <div><b>9212</b><span data-i18n="port2">HJ 212 数采仪接入</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="docs" style="padding-top:24px">
+    <div class="sec-h">
+      <div class="eyebrow" data-i18n="docEyebrow">文档</div>
+      <h2 data-i18n="docTitle2">部署、对接、算法口径，都写成了文档</h2>
+      <p data-i18n="docDesc">文档放在 GitHub 仓库里，中英文各一份，随代码一起更新。</p>
+    </div>
+    <div class="docs">
+      <a class="doc" data-doc="architecture" href="https://github.com/xiaowu-iot/env-hub/blob/main/docs/architecture.md"><span class="ic"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6" rx="1.5"/><rect x="14" y="4" width="6" height="6" rx="1.5"/><rect x="9" y="14" width="6" height="6" rx="1.5"/><path d="M7 10v2h10v-2M12 12v2"/></svg></span><span><b data-i18n="d1t">架构说明</b><small data-i18n="d1d">模块、事件、报文处理流程、数据存储</small></span></a>
+      <a class="doc" data-doc="deployment" href="https://github.com/xiaowu-iot/env-hub/blob/main/docs/deployment.md"><span class="ic"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="6" rx="1.5"/><rect x="4" y="13" width="16" height="6" rx="1.5"/><path d="M8 8h.01M8 16h.01"/></svg></span><span><b data-i18n="d2t">部署</b><small data-i18n="d2d">单节点、MySQL、Docker、反向代理、密钥文件、安全默认值、保留期</small></span></a>
+      <a class="doc" data-doc="hj212-forward" href="https://github.com/xiaowu-iot/env-hub/blob/main/docs/hj212-forward.md"><span class="ic"><svg viewBox="0 0 24 24"><path d="M5 18h6a4 4 0 0 0 4-4V6"/><path d="M11 10l4-4 4 4"/></svg></span><span><b data-i18n="d3t">HJ 212 转发</b><small data-i18n="d3d">原样透传与重组、跨版本标记映射、补发与 RF=1、上级提取</small></span></a>
+      <a class="doc" data-doc="push" href="https://github.com/xiaowu-iot/env-hub/blob/main/docs/push.md"><span class="ic"><svg viewBox="0 0 24 24"><path d="M4 12h12"/><path d="M12 7l5 5-5 5"/><path d="M20 5v14"/></svg></span><span><b data-i18n="d4t">数据推送</b><small data-i18n="d4d">订阅、报文格式、模板、Webhook 签名、可靠投递</small></span></a>
+      <a class="doc" data-doc="open-api" href="https://github.com/xiaowu-iot/env-hub/blob/main/docs/open-api.md"><span class="ic"><svg viewBox="0 0 24 24"><path d="M8 8l-4 4 4 4M16 8l4 4-4 4M13 6l-2 12"/></svg></span><span><b data-i18n="d5t">开放接口</b><small data-i18n="d5d">令牌、接口清单、错误码</small></span></a>
+      <a class="doc" data-doc="mcp" href="https://github.com/xiaowu-iot/env-hub/blob/main/docs/mcp.md"><span class="ic"><svg viewBox="0 0 24 24"><circle cx="6" cy="12" r="2"/><circle cx="18" cy="6" r="2"/><circle cx="18" cy="18" r="2"/><path d="M8 11l8-4M8 13l8 4"/></svg></span><span><b>MCP</b><small data-i18n="d6d">接入方式、访问密钥、工具清单、写操作确认</small></span></a>
+      <a class="doc" data-doc="ai" href="https://github.com/xiaowu-iot/env-hub/blob/main/docs/ai.md"><span class="ic"><svg viewBox="0 0 24 24"><path d="M12 3l1.8 4.6L18.5 9l-4.7 1.6L12 15l-1.8-4.4L5.5 9l4.7-1.4z"/></svg></span><span><b data-i18n="d7t">AI 与 Agent</b><small data-i18n="d7d">模型接入、规则优先、发给模型的内容、写操作确认</small></span></a>
+      <a class="doc" data-doc="validity-emission" href="https://github.com/xiaowu-iot/env-hub/blob/main/docs/validity-emission.md"><span class="ic"><svg viewBox="0 0 24 24"><path d="M4 20h16"/><path d="M6 16l4-5 3 3 5-7"/></svg></span><span><b data-i18n="d8t">数据有效性与排放量</b><small data-i18n="d8d">附录 G、8.1.1、附录 D 的实现口径</small></span></a>
+      <a class="doc" data-doc="simulator" href="https://github.com/xiaowu-iot/env-hub/blob/main/docs/simulator.md"><span class="ic"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="11" rx="2"/><path d="M8 20h8M12 16v4M8 10l2 2-2 2"/></svg></span><span><b data-i18n="d9t">模拟器</b><small data-i18n="d9d">参数、场景、应答的命令</small></span></a>
+      <a class="doc" data-doc="development" href="https://github.com/xiaowu-iot/env-hub/blob/main/docs/development.md"><span class="ic"><svg viewBox="0 0 24 24"><path d="M14 4l-4 16"/><path d="M7 8l-4 4 4 4M17 8l4 4-4 4"/></svg></span><span><b data-i18n="d10t">开发规范</b><small data-i18n="d10d">环境、构建、编码、多语言、数据库、测试约定</small></span></a>
+    </div>
+  </section>
+
+  <section id="tools" class="tools" style="padding-top:24px">
+    <div class="sec-h">
+      <div class="eyebrow" data-i18n="oEyebrow">配套工具</div>
+      <h2 data-i18n="oTitle">同一套协议实现，配套的工具也开源</h2>
+    </div>
+    <div class="grid">
+      <div class="card"><h3 data-i18n="o1t">数采仪模拟器</h3><p data-i18n="o1d">随仓库提供的命令行模拟器：多台数采仪、三个版本、SM4 加密和联网激活，能造超标、故障、断线补传，也会应答平台下发的命令。</p><a class="more" data-doc="simulator" href="https://github.com/xiaowu-iot/env-hub/blob/main/docs/simulator.md" data-i18n="o1a">模拟器文档 →</a></div>
+      <div class="card"><h3>Wusim <span class="tag" data-i18n="o2tag">桌面端</span></h3><p data-i18n="o2d">开源、跨平台的设备模拟器：选消息就出报文，粘贴报文就能解析，支持多设备批量、轨迹和场景，覆盖 JT/T 808、GB/T 28181 等车联网协议。</p><a class="more" href="https://wusim.xiaowuiot.com" data-i18n="o2a">wusim.xiaowuiot.com →</a></div>
+      <div class="card"><h3>iot-protocols <span class="tag" data-i18n="o3tag">协议库</span></h3><p data-i18n="o3d">纯 Java + Netty 的物联网协议库，不依赖 Spring。env-hub 的 HJ 212 编解码就来自其中的 protocol-hj212，也覆盖 JT/T 808、JT/T 1078、GB/T 32960、GB/T 28181 等。</p><a class="more" href="https://github.com/xiaowu-iot/iot-protocols" data-i18n="o3a">在 GitHub 查看 →</a></div>
+    </div>
+  </section>
+
+  <section style="padding-top:16px">
+    <div class="band">
+      <div>
+        <h2 data-i18n="cTitle">有问题、有想法，欢迎来聊</h2>
+        <p data-i18n="cDesc">使用问题、功能建议欢迎在 GitHub 提 Issue，每条都会看。觉得有用的话，点个 Star 或推荐给做环境监测平台的朋友，就是对项目最大的支持。</p>
+        <div class="cta" style="margin-top:22px">
+          <a class="btn" style="background:#fff;color:var(--brand)" href="https://github.com/xiaowu-iot/env-hub/issues" data-i18n="cIssue">提 Issue</a>
+          <a class="btn" style="border-color:rgba(255,255,255,.4);color:#fff" href="https://github.com/xiaowu-iot/env-hub" data-i18n="cStar">Star 支持</a>
+        </div>
+      </div>
+      <div class="contact">
+        <div><b data-i18n="cAuthor">作者</b><span>小物学长</span></div>
+        <div><b>QQ</b><span>177183719</span></div>
+        <div><b data-i18n="cMail">邮箱</b><a href="mailto:177183719@qq.com">177183719@qq.com</a></div>
+        <div class="zh-only"><b>教程</b><a href="https://learn.xiaowuiot.com">平台开发的系统讲解见配套教程</a></div>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<footer>
+  <div class="wrap foot">
+    <a class="brand" href="#"><img src="logo.svg" alt="env-hub"> env-hub</a>
+    <span>© 2026 env-hub · <a href="https://github.com/xiaowu-iot/env-hub/blob/main/LICENSE">Apache-2.0</a></span>
+    <div class="links">
+      <a href="https://github.com/xiaowu-iot/env-hub">GitHub</a>
+      <a href="https://github.com/xiaowu-iot/env-hub/issues">Issues</a>
+      <a href="https://github.com/xiaowu-iot/iot-protocols">iot-protocols</a>
+      <a href="https://wusim.xiaowuiot.com">Wusim</a>
+      <a class="zh-only" href="https://learn.xiaowuiot.com">配套教程</a>
+    </div>
+  </div>
+</footer>
+
+<script>
+var REPO = 'https://github.com/xiaowu-iot/env-hub/blob/main/';
+var SHOTS = { realtime:'t1t', 'site-curve':'t2t', commands:'t3t', 'raw-monitor':'t4t', forward:'t5t', alarms:'t6t' };
+var I18N = {
+  'zh-CN': {
+    docTitle:'env-hub · HJ 212 环境监测设备平台',
+    brandSub:'HJ 212 环境监测设备平台', navHighlights:'亮点', navScreens:'界面', navArch:'架构', navQuick:'快速开始', navDocs:'文档',
+    badge:'开源 · HJ 212 2005 / 2017 / 2025',
+    title:'从数采仪到<em>上级平台</em>，<br>一个平台走完',
+    lead:'env-hub 是一个开源的 HJ 212 环境监测设备平台：三个版本的数采仪混接，数据入库并按标准判定有效性，命令下发和补采全程跟踪，超标、离线及时报警，再转发给上级平台、推送给业务系统，还有 AI 助手帮着值守。',
+    ctaGithub:'在 GitHub 查看', ctaQuick:'快速开始',
+    meta1:'一个 jar 开箱即用', meta2:'自带数采仪模拟器', meta3:'中文 / English', meta4:'Apache-2.0 开源',
+    altDashboard:'首页概览',
+    hEyebrow:'亮点', hTitle:'新老数采仪一起接，2025 的新机制一样不落', hDesc:'从报文进来到数据送出去，HJ 212 平台要做的事都在这里，算法和取舍口径全部公开。',
+    h1t:'三个版本，一个端口', h1d:'2005、2017、2025 的数采仪接同一个端口，按报文识别版本；回话用对方的版本，命令按设备的版本组包，命令清单也按版本过滤。',
+    h2t:'2025 加密和联网激活', h2d:'SM4 加密、密钥登记、1014 自动换钥和到期提醒，换钥过渡期新旧密钥都试；MN 为空的数采仪走 1001 → 管理员核对赋码 → 1002 完成激活。',
+    h3t:'转发上级平台', h3d:'一台数采仪转给一个或多个上级平台：原样透传，或换 MN 和密码、2017 ↔ 2025 跨版本、用上级的密钥加密后重组；断线积压补发带 RF=1，上级提取历史数据直接从本地库回。',
+    h4t:'推送、开放接口和 MCP', h4d:'Webhook（HMAC 签名）/ MQTT / Kafka 订阅推送，带字段模板、重试、熔断、死信和按时段补推；REST 开放接口按令牌限定组织；查询和命令以 MCP 工具开放给外部 Agent。',
+    h5t:'AI 助手和接入诊断', h5d:'报文解读、接入诊断、数据异常研判、平台助手、运维值守。不上数、解不开密文、分包丢失，直接给出原因和处理建议；规则优先，不配模型也能用，写操作都要人确认。',
+    h6t:'有效性和排放量按标准开源', h6d:'附录 G 有效数据判定、8.1.1 / 8.2.1 负值零值修正、附录 D 小时和日排放量全部内置，取舍口径写进文档，可以逐条对着标准核对。',
+    sEyebrow:'界面', sTitle:'看数据、下命令、查报文，都在一个后台里', sDesc:'界面支持中文和英文，带暗色主题。下面的截图随页面语言切换。',
+    t1t:'实时数据', t1d:'按站点看最新值和数据标记，超限标红',
+    t2t:'站点详情', t2d:'实时 / 分钟 / 小时 / 日曲线，带限值线和超限点',
+    t3t:'命令中心', t3d:'按设备版本列出可用命令，表单下发、全程跟踪',
+    t4t:'报文监视', t4d:'实时收发，加密报文显示明文，点一条逐段解析',
+    t5t:'HJ 212 转发', t5d:'上级平台链路、绑定、转发队列和补发',
+    t6t:'报警', t6d:'超标、离线、标记异常、缺数等，确认和关闭',
+    aEyebrow:'架构', aTitle:'接入、平台、互联，用事件总线串起来', aDesc:'数采仪的报文在接入层解出来后变成事件，入库、报警、转发、推送各自订阅，一个慢了不拖累接入。当前版本全部角色在一个进程里运行。',
+    dDev:'数采仪', dTcp:'2025 可加密', dCore:'env-hub（单进程）', dAccess:'接入', dAccess1:'会话 · 版本 · 加解密', dAccess2:'联网激活 · 命令跟踪', dAccess3:'补采下发',
+    dBus:'事件总线', dPlat:'平台', dPlat1:'台账 · 数据 · 完整性', dPlat2:'报警 · 通知', dPlat3:'权限 · AI', dInt:'互联', dInt1:'HJ 212 转发', dInt2:'数据推送',
+    dCmd:'命令', dBrowser:'浏览器', dBiz1:'行业系统', dBiz2:'外部 Agent', dUpper:'上级 HJ 212 平台', dApi:'开放接口 / MCP',
+    aNote1:'一个 jar 装配全部模块，内置 H2 下载就能跑，生产切 MySQL 8；技术栈是 JDK 21、Spring Boot 4.2、Netty、Flyway 和 Vue 3。',
+    aNote2:'平台不包含监管业务（预警派单、处置审核、考核通报等），业务系统通过 HJ 212 转发、数据推送、开放接口或 MCP 接入。',
+    qEyebrow:'快速开始', qTitle:'三步跑起来，没有数采仪就用模拟器', qDesc:'和仓库 README 的步骤一致。',
+    codeBuild:'构建并启动', codeSim:'用模拟器试一下（另开一个终端）', copy:'复制', copied:'已复制',
+    qs1:'浏览器打开 <a href="http://localhost:8087">http://localhost:8087</a>，管理员 <code>admin</code> 的初始密码在 <code>data/initial-admin-password.txt</code> 里，改密码后这个文件自动删除。',
+    qs2:'把数采仪的上位机地址设为本机 IP、端口 <code>9212</code>。未登记的数采仪默认进「数采仪台账 → 未登记」列表等管理员登记，正式环境保持默认即可。',
+    qs3:'默认使用内置 H2，数据在 <code>./data</code>。生产环境改用 MySQL 8，参考配置样例和<a data-doc="deployment">部署文档</a>。',
+    qs4:'模拟器还能模拟超标、故障、断线补传，并应答平台下发的命令，见<a data-doc="simulator">模拟器文档</a>。',
+    qs5:'接口文档：<a href="http://localhost:8087/swagger-ui.html">http://localhost:8087/swagger-ui.html</a>。',
+    port1:'Web：后台、接口、WebSocket、开放接口、MCP', port2:'HJ 212 数采仪接入',
+    docEyebrow:'文档', docTitle2:'部署、对接、算法口径，都写成了文档', docDesc:'文档放在 GitHub 仓库里，中英文各一份，随代码一起更新。',
+    d1t:'架构说明', d1d:'模块、事件、报文处理流程、数据存储',
+    d2t:'部署', d2d:'单节点、MySQL、Docker、反向代理、密钥文件、安全默认值、保留期',
+    d3t:'HJ 212 转发', d3d:'原样透传与重组、跨版本标记映射、补发与 RF=1、上级提取',
+    d4t:'数据推送', d4d:'订阅、报文格式、模板、Webhook 签名、可靠投递',
+    d5t:'开放接口', d5d:'令牌、接口清单、错误码',
+    d6d:'接入方式、访问密钥、工具清单、写操作确认',
+    d7t:'AI 与 Agent', d7d:'模型接入、规则优先、发给模型的内容、写操作确认',
+    d8t:'数据有效性与排放量', d8d:'附录 G、8.1.1、附录 D 的实现口径',
+    d9t:'模拟器', d9d:'参数、场景、应答的命令',
+    d10t:'开发规范', d10d:'环境、构建、编码、多语言、数据库、测试约定',
+    oEyebrow:'配套工具', oTitle:'同一套协议实现，配套的工具也开源',
+    o1t:'数采仪模拟器', o1d:'随仓库提供的命令行模拟器：多台数采仪、三个版本、SM4 加密和联网激活，能造超标、故障、断线补传，也会应答平台下发的命令。', o1a:'模拟器文档 →',
+    o2tag:'桌面端', o2d:'开源、跨平台的设备模拟器：选消息就出报文，粘贴报文就能解析，支持多设备批量、轨迹和场景，覆盖 JT/T 808、GB/T 28181 等车联网协议。', o2a:'wusim.xiaowuiot.com →',
+    o3tag:'协议库', o3d:'纯 Java + Netty 的物联网协议库，不依赖 Spring。env-hub 的 HJ 212 编解码就来自其中的 protocol-hj212，也覆盖 JT/T 808、JT/T 1078、GB/T 32960、GB/T 28181 等。', o3a:'在 GitHub 查看 →',
+    cTitle:'有问题、有想法，欢迎来聊', cDesc:'使用问题、功能建议欢迎在 GitHub 提 Issue，每条都会看。觉得有用的话，点个 Star 或推荐给做环境监测平台的朋友，就是对项目最大的支持。',
+    cIssue:'提 Issue', cStar:'Star 支持', cAuthor:'作者', cMail:'邮箱'
+  },
+  en: {
+    docTitle:'env-hub · HJ 212 environmental monitoring device platform',
+    brandSub:'HJ 212 device platform', navHighlights:'Highlights', navScreens:'Screenshots', navArch:'Architecture', navQuick:'Quick start', navDocs:'Docs',
+    badge:'Open source · HJ 212 2005 / 2017 / 2025',
+    title:'One platform for<br>every <em>HJ 212</em> unit',
+    lead:'env-hub is an open-source platform for HJ 212 environmental monitoring devices. It connects units on all three versions of the standard, checks data validity by the book, tracks commands and backfill, raises alarms, and forwards data to upper-level platforms and business systems, with an AI assistant on duty.',
+    ctaGithub:'View on GitHub', ctaQuick:'Quick start',
+    meta1:'One jar, ready to run', meta2:'Bundled DAU simulator', meta3:'中文 / English', meta4:'Apache-2.0',
+    altDashboard:'Overview',
+    hEyebrow:'Highlights', hTitle:'Old and new units side by side, with everything new in 2025', hDesc:'Everything an HJ 212 platform has to do, from the moment a frame arrives to the moment data leaves, with the algorithms and every judgment call in the open.',
+    h1t:'Three versions, one port', h1d:'Units on 2005, 2017 and 2025 connect to the same port and are told apart frame by frame. Replies use the sender\'s version, commands are built in the unit\'s version, and the command list is filtered to match.',
+    h2t:'2025 encryption and activation', h2d:'SM4 encryption, key registration, automatic key rotation on 1014 and expiry reminders, with old and new keys both tried during rotation. Units with an empty MN are activated via 1001 → administrator review and MN assignment → 1002.',
+    h3t:'Forwarding to upper platforms', h3d:'Send one unit to one or more upper platforms, passed through as-is or rebuilt with a new MN and password, converted between 2017 and 2025, or re-encrypted with the upper platform\'s key. Backlogs are resent with RF=1 after an outage, and history requests are answered from the local database.',
+    h4t:'Push, open API and MCP', h4d:'Webhook (HMAC-signed), MQTT and Kafka subscriptions with field templates, retries, a circuit breaker, dead letters and replay by time range. A REST open API with organization-scoped tokens. Queries and commands exposed as MCP tools for external agents.',
+    h5t:'AI assistant and access diagnosis', h5d:'Frame explanation, access diagnosis, data anomaly analysis, a platform assistant and ops patrol. No data, frames that won\'t decrypt, missing packets: you get the cause and what to do about it. Rules come first, so it works without a model, and every write needs human confirmation.',
+    h6t:'Validity and emissions by the standard', h6d:'Annex G valid-data rules, the negative and zero value corrections of 8.1.1 / 8.2.1, and the Annex D hourly and daily emission calculations are all built in. Every judgment call is documented so you can check it against the standard line by line.',
+    sEyebrow:'Screenshots', sTitle:'Data, commands and raw frames in one console', sDesc:'The UI is available in Chinese and English, with a dark theme. The screenshots below follow the page language.',
+    t1t:'Real-time data', t1d:'Latest values and flags per site, limits exceeded in red',
+    t2t:'Site details', t2d:'Real-time, minute, hour and day trends with limit lines and exceedances',
+    t3t:'Command center', t3d:'Commands available for the unit\'s version, sent from forms and tracked end to end',
+    t4t:'Frame monitor', t4d:'Live traffic, encrypted frames shown decrypted, click a frame to parse it',
+    t5t:'HJ 212 forwarding', t5d:'Upper platform links, bindings, forwarding queue and resend',
+    t6t:'Alarms', t6d:'Exceedances, outages, abnormal flags, missing data and more; acknowledge and close',
+    aEyebrow:'Architecture', aTitle:'Access, platform and integration, joined by an event bus', aDesc:'Frames decoded by the access layer become events. Storage, alarms, forwarding and push each subscribe on their own, so a slow consumer never holds up device access. In this version all roles run in one process.',
+    dDev:'DAUs', dTcp:'SM4 on 2025', dCore:'env-hub (single process)', dAccess:'Access', dAccess1:'sessions · versions', dAccess2:'encryption · activation', dAccess3:'commands · backfill',
+    dBus:'Event bus', dPlat:'Platform', dPlat1:'ledger · data', dPlat2:'completeness · alarms', dPlat3:'permissions · AI', dInt:'Integration', dInt1:'HJ 212 forwarding', dInt2:'data push',
+    dCmd:'commands', dBrowser:'Browser', dBiz1:'Business systems', dBiz2:'external agents', dUpper:'Upper HJ 212 platforms', dApi:'open API / MCP',
+    aNote1:'One jar wires up every module. It runs on embedded H2 right after download and switches to MySQL 8 for production. Built on JDK 21, Spring Boot 4.2, Netty, Flyway and Vue 3.',
+    aNote2:'Regulatory workflows (dispatching warnings, reviewing responses, assessments and so on) are out of scope. Business systems plug in through HJ 212 forwarding, data push, the open API or MCP.',
+    qEyebrow:'Quick start', qTitle:'Up and running in three steps, no hardware needed', qDesc:'The same steps as in the repository README.',
+    codeBuild:'Build and run', codeSim:'Try it with the simulator (in another terminal)', copy:'Copy', copied:'Copied',
+    qs1:'Open <a href="http://localhost:8087">http://localhost:8087</a>. The initial password of <code>admin</code> is in <code>data/initial-admin-password.txt</code>; the file is deleted once you change the password.',
+    qs2:'Point your units at this host, port <code>9212</code>. By default unregistered units wait in the "Unregistered" list under Data acquisition units until an administrator registers them; keep that default in production.',
+    qs3:'Embedded H2 is used by default, with data in <code>./data</code>. For production use MySQL 8; see the configuration example and the <a data-doc="deployment">deployment guide</a>.',
+    qs4:'The simulator can also produce exceedances, faults and offline periods with backfill, and answers commands from the platform. See the <a data-doc="simulator">simulator guide</a>.',
+    qs5:'API docs: <a href="http://localhost:8087/swagger-ui.html">http://localhost:8087/swagger-ui.html</a>.',
+    port1:'Web: console, API, WebSocket, open API, MCP', port2:'HJ 212 unit access',
+    docEyebrow:'Docs', docTitle2:'Deployment, integration and algorithms, all documented', docDesc:'The docs live in the GitHub repository, in Chinese and English, and are updated together with the code.',
+    d1t:'Architecture', d1d:'Modules, events, frame processing, data storage',
+    d2t:'Deployment', d2d:'Single node, MySQL, Docker, reverse proxy, key files, secure defaults, retention',
+    d3t:'HJ 212 forwarding', d3d:'Pass-through and rebuild, cross-version flag mapping, resend and RF=1, history requests',
+    d4t:'Data push', d4d:'Subscriptions, message format, templates, webhook signatures, reliable delivery',
+    d5t:'Open API', d5d:'Tokens, endpoints, error codes',
+    d6d:'Connecting, access keys, tools, confirming writes',
+    d7t:'AI and agents', d7d:'Models, rules first, what is sent to the model, confirming writes',
+    d8t:'Data validity and emissions', d8d:'How Annex G, 8.1.1 and Annex D are implemented',
+    d9t:'Simulator', d9d:'Options, scenarios, commands it answers',
+    d10t:'Development', d10d:'Environment, build, coding, i18n, database and testing conventions',
+    oEyebrow:'Related tools', oTitle:'Built on the same protocol code, and open source too',
+    o1t:'DAU simulator', o1d:'A command-line simulator shipped with the repository: many units, all three versions, SM4 encryption and network activation. It produces exceedances, faults and offline backfill, and answers commands from the platform.', o1a:'Simulator guide →',
+    o2tag:'Desktop', o2d:'An open-source, cross-platform device simulator. Pick a message to get a packet, paste a packet to decode it, and run many devices with routes and scenarios. Covers JT/T 808, GB/T 28181 and other vehicle telematics protocols.', o2a:'wusim.xiaowuiot.com →',
+    o3tag:'Library', o3d:'An IoT protocol library in plain Java + Netty, with no Spring dependency. env-hub\'s HJ 212 codec comes from its protocol-hj212 module; it also covers JT/T 808, JT/T 1078, GB/T 32960, GB/T 28181 and more.', o3a:'View on GitHub →',
+    cTitle:'Questions or ideas? Get in touch', cDesc:'Questions and feature requests are welcome as GitHub issues, and every one gets read. If env-hub helps you, a Star or a recommendation to others working on environmental monitoring means a lot.',
+    cIssue:'Open an issue', cStar:'Star on GitHub', cAuthor:'Author', cMail:'Email'
+  }
+};
+
+var current = 'zh-CN';
+function docHref(name, lang) { return REPO + (lang === 'en' ? 'docs/en/' : 'docs/') + name + '.md'; }
+function shotSrc(name, lang) { return 'images/' + name + (lang === 'en' ? '.en' : '') + '.png'; }
+
+function applyDynamic(lang) {
+  var d = I18N[lang];
+  document.querySelectorAll('[data-doc]').forEach(function (a) { a.href = docHref(a.dataset.doc, lang); });
+  document.querySelectorAll('img[data-shot]').forEach(function (img) { img.src = shotSrc(img.dataset.shot, lang); });
+  var img = document.getElementById('galleryImg');
+  img.alt = d[SHOTS[img.dataset.shot]];
+  document.getElementById('galleryLink').href = img.src;
+}
+
+function setLang(lang, remember) {
+  if (!I18N[lang]) lang = 'en';
+  current = lang;
+  var d = I18N[lang];
+  document.documentElement.lang = lang === 'en' ? 'en' : 'zh-CN';
+  document.title = d.docTitle;
+  document.querySelectorAll('[data-i18n]').forEach(function (e) { var v = d[e.dataset.i18n]; if (v != null) e.textContent = v; });
+  document.querySelectorAll('[data-i18n-html]').forEach(function (e) { var v = d[e.dataset.i18nHtml]; if (v != null) e.innerHTML = v; });
+  document.querySelectorAll('[data-i18n-alt]').forEach(function (e) { var v = d[e.dataset.i18nAlt]; if (v != null) e.alt = v; });
+  document.querySelectorAll('.lang button').forEach(function (b) { b.classList.toggle('on', b.dataset.lang === lang); });
+  applyDynamic(lang);
+  if (remember) { try { localStorage.setItem('env-hub-lang', lang); } catch (e) {} }
+}
+
+document.querySelectorAll('.lang button').forEach(function (b) {
+  b.addEventListener('click', function () { setLang(b.dataset.lang, true); });
+});
+
+// 界面截图：点左边的标签切换右边的图
+document.querySelectorAll('.tab').forEach(function (t) {
+  t.addEventListener('click', function () {
+    document.querySelectorAll('.tab').forEach(function (x) { x.classList.toggle('on', x === t); });
+    document.getElementById('galleryImg').dataset.shot = t.dataset.tab;
+    applyDynamic(current);
+  });
+});
+
+// 代码块复制
+document.querySelectorAll('.copy').forEach(function (btn) {
+  btn.addEventListener('click', function () {
+    var pre = btn.closest('.code').querySelector('pre');
+    var text = Array.prototype.filter.call(pre.childNodes, function (n) {
+      return !(n.nodeType === 1 && n.classList.contains('c'));
+    }).map(function (n) { return n.textContent; }).join('').replace(/^\s*\n/gm, '').trim();
+    var done = function () {
+      btn.textContent = I18N[current].copied;
+      setTimeout(function () { btn.textContent = I18N[current].copy; }, 1500);
+    };
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(text).then(done, function () {});
+    } else {
+      var ta = document.createElement('textarea');
+      ta.value = text; document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); done(); } catch (e) {}
+      ta.remove();
+    }
+  });
+});
+
+// 语言：地址里的 ?lang= 优先，其次是上次手动选的，最后看浏览器语言
+var initial = null;
+var m = /[?&]lang=([\w-]+)/.exec(location.search);
+if (m) initial = m[1].toLowerCase().indexOf('zh') === 0 ? 'zh-CN' : 'en';
+if (!initial) { try { initial = localStorage.getItem('env-hub-lang'); } catch (e) {} }
+if (!initial) initial = (navigator.language || '').toLowerCase().indexOf('zh') === 0 ? 'zh-CN' : 'en';
+setLang(initial, false);
+</script>
+</body>
+</html>
