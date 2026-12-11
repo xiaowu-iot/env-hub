@@ -65,7 +65,8 @@ public interface DeviceStore extends DeviceDirectory {
     }
 
     /**
-     * 现场机的访问密码改好了（1072 执行成功）：内存里马上换成新密码，后面的报文按新密码校验。台账由平台更新后失效缓存，
+     * 现场机的访问密码改好了（1072 执行成功）：内存里马上换成新密码，后面的报文按新密码校验。数据库实现自己写库
+     * （失败按退避重试，写成功前新密码钉在内存里），平台也会更新台账后失效缓存，
      * 再读以库里的为准。在 IO 线程上调用，不能等数据库。
      */
     default void passwordChanged(String mn, String password) {

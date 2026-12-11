@@ -23,12 +23,13 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.function.BiConsumer;
+import java.util.function.Function;
 
 /**
  * 协议库交上来的报文 → 总线事件（详细设计 2.1）。应答（9013 / 9014）由协议库按 Flag 的应答位回，这里只发事件，
  * 返回的 future 立即完成。
  * <ul>
- *   <li>2011 → DATA_RTD；2051 / 2061 / 2031 → DATA_STAT（平台提取回来的标 fetched）</li>
+ *   <li>2011 → DATA_RTD；2051 / 2061 / 2031 → DATA_STAT（平台提取回来的标 fetched，按命令跟踪归上的带命令 ID）</li>
  *   <li>2013、2021、2041、2052、2062、2081、2111 和其他 2xxx → DATA_OTHER</li>
  *   <li>3015、3019、3020 → SITE_INFO；1014 → KEY_EVENT（REQUESTED）</li>
  * </ul>
@@ -54,6 +55,13 @@ public final class UplinkPublisher implements Hj212Server.Listener {
         this.clock = clock;
         this.upMessages = meters == null ? null
                 : Counter.builder("eh.access.messages").tag("direction", "up").register(meters);
+    }
+
+    /** 统计数据回包归哪条命令，命令网关接上；没接时都归不上（平台按补采任务认领）。 */
+    private volatile Function<Hj212Packet, Long> commandOwner = p -> null;
+
+    public void commandOwner(Function<Hj212Packet, Long> owner) {
+        this.commandOwner = owner;
     }
 
     /** 现场机请求换钥（1014）时调用，带上请求来自的会话（连接），自动换钥在这里接上。 */
@@ -143,10 +151,19 @@ public final class UplinkPublisher implements Hj212Server.Listener {
         return out;
     }
 
-    private static HubEvent stat(DeviceRef device, String version, Hj212Packet p, HubEvent.Period period,
-                                 Instant dataTime, Instant now) {
-        return new HubEvent.StatReported(device, version, p.getCn(), period, dataTime, p.isRefill(), p.isRequested(),
-                null, p.getFactors(), now);
+    private HubEvent stat(DeviceRef device, String version, Hj212Packet p, HubEvent.Period period,
+                          Instant dataTime, Instant now) {
+        Long commandId = owner(p);
+        return new HubEvent.StatReported(device, version, p.getCn(), period, dataTime, p.isRefill(),
+                p.isRequested() || commandId != null, commandId, p.getFactors(), now);
+    }
+
+    private Long owner(Hj212Packet p) {
+        try {
+            return commandOwner.apply(p);
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     /** DataTime 按协议时区（北京时间）解析，没有或格式不对时用收到的时间。 */

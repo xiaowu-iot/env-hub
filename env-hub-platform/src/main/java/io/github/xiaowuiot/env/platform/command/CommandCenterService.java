@@ -241,8 +241,17 @@ public class CommandCenterService {
 
     // ---------------- 下发 ----------------
 
-    /** 校验后下发，返回命令记录 ID。 */
+    /** 校验后下发（后台页面），返回命令记录 ID。 */
     public DauService.CommandRef send(SendForm form) {
+        return send(form, CommandGateway.Source.WEB);
+    }
+
+    /**
+     * 校验后下发，返回命令记录 ID。
+     *
+     * @param source 来源：WEB 后台页面、API 开放接口、AI 助手，记进命令记录
+     */
+    public DauService.CommandRef send(SendForm form, CommandGateway.Source source) {
         Dau d = loadDauReadOnly(form.dauId());
         if (d.getMn() == null) {
             throw BizException.i18n(CommonError.BAD_REQUEST, "platform.dau.mnRequired");
@@ -266,7 +275,7 @@ public class CommandCenterService {
         }
         Duration timeout = form.timeoutSec() == null ? null : Duration.ofSeconds(form.timeoutSec());
         CommandGateway.Submitted s = g.submit(d.getMn(), c.cn(), cp, timeout,
-                new CommandGateway.Origin(CommandGateway.Source.WEB, SecurityContexts.operatorName()));
+                new CommandGateway.Origin(source, SecurityContexts.operatorName()));
         return new DauService.CommandRef(s.commandId());
     }
 

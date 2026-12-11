@@ -45,7 +45,7 @@ import static org.awaitility.Awaitility.await;
  *   仪表、信息编码的选项按站点和版本给出</li>
  *   <li>下发校验：专门流程 400、版本不支持 400、范围 400、多余参数 400、时间格式 400、不在线 409</li>
  *   <li>1011：时间线 SENT → 9011 → 数据 → 9012，现场机和平台的时间差写进设备状态</li>
- *   <li>2061：时间按 ISO 收、按北京时间组包，回传数据逐条进时间线</li>
+ *   <li>2061：时间按 ISO 收、按北京时间组包，回传数据逐条进时间线，入库时记上命令 ID；开放接口的指令令牌下发同样如此</li>
  *   <li>1000 / 1062 / 1064 执行成功后同步数采仪档案；命令记录按站点、命令、状态筛选</li>
  *   <li>改访问密码：9012 成功后台账更新、现场机用新密码照常上报；新密码不进命令记录、时间线、审计</li>
  * </ul>
@@ -185,6 +185,29 @@ class CommandCenterEndToEndTest {
         assertThat(kinds(hourRecord).stream().filter("DATA"::equals).count()).isEqualTo(3);
         assertThat(hourRecord.get("dataCount").asInt()).isEqualTo(3);
         assertThat(hourRecord.toString()).contains("DataTime=");
+        // 回传的小时数据记上了这条命令：接入层按命令跟踪填的（手动下发不是补采任务，平台认领不到）
+        await().atMost(Duration.ofSeconds(10)).until(() -> rowsOfCommand(hours, begin, end) >= 3);
+        assertThat(jdbc.queryForList("select distinct source from eh_stat_hour_" + begin.atZone(ZoneOffset.UTC)
+                .getYear() + " where command_id = ?", String.class, hours)).containsExactly("FETCH");
+
+        // ---- 开放接口：指令令牌下发 2061，结果按 ID 查，回传同样记上命令 ----
+        String openToken = ok("POST", "/api/v1/open-tokens", Map.of("name", "联调", "orgId", 1, "scope", "COMMAND"))
+                .at("/data/token").asString();
+        HttpResponse<String> openSent = open("POST", "/open/v1/commands", openToken, Map.of("mn", MN_2017,
+                "cn", "2061", "params", Map.of("BeginTime", begin.toString(), "EndTime", end.toString())));
+        assertThat(openSent.statusCode()).as(openSent.body()).isEqualTo(200);
+        long openCommand = json.readTree(openSent.body()).at("/data/commandId").asLong();
+        AtomicReference<JsonNode> openView = new AtomicReference<>();
+        await().atMost(Duration.ofSeconds(30)).until(() -> {
+            HttpResponse<String> r = open("GET", "/open/v1/commands/" + openCommand, openToken, null);
+            openView.set(json.readTree(r.body()).get("data"));
+            return r.statusCode() == 200 && "SUCCESS".equals(openView.get().get("status").asString());
+        });
+        assertThat(openView.get().get("source").asString()).isEqualTo("API");
+        assertThat(openView.get().get("operator").asString()).startsWith("openapi:");
+        await().atMost(Duration.ofSeconds(10)).until(() -> rowsOfCommand(openCommand, begin, end) >= 3);
+        assertThat(open("GET", "/open/v1/commands/" + openCommand, "eho_not-a-token", null).statusCode())
+                .isEqualTo(401);
 
         // ---- 1000 / 1062 / 1064：成功后同步档案 ----
         awaitCommand(commandId(ok(send(dau2017, "1000", Map.of("OverTime", 5, "ReCount", 2)))), "SUCCESS");
@@ -273,6 +296,32 @@ class CommandCenterEndToEndTest {
     }
 
     /** 命令结束（状态是 expected）且时间线已经写完（最后一步落库有延迟）。 */
+    /** 小时数据里记着这条命令的行数（时段可能跨年，两张表都查）。 */
+    private long rowsOfCommand(long commandId, Instant begin, Instant end) {
+        long n = 0;
+        for (int year : new java.util.TreeSet<>(List.of(begin.atZone(ZoneOffset.UTC).getYear(),
+                end.atZone(ZoneOffset.UTC).getYear()))) {
+            try {
+                Long c = jdbc.queryForObject("select count(*) from eh_stat_hour_" + year + " where command_id = ?",
+                        Long.class, commandId);
+                n += c == null ? 0 : c;
+            } catch (org.springframework.dao.DataAccessException e) {
+                // 这一年还没有数据表
+            }
+        }
+        return n;
+    }
+
+    /** 带开放令牌调开放接口。 */
+    private HttpResponse<String> open(String method, String path, String openToken, Object body) throws Exception {
+        HttpRequest.Builder b = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + httpPort + path))
+                .method(method, body == null ? HttpRequest.BodyPublishers.noBody()
+                        : HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body)))
+                .header("Content-Type", "application/json")
+                .header("Authorization", "Bearer " + openToken);
+        return http.send(b.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
     private JsonNode awaitCommand(long id, String expected) {
         AtomicReference<JsonNode> last = new AtomicReference<>();
         await().atMost(Duration.ofSeconds(30)).until(() -> {

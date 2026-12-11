@@ -66,7 +66,10 @@ class OpenTokenIntegrationTest {
     void pushDataTypesAreListed() throws Exception {
         String admin = login("admin", "Admin12345");
         JsonNode types = call(HttpMethod.GET, "/api/v1/push/data-types", admin, null, 200).get("data");
-        assertThat(types.findValuesAsString("code")).contains("rtd", "minute", "hour", "day", "alarm", "raw");
+        // 编码就是事件类型；统计数据的周期在订阅里单独选
+        assertThat(types.findValuesAsString("code")).contains("data.rtd", "data.stat", "data.other", "site.info",
+                "session.online", "session.offline", "alarm.raised", "key", "raw");
+        assertThat(types.get(0).has("sampleData")).isTrue();
     }
 
     private String login(String username, String password) throws Exception {

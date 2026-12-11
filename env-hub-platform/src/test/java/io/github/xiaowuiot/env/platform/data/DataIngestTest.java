@@ -155,6 +155,7 @@ class DataIngestTest extends IntegrationTestSupport {
                 + "updated_at) values (?, false, 0, false, false, ?)", drop.dauId(), LocalDateTime.now());
         bus.publish(new HubEvent.OtherDataReported(drop, "2017", "2081", t, false,
                 values("", Map.of("RestartTime", "20260402120000")), Instant.now()));
+        // 几类数据各自异步入库：还没写到的行 queryForObject 会抛异常，等到都写完再判断
         await().atMost(Duration.ofSeconds(10)).ignoreExceptions().untilAsserted(() -> {
             String data = jdbc.queryForObject("select data_json from eh_rtd_202604 where dau_id = ?", String.class,
                     drop.dauId());

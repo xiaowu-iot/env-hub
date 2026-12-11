@@ -56,7 +56,7 @@ public sealed interface PushTargetConfig {
      * @param batch     批量模式：一次 POST 一个 JSON 数组
      * @param batchSize 批量模式下一次最多几条
      */
-    record Webhook(String url, Map<String, String> headers, String secret, Integer timeoutMs, boolean batch,
+    record Webhook(String url, Map<String, String> headers, String secret, Integer timeoutMs, Boolean batch,
                    Integer batchSize) implements PushTargetConfig {
 
         public static final String TYPE = "webhook";
@@ -64,6 +64,8 @@ public sealed interface PushTargetConfig {
         public Webhook {
             headers = cleanMap(headers);
             timeoutMs = timeoutMs == null || timeoutMs <= 0 ? 5_000 : timeoutMs;
+            // 表单里没传按不批量（JSON 里缺省的开关不能当成 null 报错）
+            batch = batch != null && batch;
             batchSize = batchSize == null || batchSize <= 0 ? 50 : batchSize;
         }
 
@@ -111,7 +113,7 @@ public sealed interface PushTargetConfig {
      * @param timeoutMs     连接和发布超时
      */
     record Mqtt(String brokerUrl, String clientId, String username, String password, String topicTemplate,
-                Integer qos, boolean retained, Integer timeoutMs) implements PushTargetConfig {
+                Integer qos, Boolean retained, Integer timeoutMs) implements PushTargetConfig {
 
         public static final String TYPE = "mqtt";
         public static final String DEFAULT_TOPIC = "eh/{mn}/{type}";
@@ -119,6 +121,7 @@ public sealed interface PushTargetConfig {
         public Mqtt {
             topicTemplate = topicTemplate == null || topicTemplate.isBlank() ? DEFAULT_TOPIC : topicTemplate.trim();
             qos = qos == null ? 1 : qos;
+            retained = retained != null && retained;
             timeoutMs = timeoutMs == null || timeoutMs <= 0 ? 10_000 : timeoutMs;
         }
 

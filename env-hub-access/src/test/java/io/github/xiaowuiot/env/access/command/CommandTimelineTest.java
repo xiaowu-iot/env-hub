@@ -98,6 +98,41 @@ class CommandTimelineTest {
         assertThat(timeline.tracking()).isZero();
     }
 
+    /** 回传数据归哪条命令：同设备、同 CN、已收到 9011、DataTime 在请求时段内；同时有两条时取 QN 新的。 */
+    @Test
+    void dataOwnedByAcceptedCommandCoveringDataTime() {
+        CommandTimeline timeline = new CommandTimeline(store, Clock.systemUTC());
+        EmbeddedChannel ch = channel(timeline);
+        timeline.track(10L, MN, "2061", Map.of("BeginTime", "20240601000000", "EndTime", "20240601050000"));
+        timeline.track(11L, MN, "2061", Map.of("BeginTime", "20240601060000", "EndTime", "20240601090000"));
+        Hj212Packet early = packet("20240601085857400", "2061").putParam("DataTime", "20240601030000");
+        early.markRequested();
+        // 还没收到 9011：不归
+        ch.writeOutbound(packet("20240601085857100", "2061"));
+        ch.writeOutbound(packet("20240601085857200", "2061"));
+        assertThat(timeline.owner(early)).isNull();
+        ch.writeInbound(packet("20240601085857100", "9011").putParam("QnRtn", "1"));
+        ch.writeInbound(packet("20240601085857200", "9011").putParam("QnRtn", "1"));
+        assertThat(timeline.owner(early)).isEqualTo(10L);
+        Hj212Packet late = packet("20240601085857500", "2061").putParam("DataTime", "20240601070000");
+        late.markRequested();
+        assertThat(timeline.owner(late)).isEqualTo(11L);
+        // 时段外的、主动上传（没标 requested）的、别的 CN 的不归
+        Hj212Packet outside = packet("20240601085857600", "2061").putParam("DataTime", "20240601100000");
+        outside.markRequested();
+        assertThat(timeline.owner(outside)).isNull();
+        assertThat(timeline.owner(packet("20240601085857700", "2061").putParam("DataTime", "20240601030000")))
+                .isNull();
+        Hj212Packet minute = packet("20240601085857800", "2051").putParam("DataTime", "20240601030000");
+        minute.markRequested();
+        assertThat(timeline.owner(minute)).isNull();
+        // 同 QN 的回包直接归它
+        assertThat(timeline.owner(packet("20240601085857100", "2061"))).isEqualTo(10L);
+        // 命令结束后不再归
+        timeline.finish(10L, null, null, null);
+        assertThat(timeline.owner(early)).isNull();
+    }
+
     @Test
     void rejectedRequestAndMaskedFields() {
         CommandTimeline timeline = new CommandTimeline(store, Clock.systemUTC());

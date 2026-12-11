@@ -49,11 +49,25 @@ public final class CommandTimeline {
         final AtomicInteger data = new AtomicInteger();
         final AtomicBoolean accepted = new AtomicBoolean();
         volatile Instant acceptedAt;
+        /** 提取类命令请求的时段（报文里的 BeginTime / EndTime，yyyyMMddHHmmss），没有为空 */
+        final String begin;
+        final String end;
 
-        Tracked(long id, String mn, String cn) {
+        Tracked(long id, String mn, String cn, String begin, String end) {
             this.id = id;
             this.mn = mn;
             this.cn = cn;
+            this.begin = begin;
+            this.end = end;
+        }
+
+        /** 回传数据的 DataTime 落在请求的时段里（含两端）；命令没有时段或回包没有 DataTime 时不限。 */
+        boolean covers(String dataTime) {
+            if (begin == null || end == null || dataTime == null || dataTime.length() < 14) {
+                return true;
+            }
+            String t = dataTime.substring(0, 14);
+            return t.compareTo(begin) >= 0 && t.compareTo(end) <= 0;
         }
     }
 
@@ -70,9 +84,54 @@ public final class CommandTimeline {
 
     /** 网关下发前登记（要在写出之前，回包可能马上就到）。 */
     void track(long id, String mn, String cn) {
-        Tracked t = new Tracked(id, mn, cn);
+        track(id, mn, cn, null);
+    }
+
+    /** @param params 下发参数（取 BeginTime / EndTime 判断回传数据的归属），没有为空 */
+    void track(long id, String mn, String cn, Map<String, String> params) {
+        Tracked t = new Tracked(id, mn, cn, protocolTime(params, "BeginTime"), protocolTime(params, "EndTime"));
         byId.put(id, t);
         byMn.computeIfAbsent(mn, k -> new CopyOnWriteArrayList<>()).add(t);
+    }
+
+    private static String protocolTime(Map<String, String> params, String key) {
+        String v = params == null ? null : params.get(key);
+        return v == null || v.length() < 14 ? null : v.substring(0, 14);
+    }
+
+    /**
+     * 一条上行数据归哪条命令（详细设计 3.5）：同 QN 的回包直接归它；协议库按时段归属、标了 requested 的新 QN 回包，
+     * 归同设备、同 CN、已收到 9011（ACCEPTED / RECEIVING）且 DataTime 落在请求时段内的那条，有几条时取 QN 最新的。
+     * 在 IO 线程上调用，只读内存。
+     *
+     * @return 命令记录 ID，归不上为空
+     */
+    public Long owner(Hj212Packet p) {
+        String cn = p.getCn();
+        String mn = p.getMn();
+        if (cn == null || mn == null || byMn.isEmpty()) {
+            return null;
+        }
+        Tracked t = byQn(mn, p.getQn());
+        if (t != null) {
+            return t.cn.equals(cn) ? t.id : null;
+        }
+        if (!p.isRequested()) {
+            return null;
+        }
+        List<Tracked> list = byMn.get(mn);
+        if (list == null) {
+            return null;
+        }
+        String dataTime = p.getParam("DataTime");
+        Tracked best = null;
+        for (Tracked x : list) {
+            if (x.cn.equals(cn) && x.qn != null && x.accepted.get() && x.covers(dataTime)
+                    && (best == null || x.qn.compareTo(best.qn) > 0)) {
+                best = x;
+            }
+        }
+        return best == null ? null : best.id;
     }
 
     /** 命令发出去了（命令记录已插入）：记 SENT，时间用发出时刻（排在 9011 之前）。 */
