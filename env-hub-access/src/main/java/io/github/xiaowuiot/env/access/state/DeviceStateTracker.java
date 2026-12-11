@@ -33,6 +33,8 @@ import java.util.concurrent.TimeUnit;
 public final class DeviceStateTracker implements AutoCloseable {
 
     static final int FLUSH_SECONDS = 5;
+    /** 多久按接入层的真实连接数校正一次在线状态 */
+    static final int RECONCILE_SECONDS = 60;
 
     /** 一台数采仪的状态，只在本类的锁里改。 */
     private static final class State {
@@ -69,6 +71,7 @@ public final class DeviceStateTracker implements AutoCloseable {
     private final Map<Long, State> states = new HashMap<>();
     private final ScheduledExecutorService scheduler;
     private final EventBus.Subscription subscription;
+    private volatile java.util.function.Supplier<Map<Long, Integer>> live;
 
     public DeviceStateTracker(JdbcTemplate jdbc, AsyncWriter writer, EventBus bus, KeyVault vault, Clock clock,
                               Duration remind) {
@@ -84,6 +87,7 @@ public final class DeviceStateTracker implements AutoCloseable {
             return t;
         });
         scheduler.scheduleWithFixedDelay(this::flush, FLUSH_SECONDS, FLUSH_SECONDS, TimeUnit.SECONDS);
+        scheduler.scheduleWithFixedDelay(this::reconcileQuietly, RECONCILE_SECONDS, RECONCILE_SECONDS, TimeUnit.SECONDS);
         this.subscription = bus.subscribe(EventBus.Spec.of("device-state", EventType.SESSION_ONLINE,
                 EventType.SESSION_OFFLINE, EventType.DATA_RTD, EventType.DATA_STAT, EventType.DATA_OTHER,
                 EventType.SITE_INFO, EventType.KEY_EVENT).capacity(65_536), this::onEvent);
@@ -197,7 +201,64 @@ public final class DeviceStateTracker implements AutoCloseable {
         });
     }
 
+    /**
+     * 接上接入层的真实连接数（数采仪 ID → 连接数）。上下线按事件加减，事件走有界队列、满了会丢：丢了下线事件的话
+     * 这台就一直显示在线、连接数偏大。定时按真实连接数校正一次。
+     */
+    public void liveConnections(java.util.function.Supplier<Map<Long, Integer>> live) {
+        this.live = live;
+    }
+
+    private void reconcileQuietly() {
+        try {
+            reconcile();
+        } catch (RuntimeException e) {
+            log.warn("校正设备在线状态失败：{}", e.toString());
+        }
+    }
+
+    /** 按真实连接数校正在线状态和连接数；从在线校正成离线的，把没结束的上线记录关掉。 */
+    public void reconcile() {
+        java.util.function.Supplier<Map<Long, Integer>> source = live;
+        if (source == null) {
+            return;
+        }
+        Map<Long, Integer> actual = source.get();
+        List<Long> wentOffline = new ArrayList<>();
+        Instant now = clock.instant();
+        synchronized (states) {
+            for (State s : states.values()) {
+                int n = actual.getOrDefault(s.dauId, 0);
+                if (s.connections != n || s.online != (n > 0)) {
+                    if (s.online && n == 0) {
+                        wentOffline.add(s.dauId);
+                    }
+                    log.info("数采仪 {} 的连接数按实际校正：{} → {}", s.dauId, s.connections, n);
+                    s.connections = n;
+                    s.online = n > 0;
+                    s.dirty = true;
+                }
+            }
+            for (Map.Entry<Long, Integer> e : actual.entrySet()) {
+                if (e.getValue() > 0 && !states.containsKey(e.getKey())) {
+                    State s = new State(e.getKey());
+                    s.connections = e.getValue();
+                    s.online = true;
+                    s.lastSeen = now;
+                    s.dirty = true;
+                    states.put(e.getKey(), s);
+                }
+            }
+        }
+        for (Long dauId : wentOffline) {
+            writer.submit("校正上线记录", () -> jdbc.update("update eh_online_log set offline_at = ?, reason = ? "
+                    + "where dau_id = ? and offline_at is null", Db.toDb(now), "连接已断开（校正）", dauId));
+        }
+        flush();
+    }
+
     /** 把有变化的状态写库。 */
+
     public void flush() {
         List<State> dirty = new ArrayList<>();
         synchronized (states) {

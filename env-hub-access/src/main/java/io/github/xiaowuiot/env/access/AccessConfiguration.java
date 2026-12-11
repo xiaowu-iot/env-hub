@@ -224,6 +224,17 @@ public class AccessConfiguration {
                     states.clockAnomaly(dauId, a.dataTime(), a.receivedAt());
                 }
             });
+            // 上下线事件丢了也能自己纠正：定时按会话表里的真实连接数校正在线状态
+            states.liveConnections(() -> {
+                java.util.Map<Long, Integer> live = new java.util.HashMap<>();
+                for (io.github.xiaowuiot.protocol.codec.session.Session s : access.sessions().all()) {
+                    Long dauId = registry.resolve(s.getDeviceId()).dauId();
+                    if (dauId != null && s.isActive()) {
+                        live.merge(dauId, 1, Integer::sum);
+                    }
+                }
+                return live;
+            });
         }
         return access;
     }
