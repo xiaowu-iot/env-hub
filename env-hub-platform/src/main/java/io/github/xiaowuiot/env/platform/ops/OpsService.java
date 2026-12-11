@@ -63,11 +63,15 @@ public class OpsService {
      *
      * @param sessions     在线会话按协议版本分（2005 / 2017 / 2025）
      * @param busDropped   事件总线因订阅者处理不过来而丢弃的事件数（大于 0 要关注）
+     * @param dataWritten  监测数据入库条数（按报文）
+     * @param dataQueued   监测数据入库队列里排队的条数
+     * @param dataDropped  监测数据入库队列满或写库失败丢弃的条数（大于 0 要关注）
      */
     public record Traffic(int connections, Map<String, Double> sessions, long rejectedConnections,
                           long messagesIn, long messagesOut, long bytesIn, long bytesOut, long decodeFailures,
                           long pushBacklog, long pushSuccess,
-                          long pushFailure, long busQueued, long busDropped, int dbActive, int dbIdle, int dbMax) {
+                          long pushFailure, long busQueued, long busDropped, int dbActive, int dbIdle, int dbMax,
+                          long dataWritten, long dataQueued, long dataDropped) {
     }
 
     private final OpsMetrics metrics;
@@ -147,7 +151,9 @@ public class OpsService {
                         + metrics.sum("eh.push.messages", "result", "dead")),
                 (long) metrics.sum("eh.bus.queued"), (long) metrics.sum("eh.bus.dropped"),
                 (int) metrics.sum("hikaricp.connections.active"), (int) metrics.sum("hikaricp.connections.idle"),
-                (int) metrics.sum("hikaricp.connections.max"));
+                (int) metrics.sum("hikaricp.connections.max"),
+                (long) metrics.sum("eh.data.written"), (long) metrics.sum("eh.data.queued"),
+                (long) metrics.sum("eh.data.dropped"));
     }
 
     /** 各模块的对外链路，异常的排前面。某个模块取状态出错只跳过它，不影响整个页面。 */
