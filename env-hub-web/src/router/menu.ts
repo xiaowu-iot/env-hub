@@ -117,7 +117,7 @@ export const menu: MenuEntry[] = [
     title: 'menu.group.ai',
     icon: 'MagicStick',
     children: [
-      page('/ai-assistant', 'ai-assistant', placeholder, 'ai:use'),
+      page('/ai-assistant', 'ai-assistant', () => import('@/views/ai/AssistantView.vue'), 'ai:use'),
       page('/ai-patrol', 'ai-patrol', placeholder, 'patrol:view'),
       page('/ai-models', 'ai-models', () => import('@/views/ai/ModelSettingView.vue'), 'ai:manage'),
     ],

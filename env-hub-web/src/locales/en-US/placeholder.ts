@@ -2,7 +2,6 @@
 export default {
   underDevelopment: 'This page is under development',
   plan: {
-    aiAssistant: 'Ask about sites, data and alarms in plain language; commands need confirmation.',
     aiPatrol:
       'Scheduled checks of online rate, key expiry, forwarding links and missing data, with suggested actions.',
   },

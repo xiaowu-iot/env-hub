@@ -11,6 +11,9 @@ export {}
 /* prettier-ignore */
 declare module 'vue' {
   export interface GlobalComponents {
+    ActionCard: typeof import('./components/ai/ActionCard.vue')['default']
+    AiChat: typeof import('./components/ai/AiChat.vue')['default']
+    AiFloatEntry: typeof import('./components/ai/AiFloatEntry.vue')['default']
     AiStatusAlert: typeof import('./components/ai/AiStatusAlert.vue')['default']
     AlarmDetailDrawer: typeof import('./components/alarm/AlarmDetailDrawer.vue')['default']
     AlarmMiniTable: typeof import('./components/alarm/AlarmMiniTable.vue')['default']
@@ -85,6 +88,7 @@ declare module 'vue' {
     KeyValueEditor: typeof import('./components/common/KeyValueEditor.vue')['default']
     LanguageSwitch: typeof import('./components/common/LanguageSwitch.vue')['default']
     LevelIcon: typeof import('./components/common/LevelIcon.vue')['default']
+    MarkdownText: typeof import('./components/ai/MarkdownText.vue')['default']
     MultiObjectSelect: typeof import('./components/ledger/MultiObjectSelect.vue')['default']
     OrgTreeSelect: typeof import('./components/common/OrgTreeSelect.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']

@@ -2,7 +2,6 @@
 export default {
   underDevelopment: '这个页面正在开发中',
   plan: {
-    aiAssistant: '自然语言查站点、数据、报警，下发命令时出确认卡片。',
     aiPatrol: '定时巡检在线率、密钥到期、转发链路和缺数，生成处置建议。',
   },
 }

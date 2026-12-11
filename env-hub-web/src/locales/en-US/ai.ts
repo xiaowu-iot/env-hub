@@ -1,4 +1,4 @@
-/** AI: model settings, MCP keys */
+/** AI: model settings, MCP keys, assistant chat, confirmation cards */
 export default {
   alert: {
     noModel: 'No model is available yet, so AI features cannot be used.',
@@ -74,5 +74,47 @@ export default {
     configExample: 'Client configuration example:',
     saved: "I've saved it",
     empty: 'No MCP keys yet',
+  },
+  chat: {
+    welcome: 'Ask about sites, monitoring data, alarms and device status, for example:',
+    suggestion: {
+      online: 'How many DAUs are online right now, and which are offline?',
+      openAlarms: 'List unhandled alarms by level',
+      keyExpiring: 'Which devices have keys expiring within 7 days?',
+      offline: 'Which devices went offline in the last hour?',
+      history: "Show yesterday's hourly COD averages for each site",
+    },
+    writeHint:
+      'Before sending a command or acknowledging / closing an alarm, the assistant shows a confirmation card; nothing runs until you confirm.',
+    placeholder: 'Type a question. Enter to send, Shift + Enter for a new line',
+    thinking: 'Thinking…',
+    toolCalls: 'Called {n} tool(s)',
+    stop: 'Stop',
+    stopped: 'Stopped',
+    failed: 'Something went wrong. Please try again later',
+    newChat: 'New chat',
+    history: 'Chat history',
+    noHistory: 'No chats yet',
+    untitled: 'New chat',
+    confirmDelete: 'Delete chat "{title}"?',
+    fab: 'AI assistant',
+    openPage: 'Open as page',
+  },
+  action: {
+    payload: 'Parameters',
+    confirm: 'Confirm',
+    reject: 'Reject',
+    done: 'Executed',
+    failed: 'Execution failed',
+    validUntil: 'Valid until {time}',
+    decidedBy: 'Handled by {user} at {time}',
+    status: {
+      PENDING: 'Pending',
+      EXECUTING: 'Running',
+      SUCCEEDED: 'Executed',
+      FAILED: 'Failed',
+      REJECTED: 'Rejected',
+      EXPIRED: 'Expired',
+    },
   },
 }

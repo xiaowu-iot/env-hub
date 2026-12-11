@@ -1,4 +1,4 @@
-/** AI：模型设置、MCP 密钥 */
+/** AI：模型设置、MCP 密钥、助手对话、待确认卡片 */
 export default {
   alert: {
     noModel: '还没有可用的模型，AI 功能暂时用不了。',
@@ -70,5 +70,46 @@ export default {
     configExample: '客户端配置示例：',
     saved: '我已保存',
     empty: '还没有 MCP 密钥',
+  },
+  chat: {
+    welcome: '可以直接问站点、监测数据、报警和设备状态，比如：',
+    suggestion: {
+      online: '现在有多少台数采仪在线？哪些离线了？',
+      openAlarms: '列出还没处理的报警，按级别排',
+      keyExpiring: '哪些设备的密钥 7 天内到期？',
+      offline: '最近 1 小时有哪些设备掉线？',
+      history: '查一下各站点昨天的 COD 小时均值',
+    },
+    writeHint: '要下发命令、确认或关闭报警时，助手会先给出确认卡片，你点确认后才会执行。',
+    placeholder: '输入问题，Enter 发送，Shift + Enter 换行',
+    thinking: '思考中…',
+    toolCalls: '调用了 {n} 个工具',
+    stop: '停止',
+    stopped: '已停止',
+    failed: '回答出错了，请稍后再试',
+    newChat: '新对话',
+    history: '历史对话',
+    noHistory: '还没有对话',
+    untitled: '新对话',
+    confirmDelete: '删除对话「{title}」？',
+    fab: 'AI 助手',
+    openPage: '在页面中打开',
+  },
+  action: {
+    payload: '参数',
+    confirm: '确认执行',
+    reject: '拒绝',
+    done: '已执行',
+    failed: '执行失败',
+    validUntil: '{time} 前有效',
+    decidedBy: '{user} 于 {time} 处理',
+    status: {
+      PENDING: '待确认',
+      EXECUTING: '执行中',
+      SUCCEEDED: '已执行',
+      FAILED: '执行失败',
+      REJECTED: '已拒绝',
+      EXPIRED: '已过期',
+    },
   },
 }
