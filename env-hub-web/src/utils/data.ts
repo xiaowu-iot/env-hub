@@ -14,6 +14,7 @@ export const SITE_STATES: SiteState[] = ['OK', 'OVER', 'FLAG', 'OFFLINE']
 /** 完整性格子颜色 */
 export const VALIDITY_COLOR: Record<ValidityStatus, string> = {
   VALID: '#4cb782',
+  CORRECTED: '#5b9bd5',
   INVALID: '#f0a030',
   MISSING: '#e5484d',
   STOPPED: '#a3a7ae',
@@ -21,7 +22,14 @@ export const VALIDITY_COLOR: Record<ValidityStatus, string> = {
   NONE: 'var(--el-fill-color-light)',
 }
 
-export const VALIDITY_STATUSES: ValidityStatus[] = ['VALID', 'INVALID', 'MISSING', 'STOPPED', 'PENDING']
+export const VALIDITY_STATUSES: ValidityStatus[] = [
+  'VALID',
+  'CORRECTED',
+  'INVALID',
+  'MISSING',
+  'STOPPED',
+  'PENDING',
+]
 
 /** 曲线查询的时间跨度上限（天），和后端一致 */
 export const PERIOD_MAX_DAYS: Record<DataPeriod, number> = {

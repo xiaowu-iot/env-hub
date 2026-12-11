@@ -210,8 +210,11 @@ export interface DashboardOverview {
 
 // ---------------- 数据完整性、补采 ----------------
 
-/** NONE：已经过去但不用判定的小时（登记之前、停用、没配置因子），后端给 null，接口层转成 NONE */
-export type ValidityStatus = 'VALID' | 'INVALID' | 'MISSING' | 'STOPPED' | 'PENDING' | 'NONE'
+/**
+ * NONE：已经过去但不用判定的小时（登记之前、停用、没配置因子），后端给 null，接口层转成 NONE。
+ * CORRECTED：负值、零值、超量程按 8.1.1 b）修正过（修正后仍有效）。
+ */
+export type ValidityStatus = 'VALID' | 'CORRECTED' | 'INVALID' | 'MISSING' | 'STOPPED' | 'PENDING' | 'NONE'
 
 export interface ValiditySummary {
   siteId: Id
@@ -229,6 +232,29 @@ export interface ValidityHour {
   status: ValidityStatus
   missingFactors: string[]
   invalidFactors: string[]
+  /** 这一小时有因子按 8.1.1 修正过（状态可能仍是 VALID） */
+  corrected?: boolean
+}
+
+/** 一个小时里各因子的判定（点日历格子看） */
+export interface ValidityDetailRow {
+  dauId: Id | null
+  mn?: string | null
+  factorCode: string
+  factorName: string | null
+  /** 同日历状态；后端给空时按「不判定」显示 */
+  status: ValidityStatus | null
+  reason: string | null
+  originalValue: string | number | null
+  correctedValue: string | number | null
+  flag: string | null
+}
+
+/** 传输有效率、有效率：0~100 百分数，分母为 0 时为空；details 为后端给的明细，原样显示 */
+export interface ValidityRate {
+  transmissionRate: number | null
+  validRate: number | null
+  details?: unknown
 }
 
 export interface ValidityDay {

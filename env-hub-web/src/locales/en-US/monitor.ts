@@ -155,6 +155,7 @@ export default {
   validity: {
     status: {
       VALID: 'Valid',
+      CORRECTED: 'Corrected',
       INVALID: 'Invalid',
       MISSING: 'Missing',
       STOPPED: 'Stopped',
@@ -173,7 +174,17 @@ export default {
     missingFactors: 'Missing: {list}',
     invalidFactors: 'Invalid: {list}',
     pickHint: 'Click or drag to select, then backfill',
-    note: 'Only missing hours can be selected; drag to select a block (start on a selected cell to deselect). Backfill requests 2061 (hourly) or 2051 (minute) one DAU at a time, one task per DAU, avoiding the top of the hour when uploads peak. The affected hours are recalculated once the replies are stored.',
+    detailHint: 'Click to see how each factor was judged',
+    correctedHint: 'Some factors were corrected per 8.1.1 (negative, zero or out-of-range values)',
+    detailTitle: '{site} · {time} by factor',
+    factor: 'Factor',
+    flag: 'Flag',
+    original: 'Original',
+    correctedValue: 'Corrected',
+    reason: 'Reason',
+    transmissionRate: 'Transmission rate',
+    includesCorrected: '{n} corrected',
+    note: 'Click an evaluated hour to see each factor (double-click for missing hours); a dot in the corner means values were corrected. Only missing hours can be selected; drag to select a block (start on a selected cell to deselect). Backfill requests 2061 (hourly) or 2051 (minute) one DAU at a time, one task per DAU, avoiding the top of the hour when uploads peak. The affected hours are recalculated once the replies are stored.',
   },
   backfill: {
     title: 'Backfill tasks',

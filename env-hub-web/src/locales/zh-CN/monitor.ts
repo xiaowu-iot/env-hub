@@ -152,6 +152,7 @@ export default {
   validity: {
     status: {
       VALID: '有效',
+      CORRECTED: '已修正',
       INVALID: '无效',
       MISSING: '缺数',
       STOPPED: '停运',
@@ -170,7 +171,17 @@ export default {
     missingFactors: '缺数：{list}',
     invalidFactors: '无效：{list}',
     pickHint: '点选或拖动框选后补采',
-    note: '只有缺数的格子可以选，按住鼠标拖动可以框选一片（从已选的格子开始拖是取消）。补采按数采仪串行下发 2061（小时）/ 2051（分钟），每台同时只跑一个任务，避开整点上传高峰；回包入库后自动重算这几格。',
+    detailHint: '点一下看各因子的判定',
+    correctedHint: '有因子按 8.1.1 修正过（负值、零值、超量程）',
+    detailTitle: '{site} · {time} 各因子判定',
+    factor: '因子',
+    flag: '标记',
+    original: '原值',
+    correctedValue: '修正值',
+    reason: '原因',
+    transmissionRate: '传输有效率',
+    includesCorrected: '含修正 {n}',
+    note: '判定过的格子点一下看各因子的判定（缺数格子双击），右上角有点的是修正过的。只有缺数的格子可以选，按住鼠标拖动可以框选一片（从已选的格子开始拖是取消）。补采按数采仪串行下发 2061（小时）/ 2051（分钟），每台同时只跑一个任务，避开整点上传高峰；回包入库后自动重算这几格。',
   },
   backfill: {
     title: '补采任务',
