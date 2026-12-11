@@ -14,6 +14,10 @@
     <name>env-hub-platform</name>
     <description>平台：组织权限、站点与数采仪台账、监测数据、报警与通知、系统设置、平台监控</description>
 
+    <properties>
+        <fastexcel.version>0.20.0</fastexcel.version>
+    </properties>
+
     <dependencies>
         <dependency>
             <groupId>io.github.xiaowuiot</groupId>
@@ -76,6 +80,12 @@
         <dependency>
             <groupId>org.aspectj</groupId>
             <artifactId>aspectjweaver</artifactId>
+        </dependency>
+        <!-- 监测数据导出 xlsx（流式写，不占大内存） -->
+        <dependency>
+            <groupId>org.dhatim</groupId>
+            <artifactId>fastexcel</artifactId>
+            <version>${fastexcel.version}</version>
         </dependency>
         <dependency>
             <groupId>com.h2database</groupId>
