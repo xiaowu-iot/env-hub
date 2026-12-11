@@ -12,6 +12,7 @@ import io.github.xiaowuiot.env.platform.common.Forms;
 import io.github.xiaowuiot.env.platform.common.PageQuery;
 import io.github.xiaowuiot.env.platform.common.PlatformError;
 import io.github.xiaowuiot.env.platform.common.Specs;
+import io.github.xiaowuiot.env.platform.org.DefaultOrg;
 import io.github.xiaowuiot.env.platform.org.Organization;
 import io.github.xiaowuiot.env.platform.org.OrganizationRepository;
 import jakarta.validation.Validator;
@@ -139,7 +140,7 @@ public class SiteService {
     private Map<Long, String> orgNames(Collection<Long> ids) {
         Map<Long, String> out = new HashMap<>();
         for (Organization o : orgs.findAllById(ids)) {
-            out.put(o.getId(), o.getName());
+            out.put(o.getId(), DefaultOrg.displayName(o.getId(), o.getName()));
         }
         return out;
     }

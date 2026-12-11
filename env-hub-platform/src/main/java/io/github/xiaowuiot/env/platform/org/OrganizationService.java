@@ -70,7 +70,7 @@ public class OrganizationService {
         List<OrgNode> children = byParent.getOrDefault(o.getId(), List.of()).stream()
                 .sorted(Comparator.comparingInt(Organization::getSort).thenComparing(Organization::getId))
                 .map(c -> node(c, byParent)).toList();
-        return new OrgNode(o.getId(), o.getName(), o.getCode(), o.getParentId(), o.getSort(), o.getContact(),
+        return new OrgNode(o.getId(), DefaultOrg.displayName(o.getId(), o.getName()), o.getCode(), o.getParentId(), o.getSort(), o.getContact(),
                 o.getPhone(), o.getRemark(), children);
     }
 
@@ -98,7 +98,10 @@ public class OrganizationService {
     @Transactional
     public Organization update(long id, OrgForm form) {
         Organization o = get(id);
+        String stored = o.getName();
         apply(o, form);
+        // 英文界面里内置组织显示的是翻译后的名称，原样保存时不能把翻译写进库
+        o.setName(DefaultOrg.storedName(id, stored, o.getName()));
         if (o.getParentId() != null && !Objects.equals(o.getParentId(), form.parentId())) {
             move(o, get(form.parentId()));
         }
