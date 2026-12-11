@@ -7,6 +7,7 @@ import io.github.xiaowuiot.env.core.device.DeviceDirectory;
 import io.github.xiaowuiot.env.core.event.EventBus;
 import io.github.xiaowuiot.env.core.event.LocalEventBus;
 import io.github.xiaowuiot.env.core.i18n.Messages;
+import io.github.xiaowuiot.env.core.ops.NodeHeartbeat;
 import io.github.xiaowuiot.env.core.security.AccessGuard;
 import io.github.xiaowuiot.env.core.storage.FileStore;
 import io.github.xiaowuiot.env.core.storage.LocalFileStore;
@@ -20,6 +21,7 @@ import org.springframework.context.MessageSource;
 import org.springframework.context.annotation.Bean;
 import org.springframework.core.env.Environment;
 
+import javax.sql.DataSource;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Clock;
@@ -133,5 +135,13 @@ public class CoreAutoConfiguration {
         Path file = configured != null && !configured.isBlank() ? Path.of(configured.trim())
                 : props.getDataDir().resolve("keys").resolve("master.key");
         return new MasterKeyCipher(file);
+    }
+
+    /** 节点心跳：节点号、角色、主密钥指纹写进数据库，平台监控核对各节点的主密钥是否一致；没有数据库时不写。 */
+    @Bean
+    @ConditionalOnMissingBean
+    NodeHeartbeat nodeHeartbeat(ObjectProvider<DataSource> dataSource, HubProperties props, MasterKeyCipher cipher,
+                                Clock clock) {
+        return new NodeHeartbeat(dataSource.getIfAvailable(), props, cipher.masterFingerprint(), clock);
     }
 }

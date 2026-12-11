@@ -3,12 +3,15 @@ package io.github.xiaowuiot.env.platform.ops;
 import io.github.xiaowuiot.env.core.config.ConditionalOnHubRole;
 import io.github.xiaowuiot.env.core.config.HubProperties;
 import io.github.xiaowuiot.env.core.config.HubRole;
+import io.github.xiaowuiot.env.core.crypto.MasterKeyCipher;
 import io.github.xiaowuiot.env.core.ops.LinkStatus;
 import io.github.xiaowuiot.env.core.ops.LinkStatusProvider;
+import io.github.xiaowuiot.env.core.ops.NodeHeartbeat;
 import io.micrometer.core.instrument.MeterRegistry;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.info.BuildProperties;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
 import java.io.File;
@@ -20,30 +23,40 @@ import java.net.InetAddress;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * 平台监控：本节点的运行信息、数采仪接入、推送、事件总线、数据库连接池、对外链路状态。
- * 都是读内存里的现成数据，不做 IO（磁盘空间除外，是一次 statfs），可以频繁刷新。
+ * 大多是读内存里的现成数据（磁盘空间是一次 statfs，各节点心跳是一次小查询），可以频繁刷新。
  */
 @Slf4j
 @Service
 @ConditionalOnHubRole(HubRole.PLATFORM)
 public class OpsService {
 
+    /**
+     * @param nodes             最近有心跳的各节点（接入、平台分开部署时有多个），本节点在内
+     * @param masterKeyMismatch 各节点的主密钥指纹不一致：一边写的密钥、密码密文另一边解不开，要把主密钥文件统一
+     */
     public record Overview(Node node, Jvm jvm, Host host, Traffic traffic, List<LinkStatus> links, List<Node> nodes,
-                           Instant at) {
+                           boolean masterKeyMismatch, Instant at) {
     }
 
     /**
-     * @param roles 启用的角色；单机模式是全部
+     * @param roles                启用的角色；单机模式是全部
+     * @param masterKeyFingerprint 主密钥指纹（SHA-256 前 8 位），各节点应当一致
+     * @param lastSeen             最近一次心跳
      */
     public record Node(int nodeId, List<String> roles, String hostName, long pid, String version, String javaVersion,
-                       Instant startedAt, long uptimeSeconds, boolean current) {
+                       Instant startedAt, long uptimeSeconds, boolean current, String masterKeyFingerprint,
+                       Instant lastSeen) {
     }
 
     public record Jvm(long heapUsed, long heapCommitted, long heapMax, long nonHeapUsed, int threads, int peakThreads,
@@ -75,21 +88,37 @@ public class OpsService {
     private final ObjectProvider<LinkStatusProvider> linkProviders;
     private final ObjectProvider<BuildProperties> build;
     private final Clock clock;
+    private final JdbcTemplate jdbc;
+    private final NodeHeartbeat heartbeat;
+    private final String fingerprint;
     private final String hostName = hostName();
+    private final AtomicBoolean mismatchLogged = new AtomicBoolean();
 
     public OpsService(MeterRegistry registry, HubProperties hub, ObjectProvider<LinkStatusProvider> linkProviders,
-                      ObjectProvider<BuildProperties> build, Clock clock) {
+                      ObjectProvider<BuildProperties> build, Clock clock, JdbcTemplate jdbc, NodeHeartbeat heartbeat,
+                      MasterKeyCipher cipher) {
         this.metrics = new OpsMetrics(registry);
         this.hub = hub;
         this.linkProviders = linkProviders;
         this.build = build;
         this.clock = clock;
+        this.jdbc = jdbc;
+        this.heartbeat = heartbeat;
+        this.fingerprint = cipher.masterFingerprint();
     }
 
     public Overview overview() {
         Node node = currentNode();
-        // 目前是单进程部署，只有本节点
-        return new Overview(node, jvm(), host(), traffic(), links(), List.of(node), clock.instant());
+        List<Node> nodes = nodes(node);
+        boolean mismatch = nodes.stream().map(Node::masterKeyFingerprint).filter(java.util.Objects::nonNull)
+                .distinct().count() > 1;
+        if (mismatch && mismatchLogged.compareAndSet(false, true)) {
+            log.warn("各节点的主密钥指纹不一致：{}，一边写的密钥、密码密文另一边解不开，请让各节点使用同一个主密钥文件",
+                    nodes.stream().map(n -> n.hostName() + "#" + n.nodeId() + "=" + n.masterKeyFingerprint()).toList());
+        } else if (!mismatch) {
+            mismatchLogged.set(false);
+        }
+        return new Overview(node, jvm(), host(), traffic(), links(), nodes, mismatch, clock.instant());
     }
 
     Node currentNode() {
@@ -99,7 +128,31 @@ public class OpsService {
                 : hub.getRoles().stream().map(Enum::name).toList();
         Instant started = Instant.ofEpochMilli(rt.getStartTime());
         return new Node(hub.getNodeId(), roles, hostName, rt.getPid(), version(), Runtime.version().toString(),
-                started, Duration.between(started, clock.instant()).toSeconds(), true);
+                started, Duration.between(started, clock.instant()).toSeconds(), true, fingerprint, clock.instant());
+    }
+
+    /** 最近有心跳的各节点（{@code eh_node}），本节点用实时的；读不到心跳表时只列本节点。 */
+    private List<Node> nodes(Node current) {
+        List<Node> out = new ArrayList<>();
+        out.add(current);
+        try {
+            Instant now = clock.instant();
+            jdbc.query("select instance_id, node_id, host_name, pid, roles, master_key_fp, started_at, last_seen "
+                    + "from eh_node where last_seen > ? order by node_id, host_name", rs -> {
+                if (heartbeat.instanceId().equals(rs.getString("instance_id"))) {
+                    return;
+                }
+                Instant started = rs.getObject("started_at", LocalDateTime.class).toInstant(ZoneOffset.UTC);
+                String roles = rs.getString("roles");
+                out.add(new Node(rs.getInt("node_id"), roles == null || roles.isEmpty() ? List.of()
+                        : List.of(roles.split(",")), rs.getString("host_name"), rs.getLong("pid"), null, null, started,
+                        Duration.between(started, now).toSeconds(), false, rs.getString("master_key_fp"),
+                        rs.getObject("last_seen", LocalDateTime.class).toInstant(ZoneOffset.UTC)));
+            }, LocalDateTime.ofInstant(now.minus(NodeHeartbeat.STALE), ZoneOffset.UTC));
+        } catch (RuntimeException e) {
+            log.debug("读取节点心跳失败", e);
+        }
+        return out;
     }
 
     private String version() {

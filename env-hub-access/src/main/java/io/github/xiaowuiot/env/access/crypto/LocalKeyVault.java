@@ -2,16 +2,11 @@ package io.github.xiaowuiot.env.access.crypto;
 
 import io.github.xiaowuiot.env.core.crypto.MasterKeyCipher;
 import io.github.xiaowuiot.env.core.device.KeyVault;
-import lombok.extern.slf4j.Slf4j;
 
 import javax.crypto.Cipher;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
-import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.FileAlreadyExistsException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.GeneralSecurityException;
 import java.security.SecureRandom;
@@ -19,7 +14,6 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -31,10 +25,8 @@ import java.util.concurrent.ConcurrentHashMap;
  * <p>
  * 日志、异常信息里都不出现密钥明文。
  */
-@Slf4j
 public final class LocalKeyVault implements KeyVault {
 
-    private static final int MASTER_BYTES = 32;
     private static final int IV_BYTES = 12;
     private static final int TAG_BITS = 128;
 
@@ -128,28 +120,8 @@ public final class LocalKeyVault implements KeyVault {
         }
     }
 
+    /** 和 MasterKeyCipher 同一个文件、同一种做法（临时文件 + 硬链接原子放置，读不完整时重试）。 */
     private static byte[] loadMaster(Path file) {
-        try {
-            if (!Files.exists(file)) {
-                Files.createDirectories(file.toAbsolutePath().getParent());
-                byte[] key = new byte[MASTER_BYTES];
-                new SecureRandom().nextBytes(key);
-                try {
-                    // 和 MasterKeyCipher 同一个文件、同一种做法：POSIX 上建文件时就带 rw-------，Windows 收紧 ACL
-                    MasterKeyCipher.writeNew(file, Base64.getEncoder().encodeToString(key));
-                    MasterKeyCipher.restrictToOwner(file);
-                    log.info("已生成数采仪密钥的主密钥：{}（备份数据时一起备份）", file);
-                } catch (FileAlreadyExistsException e) {
-                    // 多个进程同时首次启动：用先写成功的那个
-                }
-            }
-            byte[] key = Base64.getDecoder().decode(Files.readString(file, StandardCharsets.US_ASCII).trim());
-            if (key.length != MASTER_BYTES) {
-                throw new IllegalStateException("主密钥文件内容不正确：" + file);
-            }
-            return key;
-        } catch (IOException e) {
-            throw new UncheckedIOException("读写主密钥文件失败：" + file, e);
-        }
+        return MasterKeyCipher.loadOrCreateKey(file);
     }
 }
