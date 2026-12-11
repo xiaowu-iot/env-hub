@@ -1,5 +1,6 @@
 package io.github.xiaowuiot.env.platform.security;
 
+import io.github.xiaowuiot.env.core.common.BizException;
 import io.github.xiaowuiot.env.core.config.ConditionalOnHubRole;
 import io.github.xiaowuiot.env.core.config.HubProperties;
 import io.github.xiaowuiot.env.core.config.HubRole;
@@ -55,6 +56,15 @@ public class AdminBootstrap implements ApplicationRunner {
         }
         String configured = props.getSecurity().getBootstrapAdminPassword();
         boolean generated = configured == null || configured.isBlank();
+        if (!generated) {
+            // 配置的初始密码同样要过密码规则：太弱的不让用，超过 72 字节的 BCrypt 处理不了
+            try {
+                PasswordPolicy.check(configured);
+            } catch (BizException e) {
+                throw new IllegalStateException("eh.platform.security.bootstrap-admin-password 不符合密码规则："
+                        + e.getMessage(), e);
+            }
+        }
         String password = generated ? PasswordPolicy.random(16) : configured;
         User admin = new User();
         admin.setUsername(ADMIN);

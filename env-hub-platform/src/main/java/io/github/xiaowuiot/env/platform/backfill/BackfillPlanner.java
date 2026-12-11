@@ -112,6 +112,20 @@ public final class BackfillPlanner {
         return out;
     }
 
+    /**
+     * 切块前先算会切出多少块（不生成列表）：调用方据此先判断上限，超大时间段不会把内存和 CPU 耗在切块上。
+     * ranges 要先对齐、合并过。
+     */
+    public static long estimate(Period p, List<Range> ranges) {
+        long total = 0;
+        long stepMillis = p.step.toMillis();
+        for (Range r : ranges) {
+            long points = Math.max(0, r.end().toEpochMilli() - r.begin().toEpochMilli()) / stepMillis + 1;
+            total += (points + p.maxPoints - 1) / p.maxPoints;
+        }
+        return total;
+    }
+
     /** 按每条命令的上限切块。 */
     public static List<Range> chunk(Period p, List<Range> ranges) {
         List<Range> out = new ArrayList<>();

@@ -154,7 +154,12 @@ public class SiteService {
     @Transactional
     public void update(long id, SiteForm form) {
         Site s = support.site(id);
+        Long oldOrg = s.getOrgId();
         apply(s, form);
+        if (!java.util.Objects.equals(oldOrg, s.getOrgId())) {
+            // 换了组织：站点下数采仪的目录缓存（按 MN 做权限检查用）里还是旧组织，提交后让它们失效
+            daus.findBySiteId(id).forEach(d -> support.invalidateAfterCommit(d.getMn()));
+        }
     }
 
     @Transactional

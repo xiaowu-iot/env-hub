@@ -12,7 +12,6 @@ import io.github.xiaowuiot.env.platform.security.SecurityContexts;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -89,8 +88,7 @@ public class DiagnosisStore {
         return new PageResult<>(items, total == null ? 0 : total, page.page(), page.size());
     }
 
-    /** 每天清理超过保留期的存档。 */
-    @Scheduled(cron = "0 50 3 * * *")
+    /** 清理超过保留期的存档。定时清理统一由平台的保留期任务按表名做，这里留给手动调用。 */
     public void purge() {
         if (retentionDays <= 0) {
             return;

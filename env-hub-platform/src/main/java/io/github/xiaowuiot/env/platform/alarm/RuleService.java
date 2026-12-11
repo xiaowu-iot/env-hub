@@ -9,6 +9,7 @@ import io.github.xiaowuiot.env.core.i18n.Messages;
 import io.github.xiaowuiot.env.platform.common.PageQuery;
 import io.github.xiaowuiot.env.platform.common.Specs;
 import io.github.xiaowuiot.env.platform.data.DataScopes;
+import io.github.xiaowuiot.env.platform.org.OrganizationRepository;
 import io.github.xiaowuiot.env.platform.security.DataScopeResolver;
 import io.github.xiaowuiot.env.platform.security.SecurityContexts;
 import jakarta.validation.constraints.Max;
@@ -63,9 +64,11 @@ public class RuleService {
     private final DataScopes scopes;
     private final JsonMapper json;
     private final ApplicationEventPublisher events;
+    private final OrganizationRepository orgs;
 
     public RuleService(AlarmRuleRepository rules, RuleBook ruleBook, DataScopeResolver resolver, DataScopes scopes,
-                       JsonMapper json, ApplicationEventPublisher events) {
+                       JsonMapper json, ApplicationEventPublisher events, OrganizationRepository orgs) {
+        this.orgs = orgs;
         this.rules = rules;
         this.ruleBook = ruleBook;
         this.resolver = resolver;
@@ -95,6 +98,7 @@ public class RuleService {
         r.setOwnerOrgId(SecurityContexts.requirePrincipal().orgId());
         r.setCreatedBy(SecurityContexts.operatorName());
         apply(r, form);
+        checkGlobal(r);
         long id = rules.save(r).getId();
         events.publishEvent(new RulesChanged("create " + id));
         return id;
@@ -106,13 +110,29 @@ public class RuleService {
         if (r.isBuiltin() && !r.getRuleType().equalsIgnoreCase(form.type().trim())) {
             throw BizException.i18n(CommonError.CONFLICT, "platform.alarmRule.builtinType");
         }
+        checkGlobal(r);
         apply(r, form);
+        checkGlobal(r);
         events.publishEvent(new RulesChanged("update " + id));
+    }
+
+    /**
+     * 全局规则只允许不受限的用户建、改、删：范围 ALL 且属顶级组织的规则对全平台（含没挂站点的数采仪）生效；
+     * 转发中断规则判断的是全平台的转发链路，报警里带链路名称和错误信息。
+     */
+    private void checkGlobal(AlarmRule r) {
+        boolean forward = RuleType.FORWARD_DOWN.name().equals(r.getRuleType());
+        boolean topLevel = "ALL".equals(r.getScope()) && r.getOwnerOrgId() != null
+                && orgs.findById(r.getOwnerOrgId()).map(o -> o.getParentId() == null).orElse(false);
+        if (forward || topLevel) {
+            resolver.requireUnrestricted();
+        }
     }
 
     @Transactional
     public void delete(long id) {
         AlarmRule r = load(id);
+        checkGlobal(r);
         if (r.isBuiltin()) {
             throw BizException.i18n(CommonError.CONFLICT, "platform.alarmRule.builtinDelete");
         }

@@ -67,6 +67,19 @@ eh:
     other-retention-days: 400
     # 入库队列容量（按报文条数），满了丢弃并计数
     # queue-capacity: 50000
+    # 实时数据表、统计数据宽表、导出、其他数据一次最多查多长（超过返回 400；时间都要在 2000~2100 年之间）
+    # query-max-span:
+    #   rtd: 31d
+    #   minute: 93d
+    #   hour: 1830d
+    #   day: 3660d
+    #   other: 366d
+    # export-max-sites: 500            # 一次导出最多选多少个站点
+    # 数据时间的合理范围（平台侧兜底）：早于现在 max-past-days 天、晚于现在 max-future-days 天的数据不入库、不建分表
+    # （0 表示不限）；数据时间比现在晚超过 latest-future-tolerance 的不当最新值
+    # max-past-days: 1830
+    # max-future-days: 31
+    # latest-future-tolerance: 10m
 
   validity:
     # 一个小时过去多少分钟还没有小时数据才算缺数
@@ -97,6 +110,15 @@ eh:
       enabled: false
       time: "02:30"
       lookback-days: 3
+    # 一次最多建多少个任务（页面上超过返回 400；自动补采超过时只建最近的这么多个，其余的下次再建）
+    # max-tasks-per-request: 500
+    # max-hours: 2000                  # 页面上一次最多选多少个小时
+    # max-ranges: 100                  # 一次最多选多少个时间段
+    # max-span:                        # 一个时间段最长多少
+    #   minute: 31d
+    #   hour: 366d
+    #   day: 3660d
+    # queue-timeout: 7d                # 排队超过这么久没发出去的（设备一直离线、停用）标成过期，可在页面重试
 
   alarm:
     # 报警规则在页面上配置（保存即生效）；这里是引擎本身的参数。关掉后不判断报警，报警记录和处置照常可用
@@ -137,6 +159,23 @@ eh:
     # web:
     #   # 前后端分开部署时填前端地址（默认只放行开发用的 http://localhost:5173）
     #   cors-allowed-origins: [https://env.example.com]
+    # 流水表保留天数：每天凌晨分批删除（多个平台节点时只有一个跑），0 表示不清理。
+    # AI 调用日志、诊断记录、巡检报告、推送分钟统计也在这个任务里清，天数沿用 eh.ai.*、eh.integration.* 下原来的配置项
+    # retention:
+    #   audit-log-days: 180
+    #   login-log-days: 180
+    #   online-log-days: 180            # 上下线记录（只删已下线的）
+    #   command-days: 180               # 命令记录和命令过程
+    #   stat-revision-days: 400         # 统计数据的修改留痕
+    #   backfill-task-days: 180         # 已结束的补采任务
+    #   pending-device-days: 30         # 这么多天没再出现的未登记 / 待激活设备
+    #   closed-alarm-days: 365          # 已关闭的报警
+    #   validity-hour-days: 0           # 完整性判定结果，和小时数据一样默认不清理
+    #   emission-days: 0                # 小时 / 日排放量，同上
+    #   ai-conversation-days: 180       # AI 对话（连同消息）
+    #   ai-action-days: 90              # AI 已处理的待确认动作
+    #   push-dead-days: 30              # 推送死信
+    #   batch-size: 5000
 
   integration:
     push:
@@ -198,6 +237,10 @@ eh:
 server:
   # Web 端口：管理后台、接口、WebSocket、开放接口、MCP
   port: 8087
+  # 放在 Nginx 等反向代理后面时打开：按 X-Forwarded-For 取客户端 IP。不配的话所有请求的 IP 都是代理的地址，
+  # 按 IP 的登录限流（eh.platform.security.max-failures-per-ip）会把所有人一起挡住，登录日志、审计里的 IP 也都是代理的。
+  # 打开后平台信任请求头里的地址，代理要覆盖（不是追加）这个头，并且只让代理能访问平台端口
+  # forward-headers-strategy: framework
 
 # 用 MySQL 8 时（默认是 data 目录下的 H2 文件库，开箱即用）。时间列一律按 UTC 存，连接的会话时区要固定成 UTC：
 # spring:

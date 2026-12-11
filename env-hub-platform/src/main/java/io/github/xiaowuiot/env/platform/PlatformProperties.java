@@ -50,10 +50,34 @@ public class PlatformProperties {
         private List<String> corsAllowedOrigins = new ArrayList<>(List.of("http://localhost:5173"));
     }
 
+    /** 流水表保留天数（{@link io.github.xiaowuiot.env.platform.common.RetentionJob}），0 表示不清理 */
     @Data
     public static class Retention {
         private int auditLogDays = 180;
         private int loginLogDays = 180;
+        /** 上下线记录（只删已下线的） */
+        private int onlineLogDays = 180;
+        /** 命令记录和命令过程事件（按下发时间） */
+        private int commandDays = 180;
+        /** 统计数据的修改留痕 */
+        private int statRevisionDays = 400;
+        /** 已结束的补采任务（排队中、进行中的不删） */
+        private int backfillTaskDays = 180;
+        /** 未登记 / 待激活设备：这么多天没再出现的删掉（还在连的会一直刷新最近出现时间） */
+        private int pendingDeviceDays = 30;
+        /** 已关闭的报警（按关闭时间） */
+        private int closedAlarmDays = 365;
+        /** 完整性判定结果、小时 / 日排放量：和小时、日数据一样默认不清理 */
+        private int validityHourDays = 0;
+        private int emissionDays = 0;
+        /** AI 对话（按最后活跃时间，连同消息） */
+        private int aiConversationDays = 180;
+        /** AI 已处理（执行过、拒绝、过期）的待确认动作 */
+        private int aiActionDays = 90;
+        /** 推送死信 */
+        private int pushDeadDays = 30;
+        /** 每批删多少行，避免一次删太多长时间锁表 */
+        private int batchSize = 5_000;
     }
 
     @Data

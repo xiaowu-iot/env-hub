@@ -15,7 +15,6 @@ import io.github.xiaowuiot.env.platform.user.UserRepository;
 import io.github.xiaowuiot.env.platform.web.ClientInfo;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -216,15 +215,6 @@ public class AuthService {
             dummyHash = h;
         }
         return h;
-    }
-
-    @Scheduled(cron = "0 20 3 * * *")
-    @Transactional
-    public void purgeExpiredSessions() {
-        int n = sessions.deleteExpired(clock.instant().minus(Duration.ofDays(1)));
-        if (n > 0) {
-            log.info("清理过期登录会话 {} 条", n);
-        }
     }
 
     private TokenPair pair(long userId, String username, AuthSession session, String refresh) {

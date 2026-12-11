@@ -45,6 +45,13 @@ public class LedgerSupport {
         return guard.hasPermission("dau:key");
     }
 
+    /** 当前用户没有这个权限点时抛 403。 */
+    public void requirePermission(String permission) {
+        if (!guard.hasPermission(permission)) {
+            throw new BizException(CommonError.FORBIDDEN);
+        }
+    }
+
     /** 站点存在、当前用户能看。 */
     public Site site(long id) {
         Site s = sites.findById(id).orElseThrow(() -> BizException.notFound(Messages.get("platform.entity.site")));

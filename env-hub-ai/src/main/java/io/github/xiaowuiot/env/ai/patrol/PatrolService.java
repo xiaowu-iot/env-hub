@@ -538,7 +538,7 @@ public class PatrolService {
 
     // ======================= 清理 =======================
 
-    @Scheduled(cron = "0 55 3 * * *")
+    /** 清理过期的巡检报告。定时清理统一由平台的保留期任务按表名做，这里留给手动调用。 */
     public void purge() {
         if (props.getRetentionDays() <= 0) {
             return;

@@ -5,6 +5,7 @@ import io.github.xiaowuiot.env.core.common.CommonError;
 import io.github.xiaowuiot.env.core.i18n.Messages;
 import io.github.xiaowuiot.env.platform.common.DbTimes;
 import io.github.xiaowuiot.env.platform.common.SqlConditions;
+import io.github.xiaowuiot.env.platform.data.DataProperties;
 import io.github.xiaowuiot.env.platform.data.DataScopes;
 import io.github.xiaowuiot.env.platform.data.DauCatalog;
 import io.github.xiaowuiot.env.platform.data.FactorCatalog;
@@ -48,10 +49,12 @@ public class DataExportService {
     private final SiteFactors siteFactors;
     private final DataScopes scopes;
     private final ZoneId zone;
+    private final DataProperties props;
 
     public DataExportService(JdbcTemplate jdbc, DataTables tables, DauCatalog daus, FactorCatalog factors,
                              LatestValues latest, RecordStore records, SiteFactors siteFactors, DataScopes scopes,
-                             ZoneId zone) {
+                             ZoneId zone, DataProperties props) {
+        this.props = props;
         this.jdbc = jdbc;
         this.tables = tables;
         this.daus = daus;
@@ -73,9 +76,13 @@ public class DataExportService {
      */
     public Plan plan(String period, List<Long> siteIds, List<String> factorCodes, Instant begin, Instant end) {
         DataTables.Kind kind = Periods.parse(period);
-        Periods.check(begin, end, null);
+        Periods.check(begin, end, props.getQueryMaxSpan().of(kind));
         if (siteIds == null || siteIds.isEmpty()) {
             throw BizException.i18n(CommonError.BAD_REQUEST, "platform.data.targetRequired");
+        }
+        if (siteIds.size() > props.getExportMaxSites()) {
+            throw BizException.i18n(CommonError.BAD_REQUEST, "platform.data.exportTooManySites",
+                    props.getExportMaxSites());
         }
         Map<Long, String> siteNames = new LinkedHashMap<>();
         for (Long id : new LinkedHashSet<>(siteIds)) {

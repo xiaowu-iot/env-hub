@@ -13,6 +13,7 @@ import io.github.xiaowuiot.env.platform.org.OrganizationRepository;
 import io.github.xiaowuiot.env.platform.data.store.RecordStore;
 import io.github.xiaowuiot.env.platform.data.store.SiteInfoStore;
 import io.github.xiaowuiot.env.platform.data.store.StatStore;
+import io.micrometer.core.instrument.FunctionCounter;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -34,8 +35,13 @@ import java.time.ZoneId;
 public class DataConfiguration {
 
     @Bean
-    DataTables dataTables(JdbcTemplate jdbc) {
-        return new DataTables(jdbc);
+    DataTables dataTables(JdbcTemplate jdbc, Clock clock, DataProperties props,
+                          ObjectProvider<MeterRegistry> meters) {
+        DataTables tables = new DataTables(jdbc, clock, props.getMaxPastDays(), props.getMaxFutureDays());
+        // 数据时间不合理、没入库的行数
+        meters.ifAvailable(m -> FunctionCounter.builder("eh.data.rejected", tables, DataTables::rejected)
+                .register(m));
+        return tables;
     }
 
     @Bean
@@ -64,8 +70,9 @@ public class DataConfiguration {
     }
 
     @Bean
-    LatestValues latestValues(JdbcTemplate jdbc, DataTables tables, RecordStore records, Clock clock) {
-        return new LatestValues(jdbc, tables, records, clock);
+    LatestValues latestValues(JdbcTemplate jdbc, DataTables tables, RecordStore records, Clock clock,
+                              DataProperties props) {
+        return new LatestValues(jdbc, tables, records, clock, props.getLatestFutureTolerance());
     }
 
     @Bean(destroyMethod = "close")
@@ -96,14 +103,17 @@ public class DataConfiguration {
     @Bean
     DataQueryService dataQueryService(JdbcTemplate jdbc, DataTables tables, DauCatalog daus, FactorCatalog factors,
                                       LatestValues latest, RecordStore records, SiteFactors siteFactors,
-                                      DataScopes scopes, SiteRepository sites, OrganizationRepository orgs) {
-        return new DataQueryService(jdbc, tables, daus, factors, latest, records, siteFactors, scopes, sites, orgs);
+                                      DataScopes scopes, SiteRepository sites, OrganizationRepository orgs,
+                                      DataProperties props) {
+        return new DataQueryService(jdbc, tables, daus, factors, latest, records, siteFactors, scopes, sites, orgs,
+                props.getQueryMaxSpan());
     }
 
     @Bean
     DataExportService dataExportService(JdbcTemplate jdbc, DataTables tables, DauCatalog daus,
                                         FactorCatalog factors, LatestValues latest, RecordStore records,
-                                        SiteFactors siteFactors, DataScopes scopes, ZoneId zone) {
-        return new DataExportService(jdbc, tables, daus, factors, latest, records, siteFactors, scopes, zone);
+                                        SiteFactors siteFactors, DataScopes scopes, ZoneId zone,
+                                        DataProperties props) {
+        return new DataExportService(jdbc, tables, daus, factors, latest, records, siteFactors, scopes, zone, props);
     }
 }

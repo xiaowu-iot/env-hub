@@ -19,6 +19,8 @@ public interface DauRepository extends JpaRepository<Dau, Long>, JpaSpecificatio
 
     boolean existsBySiteId(Long siteId);
 
+    List<Dau> findBySiteId(Long siteId);
+
     /** 每个站点的数采仪数、在线数：[siteId, 总数, 在线数] */
     @Query("select d.siteId, count(d), sum(case when s.online = true then 1 else 0 end) from Dau d "
             + "left join DeviceState s on s.dauId = d.id where d.siteId in :siteIds group by d.siteId")

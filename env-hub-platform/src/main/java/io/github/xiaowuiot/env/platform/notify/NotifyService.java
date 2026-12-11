@@ -304,18 +304,6 @@ public class NotifyService implements SmartLifecycle, AlarmRecoveryListener {
         return s == null || s.length() <= max ? s : s.substring(0, max);
     }
 
-    @Scheduled(cron = "0 50 3 * * *")
-    public void purge() {
-        int days = props.getNotify().getRecordRetentionDays();
-        if (days > 0) {
-            try {
-                records.deleteBefore(clock.instant().minus(Duration.ofDays(days)));
-            } catch (RuntimeException e) {
-                log.warn("清理通知记录失败：{}", e.toString());
-            }
-        }
-    }
-
     // ---------------- 生命周期 ----------------
 
     @Override

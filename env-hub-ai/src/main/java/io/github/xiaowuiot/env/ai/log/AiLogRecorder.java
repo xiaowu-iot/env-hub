@@ -6,7 +6,6 @@ import io.github.xiaowuiot.env.core.config.HubRole;
 import io.github.xiaowuiot.env.platform.common.AsyncBatchWriter;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.DisposableBean;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -16,7 +15,7 @@ import java.time.Instant;
 
 /**
  * 调用日志异步攒批写库：模型调用、工具调用的路径上不做同步写库，数据库慢也不拖累回答。
- * 每天凌晨按 {@code eh.ai.log-retention-days} 清理。
+ * 每天凌晨由平台的保留期任务按 {@code eh.ai.log-retention-days} 清理。
  */
 @Slf4j
 @Component
@@ -52,8 +51,7 @@ public class AiLogRecorder implements DisposableBean {
         tools.offer(entry);
     }
 
-    /** 每天凌晨清理过期日志。AI 关着时不跑（关着也不会产生新日志）。 */
-    @Scheduled(cron = "0 20 3 * * *")
+    /** 清理过期日志。定时清理统一由平台的保留期任务按表名做（多节点时按租约只跑一个），这里留给手动调用。 */
     public void purge() {
         if (!props.isEnabled()) {
             return;

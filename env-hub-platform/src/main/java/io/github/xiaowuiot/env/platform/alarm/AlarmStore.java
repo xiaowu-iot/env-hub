@@ -16,6 +16,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.LongConsumer;
 
 /**
  * 报警落库：引擎只把快照放进有界队列（从不阻塞），后台虚拟线程按批写（一批一个事务：先插入、再更新、最后关闭）。
@@ -35,7 +37,7 @@ public class AlarmStore implements AutoCloseable {
     private static final String UPDATE = """
             update eh_alarm set alarm_level = ?, alarm_value = ?, limit_value = ?, detail = ?, last_at = ?, hits = ?,
                 recovered_at = ?, updated_at = ?
-            where id = ?""";
+            where id = ? and status <> 'CLOSED'""";
     private static final String CLOSE = """
             update eh_alarm set status = 'CLOSED', close_by = ?, close_at = ?, updated_at = ?
             where id = ? and status <> 'CLOSED'""";
@@ -65,11 +67,19 @@ public class AlarmStore implements AutoCloseable {
     }
 
     private final AsyncBatchWriter<Row> writer;
+    /** 更新时发现库里已经关闭了的报警 ID 交给谁（引擎） */
+    private final AtomicReference<LongConsumer> closedElsewhere = new AtomicReference<>(id -> { });
 
     public AlarmStore(JdbcTemplate jdbc, TransactionTemplate tx, int capacity) {
-        // 写库逻辑是静态方法，只捕获 jdbc 和 tx，构造期间不把没初始化完的 this 交给后台线程
+        // 写库逻辑是静态方法，只捕获 jdbc、tx 和回调的持有者，构造期间不把没初始化完的 this 交给后台线程
+        AtomicReference<LongConsumer> listener = closedElsewhere;
         this.writer = new AsyncBatchWriter<>("alarm", capacity, 200, Duration.ofMillis(100),
-                batch -> write(jdbc, tx, batch));
+                batch -> write(jdbc, tx, batch, listener));
+    }
+
+    /** 更新时库里那条已经关闭（别的节点上关的）：回调报警 ID。 */
+    public void onClosedElsewhere(LongConsumer listener) {
+        closedElsewhere.set(listener);
     }
 
     public void inserted(OpenAlarm a) {
@@ -95,7 +105,9 @@ public class AlarmStore implements AutoCloseable {
         return writer.dropped();
     }
 
-    private static void write(JdbcTemplate jdbc, TransactionTemplate tx, List<Row> batch) {
+    private static void write(JdbcTemplate jdbc, TransactionTemplate tx, List<Row> batch,
+                              AtomicReference<LongConsumer> closedElsewhere) {
+        List<Long> gone = new ArrayList<>();
         List<Row> inserts = new ArrayList<>();
         Map<Long, Row> updates = new LinkedHashMap<>();
         List<Row> closes = new ArrayList<>();
@@ -112,7 +124,14 @@ public class AlarmStore implements AutoCloseable {
                 jdbc.batchUpdate(INSERT, setter(inserts, (ps, r) -> bindInsert(ps, r, now)));
             }
             if (!updates.isEmpty()) {
-                jdbc.batchUpdate(UPDATE, setter(List.copyOf(updates.values()), (ps, r) -> bindUpdate(ps, r, now)));
+                List<Row> rows = List.copyOf(updates.values());
+                int[] counts = jdbc.batchUpdate(UPDATE, setter(rows, (ps, r) -> bindUpdate(ps, r, now)));
+                for (int i = 0; i < counts.length && i < rows.size(); i++) {
+                    if (counts[i] == 0) {
+                        // 库里已经关闭了（处置接口在别的节点上关的）：不改它，让引擎把内存里这条拿掉
+                        gone.add(rows.get(i).id());
+                    }
+                }
             }
             if (!closes.isEmpty()) {
                 jdbc.batchUpdate(CLOSE, setter(closes, (ps, r) -> {
@@ -123,6 +142,13 @@ public class AlarmStore implements AutoCloseable {
                 }));
             }
         });
+        for (Long id : gone) {
+            try {
+                closedElsewhere.get().accept(id);
+            } catch (RuntimeException e) {
+                // 回调出错不影响写库线程
+            }
+        }
     }
 
     @FunctionalInterface

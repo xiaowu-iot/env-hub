@@ -44,7 +44,12 @@ public class StatStore {
     public Result write(List<StatRow> rows) {
         Map<String, List<StatRow>> byTable = new LinkedHashMap<>();
         for (StatRow r : rows) {
-            byTable.computeIfAbsent(tables.ensure(r.period(), r.dataTime()), k -> new ArrayList<>()).add(r);
+            String table = tables.ensure(r.period(), r.dataTime());
+            if (table == null) {
+                tables.reject(r.period(), r.dauId(), r.dataTime());
+                continue;
+            }
+            byTable.computeIfAbsent(table, k -> new ArrayList<>()).add(r);
         }
         List<StatRow> inserted = new ArrayList<>();
         List<StatRow> revised = new ArrayList<>();

@@ -146,6 +146,13 @@ public class PendingService {
     /** 赋码：校验站点、生成入网编码，交给接入层登记并下发 1002，返回命令记录 ID。 */
     public DauService.CommandRef approve(long id, ApproveForm form) {
         checkActivationAllowed();
+        // 和台账登记、修改一致：写初始密钥要 dau:key；重新激活会覆盖已登记数采仪的访问密码和加密要求，要 dau:manage
+        if (LedgerSupport.trim(form.initialKey()) != null) {
+            support.requirePermission("dau:key");
+        }
+        if (Boolean.TRUE.equals(form.reactivate())) {
+            support.requirePermission("dau:manage");
+        }
         PendingDevice p = load(id, PendingDevice.ACTIVATION);
         support.site(form.siteId());
         String mn = form.mn() == null || form.mn().isBlank() ? generateMn(p) : form.mn().trim().toUpperCase(Locale.ROOT);

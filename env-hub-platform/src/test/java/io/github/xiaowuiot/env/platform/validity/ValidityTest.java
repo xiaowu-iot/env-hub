@@ -110,6 +110,8 @@ class ValidityTest extends IntegrationTestSupport {
             assertThat(status(d.dauId(), "w01018", h0.plus(Duration.ofHours(1)))).isEqualTo("INVALID");
             assertThat(status(d.dauId(), "w01018", h0.plus(Duration.ofHours(2)))).isEqualTo("STOPPED");
         });
+        // 后台补算（启动 60 秒后跑）可能已经先把缺数的小时算出来了：先清掉，下面的手动重算才一定有变化
+        jdbc.update("delete from eh_validity_hour where dau_id = ? and status = 'MISSING'", d.dauId());
         int changed = call(HttpMethod.POST, "/api/v1/validity/recalc", admin, Map.of("siteId", siteId,
                 "begin", h0.minus(Duration.ofHours(3)).toString(), "end", now.toString()), 200).get("data").asInt();
         assertThat(changed).isGreaterThan(0);
