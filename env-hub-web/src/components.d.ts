@@ -82,6 +82,7 @@ declare module 'vue' {
     JsonBlock: typeof import('./components/common/JsonBlock.vue')['default']
     KeyValueEditor: typeof import('./components/common/KeyValueEditor.vue')['default']
     LanguageSwitch: typeof import('./components/common/LanguageSwitch.vue')['default']
+    LevelIcon: typeof import('./components/common/LevelIcon.vue')['default']
     MultiObjectSelect: typeof import('./components/ledger/MultiObjectSelect.vue')['default']
     OrgTreeSelect: typeof import('./components/common/OrgTreeSelect.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']

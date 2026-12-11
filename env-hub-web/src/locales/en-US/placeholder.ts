@@ -2,8 +2,6 @@
 export default {
   underDevelopment: 'This page is under development',
   plan: {
-    frameTools:
-      'Frame parsing (field table and checks), framing, length and CRC, SM4 encryption and decryption.',
     aiAssistant: 'Ask about sites, data and alarms in plain language; commands need confirmation.',
     aiPatrol:
       'Scheduled checks of online rate, key expiry, forwarding links and missing data, with suggested actions.',

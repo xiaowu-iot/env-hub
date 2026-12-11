@@ -93,7 +93,7 @@ export const menu: MenuEntry[] = [
         'command:view',
         'command:send',
       ]),
-      page('/frame-tools', 'frame-tools', placeholder, 'tool:use'),
+      page('/frame-tools', 'frame-tools', () => import('@/views/tools/FrameToolsView.vue'), 'tool:use'),
     ],
   },
   {
