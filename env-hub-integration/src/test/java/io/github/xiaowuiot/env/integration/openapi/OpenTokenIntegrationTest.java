@@ -52,7 +52,13 @@ class OpenTokenIntegrationTest {
                 Map.of("name", "只读" + s, "orgId", 1, "scope", "READ_ONLY"), 200);
         assertThat(created.at("/data/token").asString()).startsWith("eho_");
         assertThat(created.at("/data/info/tokenPrefix").asString()).doesNotContain(created.at("/data/token").asString());
-        call(HttpMethod.POST, "/api/v1/open-tokens", admin, form, 200);
+        long commandToken = call(HttpMethod.POST, "/api/v1/open-tokens", admin, form, 200).at("/data/info/id").asLong();
+        // 重新生成就拿到了新明文：没有下发命令权限的人同样不行
+        call(HttpMethod.POST, "/api/v1/open-tokens/" + commandToken + "/regenerate", tok, null, 403);
+        call(HttpMethod.POST, "/api/v1/open-tokens/" + created.at("/data/info/id").asString() + "/regenerate", tok,
+                null, 200);
+        assertThat(call(HttpMethod.POST, "/api/v1/open-tokens/" + commandToken + "/regenerate", admin, null, 200)
+                .at("/data/token").asString()).startsWith("eho_");
     }
 
     @Test

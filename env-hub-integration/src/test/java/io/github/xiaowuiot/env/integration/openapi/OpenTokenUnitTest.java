@@ -10,6 +10,18 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class OpenTokenUnitTest {
 
     @Test
+    void openTokenIdentityDoesNotShareUserIds() {
+        OpenClient c = new OpenClient(1234L, "第三方", 5L, OpenScope.COMMAND, null, IpWhitelist.ANY, 60, true);
+        var p = c.principal();
+        assertThat(p.userId()).isEqualTo(-1234L);
+        assertThat(p.username()).isEqualTo("openapi:第三方");
+        assertThat(OpenClient.isOpenApi(p)).isTrue();
+        assertThat(p.superAdmin()).isFalse();
+        assertThat(new OpenClient(9L, "全部", null, OpenScope.READ_ONLY, null, IpWhitelist.ANY, 60, true).principal()
+                .superAdmin()).isTrue();
+    }
+
+    @Test
     void ipWhitelistWithCidrAndIpv6() {
         IpWhitelist w = IpWhitelist.parse("10.1.0.0/16, 192.168.1.5\n2001:db8::/32");
         assertThat(w.allows("10.1.200.3")).isTrue();
