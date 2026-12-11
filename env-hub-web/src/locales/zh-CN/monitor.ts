@@ -187,7 +187,7 @@ export default {
     dayStatus: '日数据：{status}（75% 规则）',
     rateDetail: '明细',
     rateBreakdown: '传输率 {tr}% × 有效率 {vr}%',
-    rateTitle: '{site} · {month} 有效传输率',
+    rateTitle: '{site} · {month} 传输有效率',
     dayValidRate: '日数据有效率',
     rateTotal: '站点合计',
     expected: '应传',

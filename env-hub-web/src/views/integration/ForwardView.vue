@@ -441,7 +441,7 @@ onMounted(() => {
             <span class="mono fw-sub">{{ factorText(row as ForwardBinding) }}</span>
           </template>
         </el-table-column>
-        <el-table-column :label="t('common.label.enabled')" width="70">
+        <el-table-column :label="t('common.label.enabled')" width="80">
           <template #default="{ row }">
             <el-switch
               :model-value="row.enabled"
@@ -647,8 +647,9 @@ onMounted(() => {
 <style scoped lang="scss">
 .fw-cards {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
   gap: var(--eh-page-padding);
+  flex: none;
   min-height: 80px;
 }
 
@@ -719,7 +720,11 @@ onMounted(() => {
     }
 
     span {
+      display: block;
+      overflow: hidden;
       font-size: 12px;
+      text-overflow: ellipsis;
+      white-space: nowrap;
       color: var(--el-text-color-secondary);
     }
 

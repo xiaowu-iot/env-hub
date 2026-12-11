@@ -707,6 +707,7 @@ defineExpose({ reload: () => list.load() })
     display: flex;
     flex-direction: column;
     gap: 6px;
+    align-items: flex-start;
     width: 100%;
   }
 
@@ -714,6 +715,7 @@ defineExpose({ reload: () => list.load() })
     display: flex;
     gap: 6px;
     align-items: center;
+    align-self: stretch;
   }
 
   &__format {

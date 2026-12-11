@@ -4,8 +4,8 @@ import vue from '@vitejs/plugin-vue'
 import Components from 'unplugin-vue-components/vite'
 import { ElementPlusResolver } from 'unplugin-vue-components/resolvers'
 
-// 后端接口前缀：开发时全部代理到后端
-const BACKEND_PREFIXES = ['/api', '/ws', '/open', '/mcp']
+// 后端接口前缀：开发时全部代理到后端（含接口文档，开放接口页的「接口文档」页签要读）
+const BACKEND_PREFIXES = ['/api', '/ws', '/open', '/mcp', '/v3/api-docs', '/swagger-ui']
 
 /**
  * 代理到后端。去掉 Origin 头：经代理后对后端来说就是同源请求，

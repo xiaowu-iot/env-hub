@@ -309,7 +309,7 @@ onMounted(async () => {
           <span class="mono muted">{{ formatTime(row.updatedAt ?? row.createdAt, 'MM-DD HH:mm:ss') }}</span>
         </template>
       </el-table-column>
-      <el-table-column :label="t('common.label.actions')" width="120" fixed="right">
+      <el-table-column :label="t('common.label.actions')" width="150" fixed="right">
         <template #default="{ row }">
           <el-button link type="primary" @click="payload = row as PushOutboxRow">
             {{ t('push.delivery.payload') }}
