@@ -12,7 +12,7 @@ import FrameView from '@/components/hj212/FrameView.vue'
  * 组包页签：按版本填 QN、ST、CN、PW、MN、Flag 和 CP 数据区，后端组成完整报文（长度、CRC、包尾）；
  * 2025 填了密钥就加密 CP。组好的报文可以复制，或送去解析页签核对。
  */
-const emit = defineEmits<{ parse: [frame: string] }>()
+const emit = defineEmits<{ parse: [frame: string, key: string] }>()
 const { t, te, tm } = useI18n()
 
 const VERSIONS: BuildVersion[] = ['2005', '2017', '2025']
@@ -150,14 +150,34 @@ const lengthText = computed(() => {
     <div class="build__out">
       <div class="section-t">{{ t('tools.build.result') }}</div>
       <template v-if="result">
-        <FrameView :frame="result.frame" />
+        <el-alert
+          v-for="(w, i) in result.warnings ?? []"
+          :key="i"
+          :title="w"
+          type="warning"
+          :closable="false"
+          show-icon
+          class="build__alert"
+        />
+        <FrameView
+          :frame="result.frame"
+          :decrypted="result.encrypted"
+          :crc-ok="result.encrypted ? true : undefined"
+        />
         <div class="build__ops">
           <el-button type="primary" @click="copy(result.frame)">
             <el-icon><CopyDocument /></el-icon>
             {{ t('common.action.copy') }}
           </el-button>
-          <el-button @click="emit('parse', result.frame)">{{ t('tools.build.toParse') }}</el-button>
+          <el-button v-if="result.frameHex" @click="copy(result.frameHex)">
+            <el-icon><CopyDocument /></el-icon>
+            {{ t('tools.build.copyHex') }}
+          </el-button>
+          <el-button @click="emit('parse', result.frame, result.encrypted ? form.key.trim() : '')">
+            {{ t('tools.build.toParse') }}
+          </el-button>
         </div>
+        <div v-if="result.encrypted" class="muted build__note">{{ t('tools.build.encryptedNote') }}</div>
         <div class="kv">
           <span>{{ t('tools.build.length') }}</span>
           <span class="mono">{{ lengthText }}</span>
@@ -169,6 +189,10 @@ const lengthText = computed(() => {
         <div class="kv kv--block">
           <span>{{ t('tools.build.dataSegment') }}</span>
           <span class="mono">{{ result.dataSegment }}</span>
+        </div>
+        <div v-if="result.frameHex" class="kv kv--block">
+          <span>{{ t('tools.build.frameHex') }}</span>
+          <span class="mono">{{ result.frameHex }}</span>
         </div>
       </template>
       <el-empty v-else :description="t('tools.build.empty')" :image-size="72" />
@@ -193,6 +217,15 @@ const lengthText = computed(() => {
 .build__flag {
   margin-left: 12px;
   font-weight: 600;
+}
+
+.build__alert {
+  margin-bottom: 8px;
+}
+
+.build__note {
+  margin-bottom: 6px;
+  font-size: 12px;
 }
 
 .build__ops {

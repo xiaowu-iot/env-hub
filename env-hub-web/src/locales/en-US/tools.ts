@@ -27,7 +27,6 @@ export default {
     fieldValue: 'Value',
     decryptedNote:
       'Decrypted with the key; the plaintext is shown below. Length and CRC on the wire are checked against the ciphertext',
-    decryptedCp: 'Decrypted CP data',
     group: {
       title: 'Group',
       header: 'Header',
@@ -39,6 +38,7 @@ export default {
     vLengthBad: 'Declared {declared} · actual {actual}, mismatch',
     vCrcOk: '{declared} · computed {actual}, correct',
     vCrcBad: '{declared} · computed {actual}, wrong',
+    vCrcUnknown: '{declared} · needs the key to check the ciphertext',
     vVersion: 'Protocol version',
     vCn: 'Command',
     vAck: 'Reply required',
@@ -64,6 +64,10 @@ export default {
     run: 'Build',
     result: 'Built frame',
     toParse: 'Send to Parse',
+    copyHex: 'Copy hex',
+    frameHex: 'Bytes actually sent (hex)',
+    encryptedNote:
+      'CP is SM4-encrypted and the ciphertext above is shown in hex; data length and CRC are computed on the plaintext.',
     length: 'Data length',
     dataSegment: 'Data segment',
     empty: 'Fill in the fields on the left and click Build',
@@ -80,7 +84,7 @@ export default {
   sm4: {
     key: 'Key',
     keyNote:
-      '16 characters make a 128-bit key; the sample key in Appendix A.2 is sixteen 0s. The key is used for this calculation only and is not stored.',
+      '16 characters or 32 hex digits (128 bits); the sample key in Appendix A.2 is sixteen 0s. The key is used for this calculation only and is not stored.',
     keyRequired: 'Enter the key',
     direction: 'Direction',
     encrypt: 'Encrypt',
@@ -96,7 +100,9 @@ export default {
     output: 'Output',
     outputEmpty: '(The result appears here)',
     swap: 'Use result as input and flip direction',
+    hexInput: 'Plaintext is hex (for checking standard test vectors)',
+    plainHex: 'Plaintext in hex',
     cpOnly:
-      '2025 encryption covers the CP data only; to encrypt a whole frame, enter the key on the Build tab.',
+      'When the input is a whole frame with CP=&&…&&, only the CP content is processed; 2025 encryption covers the CP data only.',
   },
 }

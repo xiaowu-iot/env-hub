@@ -82,6 +82,8 @@ export default {
     busQueued: 'Events queued',
     busDropped: 'Events dropped',
     db: 'DB connections (active / idle / max)',
+    pendingWrites: 'New keys / passwords not yet saved (DAUs)',
+    accessWriteFailures: 'Access-layer DB write failures',
   },
   chart: {
     range: 'Range',

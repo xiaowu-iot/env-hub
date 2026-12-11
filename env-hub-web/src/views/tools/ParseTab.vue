@@ -2,7 +2,7 @@
 import { computed, ref, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { toolApi } from '@/api/tools'
-import type { ParseResult, ToolError } from '@/types/tools'
+import type { ParseResult } from '@/types/tools'
 import { buildFrame, parseFrame } from '@/utils/hj212'
 import FrameView from '@/components/hj212/FrameView.vue'
 import LevelIcon from '@/components/common/LevelIcon.vue'
@@ -53,7 +53,8 @@ function normalize(text: string): string {
   return /\r\n\s*$/.test(converted) ? `${body}\r\n` : body
 }
 
-async function run(frame?: string) {
+async function run(frame?: string, keyText?: string) {
+  if (keyText != null) key.value = keyText
   if (frame != null) input.value = visible(frame)
   const text = normalize(input.value)
   if (!text) return
@@ -88,20 +89,15 @@ function explain() {
 
 defineExpose({ run })
 
-/** 解开的明文：整条报文就逐段显示，只有 CP 数据区就单独列出来 */
-const decryptedFrame = computed(() => {
-  const d = result.value?.decrypted
-  return d && d.trim().startsWith('##') ? d : null
-})
-const decryptedCp = computed(() => {
-  const d = result.value?.decrypted
-  return d && !decryptedFrame.value ? d : null
-})
+/** 用密钥解开时后端给整帧明文，逐段显示用它；否则用发出去的原文 */
+const decryptedFrame = computed(() => result.value?.decrypted || null)
 const shownFrame = computed(() => decryptedFrame.value ?? sent.value)
 const local = computed(() => parseFrame(shownFrame.value))
+/** 只给了数据段（不带 ## 包头）时本地拆不了，只显示后端的逐段表 */
+const hasHeader = computed(() => shownFrame.value.trim().startsWith('##'))
 
-const errorText = (e: ToolError) => (typeof e === 'string' ? e : e.message)
-const errors = computed(() => (result.value?.errors ?? []).map(errorText).filter(Boolean))
+const errors = computed(() => result.value?.errors ?? [])
+const warnings = computed(() => result.value?.warnings ?? [])
 
 interface Verdict {
   key: string
@@ -134,17 +130,24 @@ const verdicts = computed<Verdict[]>(() => {
     {
       key: 'crc',
       label: 'CRC',
-      value: t(r.crc?.ok ? 'tools.parse.vCrcOk' : 'tools.parse.vCrcBad', {
-        declared: r.crc?.declared ?? '—',
-        actual: r.crc?.actual ?? '—',
-      }),
-      level: r.crc?.ok ? 'OK' : 'ERROR',
+      value: t(
+        r.crc?.ok == null
+          ? 'tools.parse.vCrcUnknown'
+          : r.crc.ok
+            ? 'tools.parse.vCrcOk'
+            : 'tools.parse.vCrcBad',
+        {
+          declared: r.crc?.declared ?? '—',
+          actual: r.crc?.actual ?? '—',
+        },
+      ),
+      level: r.crc?.ok == null ? 'WARN' : r.crc.ok ? 'OK' : 'ERROR',
     },
     {
       key: 'version',
       label: t('tools.parse.vVersion'),
       value: lp.header.Flag ? `${versionName(r.version)} (Flag=${lp.header.Flag})` : versionName(r.version),
-      level: r.version ? 'OK' : 'WARN',
+      level: r.version && !r.version.startsWith('unknown') ? 'OK' : 'WARN',
     },
   ]
   const cn = lp.header.CN
@@ -172,12 +175,15 @@ const verdicts = computed<Verdict[]>(() => {
       level: r.decrypted ? 'OK' : 'WARN',
     })
   }
-  list.push({
-    key: 'tail',
-    label: t('tools.parse.vTail'),
-    value: t(lp.tail === 'crlf' ? 'tools.parse.vTailOk' : 'tools.parse.vTailMissing'),
-    level: lp.tail === 'crlf' ? 'OK' : 'WARN',
-  })
+  // 包尾看粘贴的原文（解密后的明文后端总是带包尾）
+  const tail = parseFrame(sent.value).tail
+  if (hasHeader.value)
+    list.push({
+      key: 'tail',
+      label: t('tools.parse.vTail'),
+      value: t(tail === 'crlf' ? 'tools.parse.vTailOk' : 'tools.parse.vTailMissing'),
+      level: tail === 'crlf' ? 'OK' : 'WARN',
+    })
   return list
 })
 
@@ -241,6 +247,15 @@ const GROUP_TYPE: Record<string, 'primary' | 'success' | 'warning'> = {
           show-icon
           class="parse__alert"
         />
+        <el-alert
+          v-for="(w, i) in warnings"
+          :key="`w${i}`"
+          :title="w"
+          type="warning"
+          :closable="false"
+          show-icon
+          class="parse__alert"
+        />
         <div class="section-t">{{ t('tools.parse.verdict') }}</div>
         <div class="verdicts">
           <div v-for="v in verdicts" :key="v.key" class="verdict">
@@ -262,15 +277,12 @@ const GROUP_TYPE: Record<string, 'primary' | 'success' | 'warning'> = {
           class="parse__alert"
         />
         <FrameView
+          v-if="hasHeader"
           :frame="shownFrame"
           :decrypted="!!decryptedFrame"
-          :crc-ok="result.crc?.ok"
+          :crc-ok="result.crc?.ok ?? undefined"
           :detail="!result.segments?.length"
         />
-        <template v-if="decryptedCp">
-          <div class="section-t">{{ t('tools.parse.decryptedCp') }}</div>
-          <pre class="code-block">{{ decryptedCp }}</pre>
-        </template>
         <el-table v-if="result.segments?.length" :data="result.segments" size="small" class="parse__table">
           <el-table-column :label="t('hj212.detail.segment')" prop="name" width="150" />
           <el-table-column :label="t('hj212.detail.raw')" min-width="200">

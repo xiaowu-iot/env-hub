@@ -26,7 +26,6 @@ export default {
     fieldKey: '字段',
     fieldValue: '值',
     decryptedNote: '已用密钥解密，下面显示的是明文；链路上的长度和 CRC 按密文核对',
-    decryptedCp: '解密后的 CP 数据区',
     group: {
       title: '分组',
       header: '包头',
@@ -38,6 +37,7 @@ export default {
     vLengthBad: '声明 {declared} · 实际 {actual}，不一致',
     vCrcOk: '{declared} · 计算 {actual}，正确',
     vCrcBad: '{declared} · 计算 {actual}，错误',
+    vCrcUnknown: '{declared} · 密文需要密钥才能核对',
     vVersion: '协议版本',
     vCn: '命令',
     vAck: '是否要应答',
@@ -63,6 +63,9 @@ export default {
     run: '组包',
     result: '组好的报文',
     toParse: '送去解析',
+    copyHex: '复制十六进制',
+    frameHex: '实际发送的字节（十六进制）',
+    encryptedNote: 'CP 已用 SM4 加密，上面的密文按十六进制显示；数据段长度和 CRC 按明文计算。',
     length: '数据段长度',
     dataSegment: '数据段',
     empty: '填好左边的字段后点「组包」',
@@ -78,7 +81,8 @@ export default {
   },
   sm4: {
     key: '密钥',
-    keyNote: '16 个字符即 128 位密钥；附录 A.2 的示例密钥是 16 个字符 0。密钥只用于这一次计算，不保存。',
+    keyNote:
+      '16 个字符或 32 位十六进制（128 位）；附录 A.2 的示例密钥是 16 个字符 0。密钥只用于这一次计算，不保存。',
     keyRequired: '请填写密钥',
     direction: '方向',
     encrypt: '加密',
@@ -94,6 +98,8 @@ export default {
     output: '输出',
     outputEmpty: '（计算结果显示在这里）',
     swap: '结果作为输入，换个方向',
-    cpOnly: '2025 加密只针对 CP 数据区；整条报文要加密时到「组包」页签填密钥。',
+    hexInput: '明文是十六进制（核对标准测试向量用）',
+    plainHex: '明文的十六进制',
+    cpOnly: '输入带 CP=&&…&& 的整条报文时只处理 CP 里的内容；2025 加密只针对 CP 数据区。',
   },
 }

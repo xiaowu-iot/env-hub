@@ -185,6 +185,7 @@ const policyDialog = useFormDialog<NotifyPolicyForm>({
   throttleMinutes: 10,
   titleTemplate: '',
   contentTemplate: '',
+  notifyRecovered: true,
   notifyClosed: false,
   enabled: true,
   remark: '',
@@ -661,6 +662,9 @@ onMounted(async () => {
         <el-form-item :label="t('alarm.notify.throttle')">
           <el-input-number v-model="policyDialog.form.throttleMinutes" :min="0" :max="1440" />
           <span class="muted ml-6">{{ t('alarm.notify.throttleHint') }}</span>
+        </el-form-item>
+        <el-form-item :label="t('alarm.notify.notifyRecovered')">
+          <el-switch v-model="policyDialog.form.notifyRecovered" />
         </el-form-item>
         <el-form-item :label="t('alarm.notify.notifyClosed')">
           <el-switch v-model="policyDialog.form.notifyClosed" />

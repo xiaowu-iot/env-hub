@@ -199,6 +199,8 @@ export interface NotifyPolicyView {
   throttleMinutes: number
   titleTemplate: string | null
   contentTemplate: string | null
+  /** 报警恢复（数据回到正常、重新上线）时也通知，默认开 */
+  notifyRecovered: boolean
   notifyClosed: boolean
   enabled: boolean
   ownerOrgId: Id
@@ -218,6 +220,8 @@ export interface NotifyPolicyForm {
   throttleMinutes: number
   titleTemplate: string
   contentTemplate: string
+  /** 报警恢复（数据回到正常、重新上线）时也通知，默认开 */
+  notifyRecovered: boolean
   notifyClosed: boolean
   enabled: boolean
   remark: string

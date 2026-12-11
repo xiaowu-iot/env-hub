@@ -169,6 +169,7 @@ export default {
     noneSent: 'Never',
     throttle: 'Throttle (minutes)',
     throttleHint: 'Notify once per DAU and alarm type within this window; 0 means no limit',
+    notifyRecovered: 'Notify on recovery',
     notifyClosed: 'Also notify on close',
     titleTpl: 'Title template',
     contentTpl: 'Content template',

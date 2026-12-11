@@ -82,6 +82,8 @@ export default {
     busQueued: '事件排队',
     busDropped: '事件丢弃',
     db: '数据库连接（活跃 / 空闲 / 上限）',
+    pendingWrites: '待写库的新密钥 / 新密码（台）',
+    accessWriteFailures: '接入层写库失败（次）',
   },
   chart: {
     range: '时间范围',

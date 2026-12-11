@@ -6,24 +6,29 @@ import { toolApi } from '@/api/tools'
 import { utf8Length } from '@/utils/hj212'
 
 /**
- * SM4 页签：ECB、不自动填充，长度不对时后端给提示。密钥只用于这一次计算，不保存、不记日志。
+ * SM4 页签：ECB、不自动填充，长度不对时后端给提示；输入带 CP=&&…&& 的整条报文时只处理 CP。
+ * 密钥（16 个字符或 32 位十六进制）只用于这一次计算，不保存、不记日志。
  */
 const { t } = useI18n()
 const key = ref('0000000000000000')
 const direction = ref<'encrypt' | 'decrypt'>('encrypt')
+/** 加密时明文按十六进制理解（核对标准里的测试向量用） */
+const hexInput = ref(false)
 const input = ref('')
 const output = ref('')
+const outputHex = ref('')
+const hint = ref('')
 const loading = ref(false)
 
-/** 输入长度提示：加密看明文的 UTF-8 字节数，解密看十六进制密文的字节数 */
+/** 输入长度提示：加密看明文的字节数，解密看十六进制密文的字节数；整条报文（带 CP=&&）由后端只处理 CP，不提示 */
 const lengthHint = computed(() => {
   const text = input.value
-  if (!text) return ''
-  if (direction.value === 'encrypt') {
+  if (!text || text.includes('CP=&&')) return ''
+  if (direction.value === 'encrypt' && !hexInput.value) {
     const n = utf8Length(text)
     return t(n % 16 === 0 ? 'tools.sm4.plainBytes' : 'tools.sm4.plainBytesBad', { n })
   }
-  const hex = text.replace(/\s+/g, '')
+  const hex = text.replace(/0x|[\s,{}]/gi, '')
   const n = hex.length / 2
   return t(hex.length % 32 === 0 ? 'tools.sm4.cipherBytes' : 'tools.sm4.cipherBytesBad', { n })
 })
@@ -38,11 +43,15 @@ async function run() {
   try {
     const r =
       direction.value === 'encrypt'
-        ? await toolApi.sm4Encrypt(key.value.trim(), input.value)
-        : await toolApi.sm4Decrypt(key.value.trim(), input.value.replace(/\s+/g, ''))
-    output.value = r.result
+        ? await toolApi.sm4Encrypt(key.value.trim(), input.value, hexInput.value)
+        : await toolApi.sm4Decrypt(key.value.trim(), input.value)
+    output.value = r.result ?? ''
+    outputHex.value = r.hex ?? ''
+    hint.value = r.hint ?? ''
   } catch {
     output.value = ''
+    outputHex.value = ''
+    hint.value = ''
   } finally {
     loading.value = false
   }
@@ -52,6 +61,9 @@ function swap() {
   if (!output.value) return
   input.value = output.value
   output.value = ''
+  outputHex.value = ''
+  hint.value = ''
+  hexInput.value = false
   direction.value = direction.value === 'encrypt' ? 'decrypt' : 'encrypt'
 }
 
@@ -86,6 +98,9 @@ function copy() {
           "
         />
         <div v-if="lengthHint" class="muted sm4__note">{{ lengthHint }}</div>
+        <el-checkbox v-if="direction === 'encrypt'" v-model="hexInput" class="sm4__note">
+          {{ t('tools.sm4.hexInput') }}
+        </el-checkbox>
       </el-form-item>
       <el-form-item>
         <el-button type="primary" :loading="loading" @click="run">{{ t('tools.sm4.run') }}</el-button>
@@ -94,7 +109,12 @@ function copy() {
 
     <div>
       <div class="section-t">{{ t('tools.sm4.output') }}</div>
+      <el-alert v-if="hint" type="warning" :closable="false" show-icon :title="hint" class="sm4__hint" />
       <pre class="code-block sm4__out">{{ output || t('tools.sm4.outputEmpty') }}</pre>
+      <template v-if="outputHex">
+        <div class="section-t sm4__hex-t">{{ t('tools.sm4.plainHex') }}</div>
+        <pre class="code-block">{{ outputHex }}</pre>
+      </template>
       <div v-if="output" class="sm4__ops">
         <el-button @click="copy">
           <el-icon><CopyDocument /></el-icon>
@@ -120,6 +140,14 @@ function copy() {
   margin-top: 4px;
   font-size: 12px;
   line-height: 1.6;
+}
+
+.sm4__hint {
+  margin-bottom: 8px;
+}
+
+.sm4__hex-t {
+  margin-top: 12px;
 }
 
 .sm4__out {

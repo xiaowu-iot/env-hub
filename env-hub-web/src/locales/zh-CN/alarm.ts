@@ -164,6 +164,7 @@ export default {
     noneSent: '一律不发',
     throttle: '限频（分钟）',
     throttleHint: '同一数采仪同类报警在这段时间内只通知一次，0 不限',
+    notifyRecovered: '恢复时通知',
     notifyClosed: '关闭时也通知',
     titleTpl: '标题模板',
     contentTpl: '内容模板',

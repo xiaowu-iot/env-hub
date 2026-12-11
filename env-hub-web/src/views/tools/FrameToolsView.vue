@@ -16,10 +16,10 @@ const { t } = useI18n()
 const tab = ref<Tab>('parse')
 const parseTab = ref<InstanceType<typeof ParseTab>>()
 
-async function sendToParse(frame: string) {
+async function sendToParse(frame: string, key: string) {
   tab.value = 'parse'
   await nextTick()
-  parseTab.value?.run(frame)
+  parseTab.value?.run(frame, key)
 }
 </script>
 
