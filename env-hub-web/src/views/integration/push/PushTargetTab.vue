@@ -61,7 +61,7 @@ const emptyDrafts = (): ConfigDrafts => ({
 })
 
 const { t } = useI18n()
-const { can } = usePermission()
+const { canGlobal } = usePermission()
 const dialog = useFormDialog<Omit<PushTargetForm, 'config'>>({
   name: '',
   enabled: true,
@@ -178,7 +178,7 @@ defineExpose({ create })
   <div>
     <div class="eh-toolbar">
       <div class="eh-toolbar__left">
-        <el-button v-if="can('push:manage')" type="primary" @click="create">
+        <el-button v-if="canGlobal('push:manage')" type="primary" @click="create">
           <el-icon><Plus /></el-icon>
           {{ t('push.target.add') }}
         </el-button>
@@ -249,7 +249,7 @@ defineExpose({ create })
           <el-button link type="primary" @click="emit('stats', row.id)">
             {{ t('push.target.stats') }}
           </el-button>
-          <template v-if="can('push:manage')">
+          <template v-if="canGlobal('push:manage')">
             <el-button
               link
               type="primary"
