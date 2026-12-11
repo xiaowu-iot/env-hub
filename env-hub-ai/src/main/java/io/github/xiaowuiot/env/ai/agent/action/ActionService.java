@@ -27,6 +27,8 @@ import io.github.xiaowuiot.env.platform.common.DataScope;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.data.domain.Sort;
@@ -39,6 +41,7 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 import java.time.Clock;
+import java.time.Instant;
 import java.util.Map;
 import java.util.Optional;
 import java.util.HashSet;
@@ -71,6 +74,8 @@ public class ActionService {
     private final Clock clock;
     private final ObjectProvider<DataScopeResolver> scopes;
     private final JdbcTemplate jdbc;
+    /** 本进程开始的时间：早于它进入执行中的动作，执行它的进程已经不在了 */
+    private final Instant startedAt = Instant.now();
 
     public ActionView create(AgentTool tool, ToolResult.Proposal proposal, ToolContext ctx, String refKey) {
         PendingAction a = new PendingAction();
@@ -193,6 +198,21 @@ public class ActionService {
             return view(saved);
         } catch (OptimisticLockingFailureException e) {
             throw new BizException(AiError.ACTION_STATE);
+        }
+    }
+
+    /**
+     * 启动时收尾：上次进程在执行中（已确认、还没写回结果）时退出的动作，执行结果不得而知，
+     * 标成失败（原因「执行中断」），不重新执行——命令可能已经下发了，重来会重复下发。确认人到对应页面核实后再决定要不要重做。
+     */
+    @EventListener(ApplicationReadyEvent.class)
+    public void failInterrupted() {
+        String result = json.writeValueAsString(Map.of("message", Messages.get("ai.action.interrupted"),
+                "data", Map.of()));
+        Integer n = tx.execute(s -> repository.failInterrupted(startedAt, Instant.now(), result,
+                PendingAction.Status.EXECUTING, PendingAction.Status.FAILED));
+        if (n != null && n > 0) {
+            log.warn("{} 个待确认动作在上次退出时正在执行，结果未知，已标成失败（执行中断），请人工核实", n);
         }
     }
 
