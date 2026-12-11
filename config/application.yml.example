@@ -75,6 +75,16 @@ eh:
       time: "02:30"
       lookback-days: 3
 
+  alarm:
+    # 报警规则在页面上配置（保存即生效）；这里是引擎本身的参数
+    enabled: true
+    # 离线、密钥到期、转发中断的检查间隔
+    tick-interval: 30s
+    # 缺数检查间隔
+    missing-interval: 5m
+    # 转发中断报警看哪些分类的链路
+    forward-categories: [forward]
+
   platform:
     security:
       # 不填时首次启动自动生成并保存在 {data-dir}/keys/jwt.key；集群部署时各节点要用同一个

@@ -1,6 +1,7 @@
 package io.github.xiaowuiot.env.platform.dashboard;
 
 import io.github.xiaowuiot.env.core.i18n.Messages;
+import io.github.xiaowuiot.env.platform.alarm.AlarmService;
 import io.github.xiaowuiot.env.platform.common.DataScope;
 import io.github.xiaowuiot.env.platform.common.DbTimes;
 import io.github.xiaowuiot.env.platform.common.SqlConditions;
@@ -25,6 +26,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
 
 /**
  * 首页概览：按当前用户的数据范围计数。报警、转发链路以后补字段。
@@ -40,6 +42,15 @@ public class DashboardService {
     private final ValidityProperties validity;
     private final Clock clock;
     private final ZoneId zone;
+    /** 报警摘要；没有报警模块或当前用户没有 alarm:view 时返回空 */
+    private Supplier<AlarmService.Summary> alarms = () -> null;
+
+    public DashboardService(JdbcTemplate jdbc, DataTables tables, DauCatalog daus, SiteFactors siteFactors,
+                            DataQueryService data, DataScopes scopes, ValidityProperties validity, Clock clock,
+                            ZoneId zone, Supplier<AlarmService.Summary> alarms) {
+        this(jdbc, tables, daus, siteFactors, data, scopes, validity, clock, zone);
+        this.alarms = alarms;
+    }
 
     public DashboardService(JdbcTemplate jdbc, DataTables tables, DauCatalog daus, SiteFactors siteFactors,
                             DataQueryService data, DataScopes scopes, ValidityProperties validity, Clock clock,
@@ -62,11 +73,15 @@ public class DashboardService {
      * @param pendingActivationCount 待激活数，只对不受限的用户返回，受限用户为空
      * @param unregisteredCount      未登记数，同上
      * @param sites                  地图上的站点，state 同最新数据接口：OK / OVER / FLAG / OFFLINE
+     * @param openAlarmCount         未处理（OPEN）的报警数；没有 alarm:view 权限时为空，下同
+     * @param alarmByLevel           未处理的报警按级别：{"1": n, "2": n, "3": n}
+     * @param recentAlarms           最近 10 条报警（字段同报警列表）
      */
     public record Overview(int siteCount, int dauCount, int onlineCount, BigDecimal onlineRate,
                            BigDecimal todayArrivalRate, List<HourRate> arrivalByHour, int keyExpiringCount,
                            Integer pendingActivationCount, Integer unregisteredCount, List<SiteMarker> sites,
-                           List<RecentCommand> recentCommands) {
+                           List<RecentCommand> recentCommands, Integer openAlarmCount,
+                           Map<Integer, Integer> alarmByLevel, List<AlarmService.AlarmView> recentAlarms) {
     }
 
     /** @param hour 业务时区的小时 0~23 */
@@ -100,8 +115,11 @@ public class DashboardService {
             pendingActivation = count("ACTIVATION");
             unregistered = count("UNKNOWN");
         }
+        AlarmService.Summary alarm = alarms.get();
         return new Overview(markers.size(), ds.size(), online, rate(online, ds.size()), rate(arrived, expected),
-                hours, expiring, pendingActivation, unregistered, markers, recentCommands(scope));
+                hours, expiring, pendingActivation, unregistered, markers, recentCommands(scope),
+                alarm == null ? null : alarm.openCount(), alarm == null ? null : alarm.byLevel(),
+                alarm == null ? null : alarm.recent());
     }
 
     private int count(String kind) {
