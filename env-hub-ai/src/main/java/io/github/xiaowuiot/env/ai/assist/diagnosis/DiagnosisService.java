@@ -195,7 +195,8 @@ public class DiagnosisService {
                         rs.getString("protocol_version"), rs.getBoolean("encrypted"), DbTimes.get(rs, "last_rtd_at"),
                         DbTimes.get(rs, "last_minute_at"), DbTimes.get(rs, "last_hour_at"),
                         DbTimes.get(rs, "last_day_at"), DbTimes.get(rs, "boot_at"),
-                        rs.getObject("clock_offset_ms", Long.class), DbTimes.get(rs, "decrypt_failed_at")), dauId);
+                        rs.getObject("clock_offset_ms", Long.class), DbTimes.get(rs, "decrypt_failed_at"),
+                        DbTimes.get(rs, "clock_anomaly_at"), rs.getString("clock_anomaly_value")), dauId);
         AccessFacts.StateFacts s = rows.isEmpty() ? null : rows.getFirst();
         // 同一进程里有接入层时，在线、连接数、最后时间取实时的（库里的每几秒才写一次）
         SessionRegistry registry = sessions.getIfAvailable();
@@ -206,7 +207,8 @@ public class DiagnosisService {
         if (live.isEmpty()) {
             return s == null ? null : new AccessFacts.StateFacts(false, 0, s.lastSeen(), s.connectedAt(),
                     s.remoteAddr(), s.protocolVersion(), s.encrypted(), s.lastRtdAt(), s.lastMinuteAt(), s.lastHourAt(),
-                    s.lastDayAt(), s.bootAt(), s.clockOffsetMs(), s.decryptFailedAt());
+                    s.lastDayAt(), s.bootAt(), s.clockOffsetMs(), s.decryptFailedAt(), s.clockAnomalyAt(),
+                    s.clockAnomalyValue());
         }
         Instant lastActive = live.stream().map(DeviceSession::lastActiveAt).filter(Objects::nonNull)
                 .max(Comparator.naturalOrder()).orElse(s == null ? null : s.lastSeen());
@@ -219,7 +221,8 @@ public class DiagnosisService {
                 first.protocolVersion(), encrypted, null, null, null, null, null, null, null)
                 : new AccessFacts.StateFacts(true, live.size(), lastActive, connected, first.remoteAddress(),
                 first.protocolVersion(), encrypted || s.encrypted(), s.lastRtdAt(), s.lastMinuteAt(), s.lastHourAt(),
-                s.lastDayAt(), s.bootAt(), s.clockOffsetMs(), s.decryptFailedAt());
+                s.lastDayAt(), s.bootAt(), s.clockOffsetMs(), s.decryptFailedAt(), s.clockAnomalyAt(),
+                s.clockAnomalyValue());
     }
 
     private List<AccessFacts.KeyFacts> keys(long dauId) {

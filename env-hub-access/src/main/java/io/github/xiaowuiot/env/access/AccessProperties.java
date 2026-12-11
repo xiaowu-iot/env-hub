@@ -79,6 +79,17 @@ public class AccessProperties {
      */
     private int profileLoadsPerSecond = 200;
 
+    /**
+     * 上行数据的 DataTime 最多允许比收到时间晚多少（未来时间），超了不入库、计数、记到设备状态（时钟异常）；0 表示不查。
+     * 现场机时钟比服务器快几分钟很常见，默认 10 分钟。
+     */
+    private Duration dataTimeFutureTolerance = Duration.ofMinutes(10);
+
+    /**
+     * 上行数据的 DataTime 最早允许到多久以前，更早的同样不入库（补传、补采的历史数据都在这个范围里）；0 表示不查。默认约 5 年。
+     */
+    private Duration dataTimeMaxAge = Duration.ofDays(1826);
+
     /** 每台数采仪在内存里保留最近多少帧收发的报文（报文监视），0 表示不保留，最多 1000。 */
     private int recentFrames = 200;
 

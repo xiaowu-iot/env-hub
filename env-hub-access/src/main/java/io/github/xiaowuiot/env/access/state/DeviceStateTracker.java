@@ -51,6 +51,9 @@ public final class DeviceStateTracker implements AutoCloseable {
         Instant keyExpiresAt;
         boolean keyExpiring;
         Instant decryptFailedAt;
+        /** 最近一次 DataTime 超出合理范围（时钟异常）的收到时间和那个 DataTime */
+        Instant clockAnomalyAt;
+        String clockAnomalyValue;
         boolean dirty;
 
         State(long dauId) {
@@ -183,6 +186,17 @@ public final class DeviceStateTracker implements AutoCloseable {
         });
     }
 
+    /**
+     * 这台的上行数据 DataTime 超出合理范围（现场机时钟异常），数据没有入库：设备状态里记下时间和那个 DataTime，
+     * 诊断据此提示校时。在 IO 线程上调用，只改内存。
+     */
+    public void clockAnomaly(long dauId, String dataTime, Instant at) {
+        update(dauId, s -> {
+            s.clockAnomalyAt = at;
+            s.clockAnomalyValue = dataTime;
+        });
+    }
+
     /** 把有变化的状态写库。 */
     public void flush() {
         List<State> dirty = new ArrayList<>();
@@ -204,6 +218,8 @@ public final class DeviceStateTracker implements AutoCloseable {
                     copy.keyExpiresAt = s.keyExpiresAt;
                     copy.keyExpiring = s.keyExpiring;
                     copy.decryptFailedAt = s.decryptFailedAt;
+                    copy.clockAnomalyAt = s.clockAnomalyAt;
+                    copy.clockAnomalyValue = s.clockAnomalyValue;
                     dirty.add(copy);
                     s.dirty = false;
                 }
@@ -224,14 +240,17 @@ public final class DeviceStateTracker implements AutoCloseable {
                 Object[] args = {s.online, Db.toDb(s.lastSeen), Db.toDb(s.connectedAt), Db.cut(s.remoteAddr, 64),
                         s.connections, s.version, s.encrypted, Db.toDb(s.lastRtd), Db.toDb(s.lastMinute),
                         Db.toDb(s.lastHour), Db.toDb(s.lastDay), Db.toDb(s.keyExpiresAt), s.keyExpiring,
-                        Db.toDb(s.decryptFailedAt), Db.toDb(now), s.dauId};
+                        Db.toDb(s.decryptFailedAt), Db.toDb(s.clockAnomalyAt), Db.cut(s.clockAnomalyValue, 32),
+                        Db.toDb(now), s.dauId};
                 int n = jdbc.update("update eh_device_state set online = ?, last_seen = coalesce(?, last_seen), "
                         + "connected_at = coalesce(?, connected_at), remote_addr = coalesce(?, remote_addr), "
                         + "connection_count = ?, protocol_version = coalesce(?, protocol_version), encrypted = ?, "
                         + "last_rtd_at = coalesce(?, last_rtd_at), last_minute_at = coalesce(?, last_minute_at), "
                         + "last_hour_at = coalesce(?, last_hour_at), last_day_at = coalesce(?, last_day_at), "
                         + "key_expires_at = coalesce(?, key_expires_at), key_expiring = ?, "
-                        + "decrypt_failed_at = coalesce(?, decrypt_failed_at), updated_at = ? "
+                        + "decrypt_failed_at = coalesce(?, decrypt_failed_at), "
+                        + "clock_anomaly_at = coalesce(?, clock_anomaly_at), clock_anomaly_value = coalesce(?, clock_anomaly_value), "
+                        + "updated_at = ? "
                         + "where dau_id = ?", args);
                 if (n == 0) {
                     // 只给还在台账里的数采仪建状态行：删除数采仪时平台删了状态行，这里不能再写回去
@@ -239,8 +258,9 @@ public final class DeviceStateTracker implements AutoCloseable {
                     insertArgs[args.length] = s.dauId;
                     int inserted = jdbc.update("insert into eh_device_state (online, last_seen, connected_at, "
                             + "remote_addr, connection_count, protocol_version, encrypted, last_rtd_at, last_minute_at, "
-                            + "last_hour_at, last_day_at, key_expires_at, key_expiring, decrypt_failed_at, updated_at, "
-                            + "dau_id) select ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? from eh_dau where id = ?",
+                            + "last_hour_at, last_day_at, key_expires_at, key_expiring, decrypt_failed_at, clock_anomaly_at, "
+                            + "clock_anomaly_value, updated_at, dau_id) "
+                            + "select ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? from eh_dau where id = ?",
                             insertArgs);
                     if (inserted == 0) {
                         forget(s.dauId);

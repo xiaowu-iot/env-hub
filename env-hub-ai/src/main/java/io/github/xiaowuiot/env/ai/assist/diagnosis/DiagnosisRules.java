@@ -52,6 +52,8 @@ public final class DiagnosisRules {
     static final int FLAPPING = 6;
     /** 1011 回的时间偏差超过这个算不准 */
     static final long CLOCK_STATE_MS = 60_000;
+    /** 多久以内出现过 DataTime 不合理的数据算「最近」 */
+    static final Duration RECENT_CLOCK_ANOMALY = Duration.ofHours(24);
     /** 数据帧 QN 和收到时间的偏差超过这个算不准（含网络延迟、发送排队） */
     static final long CLOCK_FRAME_MS = 120_000;
     /** 标记不是有效的占比超过这个算长期异常 */
@@ -324,6 +326,12 @@ public final class DiagnosisRules {
 
         void clock() {
             AccessFacts.StateFacts s = st();
+            if (s != null && s.clockAnomalyAt() != null && s.clockAnomalyAt().isAfter(f.now().minus(RECENT_CLOCK_ANOMALY))) {
+                // 接入层发现 DataTime 不合理（未来时间、早于下限），那些数据没有入库
+                add("CLOCK_INVALID", Level.ERROR, List.of(ev("clockAnomaly", nz(s.clockAnomalyValue()),
+                        at(s.clockAnomalyAt()), ago(s.clockAnomalyAt()))));
+                return;
+            }
             if (s != null && s.clockOffsetMs() != null && Math.abs(s.clockOffsetMs()) >= CLOCK_STATE_MS) {
                 add("CLOCK_OFFSET", Level.WARN, List.of(ev(s.clockOffsetMs() > 0 ? "clockFast1011" : "clockSlow1011",
                         human(Duration.ofMillis(Math.abs(s.clockOffsetMs()))))));

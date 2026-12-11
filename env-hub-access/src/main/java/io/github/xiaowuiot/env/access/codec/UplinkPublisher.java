@@ -13,6 +13,7 @@ import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -23,6 +24,7 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import java.util.function.Function;
 
 /**
@@ -45,6 +47,11 @@ public final class UplinkPublisher implements Hj212Server.Listener {
     private final ProtocolZone zone;
     private final Clock clock;
     private final Counter upMessages;
+    private final Counter futureRejected;
+    private final Counter pastRejected;
+    private static final io.github.xiaowuiot.protocol.codec.util.RateLimitedLog CLOCK_LOG =
+            new io.github.xiaowuiot.protocol.codec.util.RateLimitedLog(
+                    org.slf4j.LoggerFactory.getLogger(UplinkPublisher.class), 60_000);
     private volatile BiConsumer<Session, Hj212Packet> keyRequestHandler = (s, p) -> {
     };
 
@@ -55,6 +62,10 @@ public final class UplinkPublisher implements Hj212Server.Listener {
         this.clock = clock;
         this.upMessages = meters == null ? null
                 : Counter.builder("eh.access.messages").tag("direction", "up").register(meters);
+        this.futureRejected = meters == null ? null
+                : Counter.builder("eh.access.data.time.rejected").tag("kind", "future").register(meters);
+        this.pastRejected = meters == null ? null
+                : Counter.builder("eh.access.data.time.rejected").tag("kind", "past").register(meters);
     }
 
     /** 统计数据回包归哪条命令，命令网关接上；没接时都归不上（平台按补采任务认领）。 */
@@ -62,6 +73,36 @@ public final class UplinkPublisher implements Hj212Server.Listener {
 
     public void commandOwner(Function<Hj212Packet, Long> owner) {
         this.commandOwner = owner;
+    }
+
+    /**
+     * DataTime 超出合理范围、没有入库的一帧（现场机时钟异常）。
+     *
+     * @param future   true 是未来时间，false 是早于下限的过去时间
+     * @param dataTime 报文里的 DataTime 原样
+     */
+    public record ClockAnomaly(String mn, String cn, String dataTime, boolean future, Instant receivedAt) {
+    }
+
+    /** DataTime 允许比收到时间晚多少（未来时间），默认 10 分钟。 */
+    private volatile Duration futureTolerance = Duration.ofMinutes(10);
+    /** DataTime 最早允许到多久以前（补传、补采的历史数据），默认 5 年。 */
+    private volatile Duration maxAge = Duration.ofDays(1826);
+    private volatile Consumer<ClockAnomaly> clockAnomalies = a -> {
+    };
+
+    /**
+     * DataTime 的合理范围：晚于「收到时间 + futureTolerance」或早于「收到时间 - maxAge」的数据不入库。
+     * 0 或负数表示那一侧不查。
+     */
+    public void dataTimeRange(Duration futureTolerance, Duration maxAge) {
+        this.futureTolerance = futureTolerance;
+        this.maxAge = maxAge;
+    }
+
+    /** DataTime 不合理、没有入库时回调（在 IO 线程上，只能做内存操作或排队）。 */
+    public void onClockAnomaly(Consumer<ClockAnomaly> listener) {
+        this.clockAnomalies = listener;
     }
 
     /** 现场机请求换钥（1014）时调用，带上请求来自的会话（连接），自动换钥在这里接上。 */
@@ -78,6 +119,10 @@ public final class UplinkPublisher implements Hj212Server.Listener {
         String version = Versions.name(p.version());
         registry.detected(p.getMn(), version);
         DeviceRef device = registry.resolve(p.getMn());
+        if (carriesData(p.getCn()) && !dataTimeAcceptable(p, now)) {
+            // 现场机时钟跳了（RTC 掉电回到 2000 年、跳到 2099 年）：这条数据不入库、不进实时链路，计数并记到设备状态
+            return CompletableFuture.completedFuture(null);
+        }
         HubEvent event = toEvent(device, version, p, now);
         if (event != null) {
             bus.publish(event);
@@ -164,6 +209,47 @@ public final class UplinkPublisher implements Hj212Server.Listener {
         } catch (RuntimeException e) {
             return null;
         }
+    }
+
+    /** 带 DataTime、会入库的数据：2xxx 监测数据和 3015 / 3019 / 3020 现场机信息。 */
+    private static boolean carriesData(String cn) {
+        return cn != null && (cn.length() == 4 && cn.charAt(0) == '2' || SITE_INFO.contains(cn));
+    }
+
+    /** DataTime 在合理范围里（没有或格式不对的不在这里拦，按收到时间算）。 */
+    boolean dataTimeAcceptable(Hj212Packet p, Instant now) {
+        String raw = p.getParam("DataTime");
+        if (raw == null || raw.length() < 14) {
+            return true;
+        }
+        Instant t;
+        try {
+            t = LocalDateTime.parse(raw.substring(0, 14), TIME).atZone(zone.zone()).toInstant();
+        } catch (DateTimeParseException e) {
+            return true;
+        }
+        Duration ahead = futureTolerance;
+        Duration age = maxAge;
+        boolean future = ahead != null && !ahead.isNegative() && !ahead.isZero() && t.isAfter(now.plus(ahead));
+        boolean tooOld = age != null && !age.isNegative() && !age.isZero() && t.isBefore(now.minus(age));
+        if (!future && !tooOld) {
+            return true;
+        }
+        if (future) {
+            if (futureRejected != null) {
+                futureRejected.increment();
+            }
+        } else if (pastRejected != null) {
+            pastRejected.increment();
+        }
+        CLOCK_LOG.warn("DataTime 超出合理范围（" + (future ? "未来时间" : "早于下限") + "），这条数据不入库",
+                p.getMn() + " CN=" + p.getCn() + " DataTime=" + raw, null);
+        try {
+            clockAnomalies.accept(new ClockAnomaly(p.getMn(), p.getCn(), raw.substring(0, 14), future, now));
+        } catch (RuntimeException e) {
+            CLOCK_LOG.warn("记录时钟异常失败", p.getMn(), e);
+        }
+        return false;
     }
 
     /** DataTime 按协议时区（北京时间）解析，没有或格式不对时用收到的时间。 */

@@ -44,6 +44,10 @@ eh:
     max-auto-created: 10000
     # 档案、密钥没进缓存时触发查库，所有连接合计每秒最多几次（每条连接另限每秒 2 次）；0 表示不限
     profile-loads-per-second: 200
+    # 上行数据 DataTime 的合理范围：比收到时间晚超过 data-time-future-tolerance（未来时间）、或早于 data-time-max-age 的
+    # 不入库，计数并记到设备状态（时钟异常，诊断里提示校时）；0 表示那一侧不查。补传、补采的历史数据都在范围内
+    data-time-future-tolerance: 10m
+    data-time-max-age: 1826d
     # 每台数采仪在内存里保留最近多少帧收发的报文（报文监视），0 表示不保留，最多 1000
     recent-frames: 200
     # 报文监视全部设备合计最多占多少内存（估算），超了按最久没有报文的整台淘汰；0 表示不限

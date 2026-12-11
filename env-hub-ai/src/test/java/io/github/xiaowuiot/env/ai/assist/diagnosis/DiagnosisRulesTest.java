@@ -283,6 +283,24 @@ class DiagnosisRulesTest {
         assertThat(codes(ok.run(), Level.WARN)).isEmpty();
     }
 
+    /** 接入层发现 DataTime 不合理、数据没入库：报时钟异常（错误级），并带上那个 DataTime */
+    @Test
+    void clockAnomalyFromAccess() {
+        F f = new F();
+        f.state = new AccessFacts.StateFacts(true, 1, NOW, NOW.minus(Duration.ofDays(1)), "10.0.0.8:5000", "2017",
+                false, NOW, NOW, NOW.minus(Duration.ofMinutes(30)), null, null, null, null,
+                NOW.minus(Duration.ofMinutes(5)), "20991231000000");
+        DiagnosisRules.Diagnosis d = f.run();
+        assertThat(codes(d, Level.ERROR)).contains("CLOCK_INVALID");
+        assertThat(cause(d, "CLOCK_INVALID").evidence().getFirst()).contains("20991231000000");
+        // 一天以前的不算
+        F old = new F();
+        old.state = new AccessFacts.StateFacts(true, 1, NOW, NOW.minus(Duration.ofDays(1)), "10.0.0.8:5000", "2017",
+                false, NOW, NOW, NOW.minus(Duration.ofMinutes(30)), null, null, null, null,
+                NOW.minus(Duration.ofDays(2)), "20991231000000");
+        assertThat(codes(old.run(), Level.ERROR)).doesNotContain("CLOCK_INVALID");
+    }
+
     @Test
     void heartbeatButNoData() {
         F f = new F();

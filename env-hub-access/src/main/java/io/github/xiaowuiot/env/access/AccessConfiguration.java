@@ -211,10 +211,21 @@ public class AccessConfiguration {
     Hj212AccessService hj212AccessService(AccessProperties props, EventBus bus, DeviceStore registry, KeyVault vault,
                                           ActivationService activation, ObjectProvider<RuntimeSettings> settings,
                                           ProtocolZone zone, Clock clock, ObjectProvider<MeterRegistry> meters,
-                                          FrameTap tap) {
-        return new Hj212AccessService(props, bus, registry, vault, activation,
+                                          FrameTap tap, AccessBackground background) {
+        Hj212AccessService access = new Hj212AccessService(props, bus, registry, vault, activation,
                 Optional.ofNullable(settings.getIfAvailable()), zone, clock, meters.getIfAvailable(), tap,
                 profileGate(registry, vault, props.getProfileLoadsPerSecond(), meters.getIfAvailable()));
+        DeviceStateTracker states = background.states();
+        if (states != null) {
+            // DataTime 不合理、没入库的数据：设备状态记时钟异常（诊断里提示校时）
+            access.onClockAnomaly(a -> {
+                Long dauId = registry.resolve(a.mn()).dauId();
+                if (dauId != null) {
+                    states.clockAnomaly(dauId, a.dataTime(), a.receivedAt());
+                }
+            });
+        }
+        return access;
     }
 
     /** 数据库台账：档案、密钥没进缓存时挂起报文、后台查库；内存登记不需要。 */

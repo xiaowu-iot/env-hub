@@ -100,6 +100,7 @@ public final class Hj212AccessService implements SmartLifecycle {
         this.settings = settings;
         this.clock = clock;
         this.uplink = new UplinkPublisher(bus, registry, zone, clock, meters);
+        uplink.dataTimeRange(props.getDataTimeFutureTolerance(), props.getDataTimeMaxAge());
         this.sessions = new MultiSessionManager(props.getMaxConnectionsPerMn());
         this.guard = new ConnectionGuard(props.getAuthTimeout(), props.getMaxHardwareSnPerConnection());
         this.autoCreateLimiter = new io.github.xiaowuiot.env.access.store.LoadLimiter(props.getAutoCreatePerMinute(), 60_000);
@@ -334,6 +335,11 @@ public final class Hj212AccessService implements SmartLifecycle {
      */
     public void onKeyRequest(BiConsumer<Session, Hj212Packet> handler) {
         uplink.onKeyRequest(handler);
+    }
+
+    /** 上行数据的 DataTime 不合理、没有入库时回调（IO 线程上），设备状态据此记时钟异常。 */
+    public void onClockAnomaly(Consumer<UplinkPublisher.ClockAnomaly> listener) {
+        uplink.onClockAnomaly(listener);
     }
 
     /** 上行统计数据归哪条命令（命令网关按命令跟踪提供），归上的在 DATA_STAT 事件里带命令 ID。 */
