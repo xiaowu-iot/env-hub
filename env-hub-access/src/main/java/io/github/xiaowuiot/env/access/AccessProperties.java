@@ -79,8 +79,14 @@ public class AccessProperties {
      */
     private int profileLoadsPerSecond = 200;
 
-    /** 每台数采仪在内存里保留最近多少帧收发的报文（报文监视），0 表示不保留。 */
+    /** 每台数采仪在内存里保留最近多少帧收发的报文（报文监视），0 表示不保留，最多 1000。 */
     private int recentFrames = 200;
+
+    /** 报文监视全部设备合计最多占多少内存（估算），超了按最久没有报文的整台淘汰；0 表示不限。 */
+    private org.springframework.util.unit.DataSize recentFramesMaxBytes = org.springframework.util.unit.DataSize.ofMegabytes(256);
+
+    /** 报文监视里单帧最多存多少个字符（界面本来就截断显示，完整原文用临时抓包看）。 */
+    private int recentFrameMaxChars = 2048;
 
     /** 临时抓包抓到的报文保留多久（从抓包结束算起）。 */
     private Duration rawCaptureRetention = Duration.ofHours(24);

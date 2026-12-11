@@ -151,8 +151,18 @@ public class AccessConfiguration {
     }
 
     @Bean
-    RecentFrames recentFrames(AccessProperties props, DeviceStore store) {
-        RecentFrames recent = new RecentFrames(props.getRecentFrames());
+    RecentFrames recentFrames(AccessProperties props, DeviceStore store, ObjectProvider<MeterRegistry> meters) {
+        if (props.getRecentFrames() < 0 || props.getRecentFrames() > RecentFrames.MAX_PER_DEVICE) {
+            log.warn("eh.hj212.recent-frames={} 超出范围 0~{}，按 {} 处理", props.getRecentFrames(),
+                    RecentFrames.MAX_PER_DEVICE, Math.max(0, Math.min(props.getRecentFrames(), RecentFrames.MAX_PER_DEVICE)));
+        }
+        RecentFrames recent = new RecentFrames(props.getRecentFrames(),
+                props.getRecentFramesMaxBytes() == null ? 0 : props.getRecentFramesMaxBytes().toBytes(),
+                props.getRecentFrameMaxChars());
+        MeterRegistry registry = meters.getIfAvailable();
+        if (registry != null) {
+            Gauge.builder("eh.access.recent.frames.bytes", recent, RecentFrames::bytes).register(registry);
+        }
         if (store instanceof JdbcDeviceStore s) {
             // 档案删了（或 MN 改了）：这个 MN 在内存里的最近帧一起清掉
             s.onInvalidate(mn -> {
