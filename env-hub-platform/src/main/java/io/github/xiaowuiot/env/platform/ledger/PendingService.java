@@ -49,6 +49,7 @@ public class PendingService {
     private final SecretFields secrets;
     private final ObjectProvider<CommandGateway> gateway;
     private final SettingService settings;
+    private final DauStatusLog statusLog;
 
     /**
      * @param conflict    同一个硬件序号同时出现在几条连接上（可能被冒用）
@@ -248,6 +249,7 @@ public class PendingService {
             d.setPasswordEnc(secrets.seal(SecretField.DAU_PASSWORD, d.getId(), pw));
         }
         long dauId = daus.save(d).getId();
+        statusLog.record(dauId, DauStatusLog.REGISTER, d.getStatus());
         p.setStatus("REGISTERED");
         support.invalidateAfterCommit(p.getMn());
         return dauId;

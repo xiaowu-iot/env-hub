@@ -63,6 +63,17 @@ eh:
   validity:
     # 一个小时过去多少分钟还没有小时数据才算缺数
     grace-minutes: 20
+    # 2025 版废气设备：小时数据至少要几个有效分钟数据（附录 G.3 b）是 45），0 表示不按分钟数据判定
+    # gas-min-valid-minutes: 45
+    # 富氧燃烧的站点 ID（不按「氧含量 > 25% 无效」判定）
+    # oxygen-enriched-sites: [ ]
+    # 补充修正规则：表 14 已内置；废水按 HJ 356 等（标准没给数值，按当地要求配置），废气补充表 14 没列的项目。
+    # 值落在（control-limit, 0] 内或低于 detection-limit 时修正为 corrected-value（不填取检出限的一半）
+    # correction-rules:
+    #   - kind: WATER
+    #     factor-code: w01018
+    #     control-limit: -5
+    #     detection-limit: 4
 
   backfill:
     # 整点前后不下发补采（58-5 表示每小时 58 分到下一小时 5 分，北京时间）

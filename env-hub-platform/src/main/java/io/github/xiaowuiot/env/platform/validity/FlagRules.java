@@ -3,7 +3,10 @@ package io.github.xiaowuiot.env.platform.validity;
 import java.util.Set;
 
 /**
- * 小时数据的数据标记 → 完整性状态（M2 简化规则，附录 G 的完整算法以后补）：
+ * 小时数据的数据标记 → 完整性状态（简化规则）。
+ * <p>
+ * 2025 版设备在废水、废气站点上按附录 G 的完整算法判定（{@link io.github.xiaowuiot.env.platform.validity.rule.HourJudge}）；
+ * 2017 / 2005 版设备（这两版标准没有附录 G）和其他类型的站点（环境空气、地表水等，附录 G 只管固定污染源）用这里的规则：
  * <ul>
  *   <li>N（或没有标记）→ VALID</li>
  *   <li>停运、维护、校准类 → STOPPED</li>
@@ -22,16 +25,24 @@ public final class FlagRules {
     }
 
     public enum Status {
-        VALID, INVALID, STOPPED, MISSING;
+        VALID, INVALID, STOPPED, MISSING,
+        /** 有效，值按 8.1.1 b）/ 8.2.1 b）修正过（负值、零值、超量程），原值和修正值都保留 */
+        CORRECTED;
 
-        /** 一个小时里多个因子取最差的：MISSING &gt; INVALID &gt; STOPPED &gt; VALID。 */
+        /** 一个小时里多个因子取最差的：MISSING &gt; INVALID &gt; STOPPED &gt; CORRECTED &gt; VALID。 */
         public int severity() {
             return switch (this) {
                 case VALID -> 1;
-                case STOPPED -> 2;
-                case INVALID -> 3;
-                case MISSING -> 4;
+                case CORRECTED -> 2;
+                case STOPPED -> 3;
+                case INVALID -> 4;
+                case MISSING -> 5;
             };
+        }
+
+        /** 算有效（修正过的也算）。 */
+        public boolean valid() {
+            return this == VALID || this == CORRECTED;
         }
     }
 
