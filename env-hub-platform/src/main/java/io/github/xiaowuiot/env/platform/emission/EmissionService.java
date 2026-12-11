@@ -220,15 +220,53 @@ public class EmissionService implements ValidityListener {
             inserts.add(new Object[]{dauId, code, DbTimes.toDb(from), siteId, r.avg(), r.volume(), r.emission(),
                     rep[1], rep[0], m[0], method, r.hours(), r.fromValidData(), st.name(), DbTimes.toDb(now)});
         });
-        jdbc.update("delete from eh_emission_day where site_id = ? and day_at = ?", siteId, DbTimes.toDb(from));
-        if (!inserts.isEmpty()) {
-            // 数采仪换了站点：它在别的站点下的旧行先删掉
+        // 和库里已有的比，只改有变化的（后台每 10 分钟补算最近两天，大多数没变）
+        Map<String, Object[]> existing = new HashMap<>();
+        jdbc.query("select dau_id, factor_code, avg_value, volume, calc_cou, reported_cou, reported_avg, unit, method, "
+                + "hours, from_valid_data, status from eh_emission_day where site_id = ? and day_at = ?", rs -> {
+            existing.put(rs.getLong("dau_id") + "|" + rs.getString("factor_code"), new Object[]{
+                    rs.getBigDecimal("avg_value"), rs.getBigDecimal("volume"), rs.getBigDecimal("calc_cou"),
+                    rs.getBigDecimal("reported_cou"), rs.getBigDecimal("reported_avg"), rs.getString("unit"),
+                    rs.getString("method"), rs.getInt("hours"), rs.getBoolean("from_valid_data"),
+                    rs.getString("status")});
+        }, siteId, DbTimes.toDb(from));
+        List<Object[]> changed = new ArrayList<>();
+        for (Object[] a : inserts) {
+            Object[] old = existing.remove(a[0] + "|" + a[1]);
+            if (old == null || !sameDay(old, a)) {
+                changed.add(a);
+            }
+        }
+        List<Object[]> deletes = new ArrayList<>();
+        existing.keySet().forEach(k -> {
+            int bar = k.indexOf('|');
+            deletes.add(new Object[]{Long.parseLong(k.substring(0, bar)), k.substring(bar + 1), DbTimes.toDb(from)});
+        });
+        // 有变化的先删后插；数采仪换了站点时它在别的站点下的旧行也一起删掉
+        changed.forEach(a -> deletes.add(new Object[]{a[0], a[1], a[2]}));
+        if (!deletes.isEmpty()) {
             jdbc.batchUpdate("delete from eh_emission_day where dau_id = ? and factor_code = ? and day_at = ?",
-                    inserts.stream().map(a -> new Object[]{a[0], a[1], a[2]}).toList());
+                    deletes);
+        }
+        if (!changed.isEmpty()) {
             jdbc.batchUpdate("insert into eh_emission_day (dau_id, factor_code, day_at, site_id, avg_value, volume, "
                     + "calc_cou, reported_cou, reported_avg, unit, method, hours, from_valid_data, status, calc_at) "
-                    + "values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", inserts);
+                    + "values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", changed);
         }
+    }
+
+    /** 库里的一行（avg ~ status）和新算的插入参数（下标 4 ~ 13）一样不一样。 */
+    private static boolean sameDay(Object[] old, Object[] a) {
+        for (int i = 0; i < old.length; i++) {
+            Object x = old[i];
+            Object y = a[i + 4];
+            boolean eq = x instanceof BigDecimal || y instanceof BigDecimal
+                    ? same((BigDecimal) x, (BigDecimal) y) : Objects.equals(x, y);
+            if (!eq) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** 因子的 [浓度单位, 排放量单位]：先查因子字典（按版本），没有再查协议库。 */
