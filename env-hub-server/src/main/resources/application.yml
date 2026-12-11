@@ -11,9 +11,6 @@ eh:
   hj212:
     # 数采仪接入端口
     port: 9212
-  media:
-    # 附录 H 文件上传（HTTP）端口
-    port: 9213
 
 server:
   port: 8087
