@@ -16,6 +16,7 @@ import io.github.xiaowuiot.env.core.crypto.SecretField;
 import io.github.xiaowuiot.env.core.crypto.SecretFields;
 import io.github.xiaowuiot.env.core.i18n.Messages;
 import io.github.xiaowuiot.env.platform.common.OutboundAddressPolicy;
+import io.github.xiaowuiot.env.platform.security.DataScopeResolver;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Max;
@@ -25,6 +26,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -55,6 +57,7 @@ public class ModelProfileService {
     private final AiModelRepository repository;
     private final SecretFields secrets;
     private final AiProperties props;
+    private final ObjectProvider<DataScopeResolver> scopes;
     private volatile Snapshot active;
 
     private record Snapshot(ModelProfile profile, long loadedAt) {
@@ -112,12 +115,24 @@ public class ModelProfileService {
     }
 
     @Transactional(readOnly = true)
+    /**
+     * 模型是全平台共用的（所有组织的对话、值守巡检都走默认模型）：增删改、设默认、测试只允许不受数据范围限制的用户，
+     * 受组织范围限制的用户（包括拿到「管理员」角色的子组织管理员）只能看。
+     */
+    public void requireUnrestricted() {
+        DataScopeResolver r = scopes.getIfAvailable();
+        if (r != null && !r.current().unrestricted()) {
+            throw new BizException(CommonError.FORBIDDEN, Messages.get("ai.model.globalOnly"));
+        }
+    }
+
     public ModelView get(long id) {
         return view(find(id));
     }
 
     @Transactional
     public ModelView create(ModelForm form) {
+        requireUnrestricted();
         if (repository.existsByName(form.name().strip())) {
             throw BizException.i18n(CommonError.CONFLICT, "ai.profile.nameExists", form.name().strip());
         }
@@ -137,6 +152,7 @@ public class ModelProfileService {
 
     @Transactional
     public ModelView update(long id, ModelForm form) {
+        requireUnrestricted();
         AiModel m = find(id);
         if (repository.existsByNameAndIdNot(form.name().strip(), id)) {
             throw BizException.i18n(CommonError.CONFLICT, "ai.profile.nameExists", form.name().strip());
@@ -155,6 +171,7 @@ public class ModelProfileService {
 
     @Transactional
     public ModelView makeDefault(long id) {
+        requireUnrestricted();
         AiModel m = find(id);
         m.setDefaultModel(true);
         repository.save(m);
@@ -166,6 +183,7 @@ public class ModelProfileService {
     /** 删的是默认模型时，把最早建的另一个启用模型设为默认。 */
     @Transactional
     public void delete(long id) {
+        requireUnrestricted();
         AiModel m = find(id);
         repository.delete(m);
         if (m.isDefaultModel()) {

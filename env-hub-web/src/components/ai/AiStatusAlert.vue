@@ -9,7 +9,7 @@ import { useAiStore } from '@/stores/ai'
 /** AI 没开或没配模型时的提示条；needModel 时没有可用模型也提示，并引导去模型设置 */
 const props = defineProps<{ needModel?: boolean }>()
 const { t } = useI18n()
-const { can } = usePermission()
+const { canGlobal } = usePermission()
 const router = useRouter()
 const ai = useAiStore()
 onMounted(() => void ai.loadStatus())
@@ -18,10 +18,10 @@ const message = computed(() => {
   if (!ai.status) return null
   if (!ai.status.enabled) return aiDisabledMessage()
   if (props.needModel && !ai.ready)
-    return can('ai:manage') ? t('ai.alert.noModel') : t('ai.alert.noModelAskAdmin')
+    return canGlobal('ai:manage') ? t('ai.alert.noModel') : t('ai.alert.noModelAskAdmin')
   return null
 })
-const showLink = computed(() => !!ai.status?.enabled && can('ai:manage'))
+const showLink = computed(() => !!ai.status?.enabled && canGlobal('ai:manage'))
 </script>
 
 <template>

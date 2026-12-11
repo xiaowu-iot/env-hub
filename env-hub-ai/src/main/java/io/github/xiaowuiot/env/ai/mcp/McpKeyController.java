@@ -26,7 +26,7 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/v1/ai/mcp-keys")
 @ConditionalOnHubRole(HubRole.PLATFORM)
-@PreAuthorize("hasAuthority('ai:manage')")
+@PreAuthorize("hasAuthority('mcp:manage')")
 @RequiredArgsConstructor
 public class McpKeyController {
 
