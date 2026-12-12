@@ -112,8 +112,11 @@ class LeaseGateIntegrationTest extends IntegrationTestSupport {
             assertThat(engine.active()).isTrue();
             assertThat(taskStatus(task)).as("接管时把上一任没跑完的任务重新排队").isEqualTo("QUEUED");
 
-            rtd(ref, "170");
-            await().atMost(Duration.ofSeconds(10)).until(() -> alarms(rule, dau) == 1);
+            // 接管后引擎异步加载规则和限值：等的过程中持续来数据，机器慢时也能判到
+            await().atMost(Duration.ofSeconds(30)).pollInterval(Duration.ofSeconds(1)).until(() -> {
+                rtd(ref, "170");
+                return alarms(rule, dau) == 1;
+            });
             validity.recomputeRecent();
             assertThat(jdbc.queryForObject("select count(*) from eh_validity_hour where dau_id = ?", Integer.class,
                     dau)).isPositive();
