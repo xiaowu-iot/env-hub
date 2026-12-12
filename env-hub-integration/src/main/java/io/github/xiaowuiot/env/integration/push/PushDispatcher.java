@@ -111,6 +111,8 @@ public class PushDispatcher implements SmartLifecycle, LinkStatusProvider {
 
     @Override
     public void start() {
+        // 停了再启（比如容器暂停后恢复）时 outbox 写入线程已经关了，先重新打开
+        writer.reopen();
         reload();
         EnumSet<EventType> types = EnumSet.allOf(EventType.class);
         types.remove(EventType.RAW_FRAME);

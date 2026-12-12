@@ -27,7 +27,7 @@ public final class OutboxWriter implements AutoCloseable {
     private final LongAdder dropped = new LongAdder();
     /** 写库在投递线程和关闭流程之间互斥，避免 flush 时和后台线程抢同一批。 */
     private final ReentrantLock writeLock = new ReentrantLock();
-    private final Thread worker;
+    private volatile Thread worker;
     private volatile boolean running = true;
     private volatile Runnable afterWrite = () -> {
     };
@@ -35,7 +35,39 @@ public final class OutboxWriter implements AutoCloseable {
     public OutboxWriter(OutboxStore store, int capacity) {
         this.store = store;
         this.queue = new ArrayBlockingQueue<>(Math.max(1000, capacity));
-        this.worker = Thread.ofVirtual().name("eh-push-outbox-writer").start(this::loop);
+        this.worker = startWorker();
+    }
+
+    private Thread startWorker() {
+        return Thread.ofVirtual().name("eh-push-outbox-writer").start(this::loop);
+    }
+
+    /**
+     * 关闭之后重新打开（推送中心停了再启时用）：等上一个写入线程退出，再起一个新的。已经开着时什么也不做。
+     */
+    public synchronized void reopen() {
+        if (running) {
+            return;
+        }
+        Thread old = worker;
+        if (old != null && old.isAlive()) {
+            try {
+                if (!old.join(Duration.ofSeconds(10))) {
+                    old.interrupt();
+                    old.join(Duration.ofSeconds(5));
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+        }
+        running = true;
+        worker = startWorker();
+    }
+
+    /** 写入线程是否在运行（关闭之后为 false）。 */
+    public boolean isOpen() {
+        return running;
     }
 
     /** 写完一批后的回调（通知投递线程去 outbox 取）。 */
@@ -130,8 +162,9 @@ public final class OutboxWriter implements AutoCloseable {
     }
 
     @Override
-    public void close() {
+    public synchronized void close() {
         running = false;
+        Thread worker = this.worker;
         try {
             if (!worker.join(Duration.ofSeconds(10))) {
                 worker.interrupt();
