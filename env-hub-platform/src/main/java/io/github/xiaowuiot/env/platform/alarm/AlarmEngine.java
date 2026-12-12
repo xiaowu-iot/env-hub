@@ -98,6 +98,8 @@ public class AlarmEngine implements SmartLifecycle {
     private volatile EventBus.Subscription subscription;
     private volatile ScheduledExecutorService ticker;
     private volatile boolean running;
+    /** 租约回调登记过没有：停止后再启动时不重复登记 */
+    private boolean leaseRegistered;
 
     public AlarmEngine(EventBus bus, RuleBook ruleBook, DauCatalog daus, JdbcTemplate jdbc, TransactionTemplate tx,
                        ObjectProvider<LinkStatusProvider> links, AlarmProperties props, Clock clock, ZoneId zone,
@@ -646,9 +648,15 @@ public class AlarmEngine implements SmartLifecycle {
 
     @Override
     public void start() {
+        // 停止后又启动（应用上下文 stop / start）：上次停止时关掉的写库队列重新打开，不然报警只在内存里、写不进库
+        store.reopen();
         ruleBook.rebuildQuietly();
-        // 拿到租约时从库里加载没关闭的报警（单节点启动时当场拿到；多节点时接管上一任留下的），失去时清掉内存
-        leases.register(Leases.ALARM, this::leaseChanged);
+        // 拿到租约时从库里加载没关闭的报警（单节点启动时当场拿到；多节点时接管上一任留下的），失去时清掉内存。
+        // 回调只登记一次：再次启动时租约组件自己会重新去抢，抢到了照样回调
+        if (!leaseRegistered) {
+            leaseRegistered = true;
+            leases.register(Leases.ALARM, this::leaseChanged);
+        }
         if (props.isEnabled()) {
             subscription = bus.subscribeBatch(new EventBus.Spec("platform-alarm", EnumSet.of(EventType.DATA_RTD,
                     EventType.DATA_STAT, EventType.SESSION_ONLINE, EventType.KEY_EVENT), props.getQueueCapacity(),

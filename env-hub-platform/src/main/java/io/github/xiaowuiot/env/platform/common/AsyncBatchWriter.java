@@ -16,6 +16,9 @@ import java.util.function.Consumer;
  * <p>
  * 用在审计日志、登录日志、在线记录这类「丢几条可以接受、但绝不能拖慢主流程」的写入上。
  * 写库失败按退避重试几次，仍失败就丢弃并计数；关闭时在超时内把剩余数据写完（优雅停机）。
+ * <p>
+ * 关闭后可以 {@link #reopen} 重新开始接收：所属组件跟着应用上下文 stop 之后又 start 时用（生命周期允许反复启停），
+ * 不然再次启动后的写入全被当成「已关闭」丢掉。
  */
 @Slf4j
 public final class AsyncBatchWriter<T> implements AutoCloseable {
@@ -27,7 +30,7 @@ public final class AsyncBatchWriter<T> implements AutoCloseable {
     private final int maxBatch;
     private final Duration linger;
     private final Consumer<List<T>> sink;
-    private final Thread worker;
+    private volatile Thread worker;
     private final LongAdder written = new LongAdder();
     private final LongAdder dropped = new LongAdder();
     private volatile boolean running = true;
@@ -38,17 +41,22 @@ public final class AsyncBatchWriter<T> implements AutoCloseable {
         this.maxBatch = maxBatch;
         this.linger = linger;
         this.sink = sink;
-        this.worker = Thread.ofVirtual().name("eh-writer-" + name).start(this::run);
+        this.worker = startWorker();
     }
 
-    /** 放入队列；队列满时丢弃并返回 false。 */
+    private Thread startWorker() {
+        return Thread.ofVirtual().name("eh-writer-" + name).start(this::run);
+    }
+
+    /** 放入队列；队列满或已关闭时丢弃并返回 false。 */
     public boolean offer(T item) {
-        if (running && queue.offer(item)) {
+        boolean open = running;
+        if (open && queue.offer(item)) {
             return true;
         }
         dropped.increment();
         if (dropped.sum() % 1000 == 1) {
-            log.warn("写入队列 {} 已满，累计丢弃 {} 条", name, dropped.sum());
+            log.warn(open ? "写入队列 {} 已满，累计丢弃 {} 条" : "写入队列 {} 已关闭，累计丢弃 {} 条", name, dropped.sum());
         }
         return false;
     }
@@ -103,13 +111,39 @@ public final class AsyncBatchWriter<T> implements AutoCloseable {
         }
     }
 
+    /** 在接收（没关闭，或者关闭后又重新打开了）。 */
+    public boolean isOpen() {
+        return running;
+    }
+
+    /**
+     * 关闭后重新开始接收，起一个新的写入线程；没关闭时什么都不做。
+     * 上一个写入线程关闭超时、被打断后还没退出的，先等它退出，免得两个线程同时写、打乱先后。
+     */
+    public synchronized void reopen() {
+        if (running) {
+            return;
+        }
+        Thread old = worker;
+        try {
+            if (old.isAlive() && !old.join(Duration.ofSeconds(5))) {
+                log.warn("写入队列 {} 上一个写入线程还没退出，照常重新打开", name);
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        running = true;
+        worker = startWorker();
+    }
+
     /** 停止接收新数据，在 5 秒内写完剩余的。 */
     @Override
-    public void close() {
+    public synchronized void close() {
         running = false;
+        Thread current = worker;
         try {
-            if (!worker.join(Duration.ofSeconds(5))) {
-                worker.interrupt();
+            if (!current.join(Duration.ofSeconds(5))) {
+                current.interrupt();
                 log.warn("写入队列 {} 关闭超时，剩余 {} 条未写入", name, queue.size());
             }
         } catch (InterruptedException e) {

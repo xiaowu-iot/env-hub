@@ -32,7 +32,7 @@ import java.util.function.Consumer;
  *   <li>第一次问某个租约时登记并当场去抢；之后后台线程每 {@code renew-interval} 续一次，到期时间往后推 {@code ttl}</li>
  *   <li>持有者失联（进程挂了、连不上库）不再续约，到期后别的节点在下一次续约时接管</li>
  *   <li>本节点判断自己还持有，看的是本地记下的到期时间减去一点余量，续约线程卡住时会先放手，不会和接管的节点重叠</li>
- *   <li>正常停机时释放自己的租约，别的节点马上能接</li>
+ *   <li>正常停机时释放自己的租约，别的节点马上能接；停止后又启动时，已登记的租约当场重新去抢（回调照常触发，不用重新登记）</li>
  *   <li>持有者标识默认是「主机名#节点号」，同一台机器重启后还是它，单节点重启不用等租约过期；
  *   各节点的时钟要同步（差得比余量还多时接管会提前）</li>
  * </ul>
@@ -303,6 +303,13 @@ public class Leases implements SmartLifecycle, AutoCloseable {
     public void start() {
         if (!enabled || renewer != null) {
             return;
+        }
+        // 停止（释放了全部租约）之后又启动：已登记的租约当场重新去抢，抢到了照常回调，
+        // 不用等下一轮续约，使用方也不用重新登记
+        try {
+            renewNow();
+        } catch (RuntimeException e) {
+            log.warn("租约续约出错：{}", e.toString());
         }
         ScheduledExecutorService s = Executors.newSingleThreadScheduledExecutor(
                 Thread.ofVirtual().name("eh-lease-renew").factory());

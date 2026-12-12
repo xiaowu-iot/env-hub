@@ -32,6 +32,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -92,7 +93,8 @@ public class NotifyService implements SmartLifecycle, AlarmRecoveryListener {
     private final ZoneId zone;
     private final NotifyGate gate = new NotifyGate();
     private final AsyncBatchWriter<NotifyRecord> recordWriter;
-    private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
+    /** 发送用；停止时关掉，再启动时换一个新的 */
+    private volatile ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
     private final Semaphore permits;
     private final AtomicInteger pending = new AtomicInteger();
     private volatile Snapshot snapshot = new Snapshot(List.of(), Map.of());
@@ -173,21 +175,27 @@ public class NotifyService implements SmartLifecycle, AlarmRecoveryListener {
             log.warn("通知排队已满，丢弃：渠道 {}，{}", ch.name(), msg.title());
             return;
         }
-        executor.execute(() -> {
-            try {
-                permits.acquire();
+        try {
+            executor.execute(() -> {
                 try {
-                    SendOutcome outcome = sendWithRetry(ch.config(), msg);
-                    record(policyId, ch, msg, outcome);
+                    permits.acquire();
+                    try {
+                        SendOutcome outcome = sendWithRetry(ch.config(), msg);
+                        record(policyId, ch, msg, outcome);
+                    } finally {
+                        permits.release();
+                    }
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
                 } finally {
-                    permits.release();
+                    pending.decrementAndGet();
                 }
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            } finally {
-                pending.decrementAndGet();
-            }
-        });
+            });
+        } catch (RejectedExecutionException e) {
+            // 正在停止
+            pending.decrementAndGet();
+            log.warn("通知服务已停止，丢弃：渠道 {}，{}", ch.name(), msg.title());
+        }
     }
 
     /** 同步发送并按退避重试（2 秒、4 秒……）；在虚拟线程里睡眠不占平台线程。 */
@@ -306,6 +314,11 @@ public class NotifyService implements SmartLifecycle, AlarmRecoveryListener {
 
     @Override
     public void start() {
+        // 停止后又启动（应用上下文 stop / start）：换掉上次关掉的发送线程池、重新打开通知记录的写库队列
+        if (executor.isShutdown()) {
+            executor = Executors.newVirtualThreadPerTaskExecutor();
+        }
+        recordWriter.reopen();
         reload();
         subscription = bus.subscribe(new EventBus.Spec("platform-notify",
                 Set.of(EventType.ALARM_RAISED, EventType.ALARM_CLOSED), 10_000, EventBus.Overflow.DROP_OLDEST, 1, 1),
@@ -319,10 +332,11 @@ public class NotifyService implements SmartLifecycle, AlarmRecoveryListener {
         if (s != null) {
             s.close(Duration.ofSeconds(2));
         }
-        executor.shutdown();
+        ExecutorService pool = executor;
+        pool.shutdown();
         try {
-            if (!executor.awaitTermination(5, TimeUnit.SECONDS)) {
-                executor.shutdownNow();
+            if (!pool.awaitTermination(5, TimeUnit.SECONDS)) {
+                pool.shutdownNow();
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();

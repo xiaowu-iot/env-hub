@@ -221,6 +221,16 @@ public class AlarmStore implements AutoCloseable {
         return s == null || s.length() <= max ? s : s.substring(0, max);
     }
 
+    /** 关闭后重新开始接收（引擎停止后又启动时）；没关闭时什么都不做。 */
+    public void reopen() {
+        writer.reopen();
+    }
+
+    /** 在接收写入（没关闭，或者关闭后又重新打开了）。 */
+    public boolean isOpen() {
+        return writer.isOpen();
+    }
+
     /** 停止接收，把队列里剩下的写完。 */
     @Override
     public void close() {
