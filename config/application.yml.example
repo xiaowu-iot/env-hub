@@ -3,9 +3,9 @@
 # 完整的配置项和说明在各模块的 *Properties 类里（AccessProperties、PlatformProperties、IntegrationProperties、AiProperties 等）。
 
 eh:
-  # 启用的角色，空表示全部。当前版本只支持单节点全角色（一个进程），保持空即可
+  # 启用的角色，空表示全部。支持的部署是单节点全角色（一个进程），保持空即可
   roles: []
-  # 集群部署时每个进程不同（0~1023），用来生成不重复的 ID
+  # 节点编号（0~1023），用来生成不重复的 ID
   node-id: 0
   # 数据目录：H2 数据库、本地文件、主密钥、JWT 密钥、初始管理员密码
   data-dir: ./data

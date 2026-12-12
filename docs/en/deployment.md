@@ -4,9 +4,8 @@
 
 ## 1. Deployment model
 
-This version officially supports a **single node**: access, platform, integration and AI run in one process with an in-process event bus. That is the default; leave `eh.roles` empty.
+The supported deployment is a **single node**: access, platform, integration and AI run in one process with an in-process event bus. That is the default; leave `eh.roles` empty.
 
-- Split-role deployment (access, platform and integration in separate processes) and multi-node deployment are planned, waiting for cross-process implementations of the event bus and command gateway; see section 11.
 - The platform has a database-backed lease (`eh.platform.lease`): alarm evaluation, completeness recalculation, automatic backfill, data cleanup and scheduled patrols run only on the node holding the lease. It is only a safeguard so that scheduled jobs do not run twice if several platform nodes are started by mistake; **it does not mean multiple nodes are supported**.
 - Docker Compose likewise ships a single node + MySQL.
 
@@ -202,8 +201,3 @@ Requests beyond these limits get a 400 response, and the UI shows the reason.
 
 - Backup: the database (with H2, copy `data/db/` while stopped; with MySQL use mysqldump) + `data/keys/` (stored separately) + `config/application.yml`.
 - Upgrade: stop → back up → replace the jar → start; Flyway upgrades the schema. Before 1.0, APIs and settings may change, so read the release notes first.
-
-## 11. Roadmap
-
-- **Split-role and multi-node deployment**: cross-process event bus and command gateway (the interfaces are already in core), so access, platform and integration nodes can scale separately.
-- **Annex H multimedia files and VOCs spectra**: receiving files uploaded by field devices over HTTP and linking them to 2013 raw data.

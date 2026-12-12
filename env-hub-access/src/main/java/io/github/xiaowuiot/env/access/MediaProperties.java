@@ -4,8 +4,7 @@ import lombok.Data;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
- * 附录 H 文件上传（HTTP）配置 {@code eh.media.*}：<b>预留，还没有实现</b>，不监听任何端口，这些配置项目前不起作用。
- * 附录 H 列在后续规划里。
+ * 附录 H 文件上传（HTTP）配置 {@code eh.media.*}：<b>不启用</b>，不监听任何端口，这些配置项不起作用。
  */
 @Data
 @ConfigurationProperties(prefix = "eh.media")

@@ -45,7 +45,7 @@ Key design decisions:
 3. **Reply in the sender's version, command in the unit's version.** With three versions mixed, the platform answers 9013 / 9014 in the version found in each frame's Flag and builds commands in the version recorded in the ledger. The command list is filtered by version (3014, 3016 and 3017, which exist only in 2017, are not offered to 2025 units; 1001, 1002, 1014, 2013, 2052, 2062, 2111 and others, which exist only in 2025, are not offered to 2017 units).
 4. **Encryption decided by the ledger.** The platform does not guess whether a frame is encrypted by trying the plaintext CRC first (the HJ 212 CRC has only 256 possible values, so that misfires). It follows the encryption requirement registered for the unit, and tries both the old and the new key during rotation.
 5. **Push is a first-class citizen.** HJ 212 forwarding and data push subscribe to the bus directly, with their own queues, retries, circuit breakers, dead letters and logs; they are not an add-on to alarm notifications.
-6. **One jar, roles reserved.** `eh.roles` accepts `access`, `platform` and `integration`, empty meaning all; AI follows platform. This version officially supports a single node: all roles in one process with an in-process event bus. Split-role and multi-node deployment are planned, see [deployment](deployment.md).
+6. **One jar, role switches.** `eh.roles` accepts `access`, `platform` and `integration`, empty meaning all; AI follows platform. The supported deployment is a single node: all roles in one process with an in-process event bus, see [deployment](deployment.md).
 
 ## 3. Processing a frame
 
@@ -95,7 +95,7 @@ The event codes are also the type names used in data push subscriptions, see [da
 | `platform` | Web console, API, WebSocket, storage, completeness and emissions, alarms, notifications, open API, AI, MCP | 8087 |
 | `integration` | HJ 212 forwarding, data push | Outbound only, no listener |
 
-In this version the three roles run in the same process. The interfaces are designed for cross-process use (next section); split-role and multi-node deployment wait for cross-process implementations of the event bus and command gateway.
+The three roles run in the same process; the event bus and command gateway are defined as interfaces (next section).
 
 ## 6. Interfaces between modules
 

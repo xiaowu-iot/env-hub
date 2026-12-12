@@ -68,7 +68,7 @@ flowchart LR
     P -.open API / MCP.-> AG["Business systems, external agents"]
 ```
 
-Frames decoded by the access layer become events on the event bus; storage, alarms, forwarding and push each subscribe on their own, so a slow consumer never holds up device access. In this version all roles run in one process. See [architecture](docs/en/architecture.md).
+Frames decoded by the access layer become events on the event bus; storage, alarms, forwarding and push each subscribe on their own, so a slow consumer never holds up device access. All roles run in one process. See [architecture](docs/en/architecture.md).
 
 ## Quick start
 
@@ -195,11 +195,6 @@ docs/                  Documentation
 ```
 
 Stack: JDK 21 (virtual threads, records, sealed types + pattern matching), Spring Boot 4.2, Netty, H2 / MySQL 8 + Flyway, Vue 3. Protocol codecs live in [iot-protocols](https://github.com/xiaowu-iot/iot-protocols).
-
-## Roadmap
-
-- Split-role and multi-node deployment: a cross-process event bus and command gateway, so access, platform and integration can scale separately
-- Receiving Annex H multimedia files and VOCs spectra over HTTP
 
 ## Support
 

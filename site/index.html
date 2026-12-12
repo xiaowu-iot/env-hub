@@ -281,7 +281,7 @@ footer{border-top:1px solid var(--line);padding:32px 0 48px;color:var(--ink-3);f
     <div class="sec-h">
       <div class="eyebrow" data-i18n="aEyebrow">架构</div>
       <h2 data-i18n="aTitle">接入、平台、互联，用事件总线串起来</h2>
-      <p data-i18n="aDesc">数采仪的报文在接入层解出来后变成事件，入库、报警、转发、推送各自订阅，一个慢了不拖累接入。当前版本全部角色在一个进程里运行。</p>
+      <p data-i18n="aDesc">数采仪的报文在接入层解出来后变成事件，入库、报警、转发、推送各自订阅，一个慢了不拖累接入。全部角色在一个进程里运行。</p>
     </div>
     <div class="arch">
       <div class="arch-scroll">
@@ -518,7 +518,7 @@ var I18N = {
     t4t:'报文监视', t4d:'实时收发，加密报文显示明文，点一条逐段解析',
     t5t:'HJ 212 转发', t5d:'上级平台链路、绑定、转发队列和补发',
     t6t:'报警', t6d:'超标、离线、标记异常、缺数等，确认和关闭',
-    aEyebrow:'架构', aTitle:'接入、平台、互联，用事件总线串起来', aDesc:'数采仪的报文在接入层解出来后变成事件，入库、报警、转发、推送各自订阅，一个慢了不拖累接入。当前版本全部角色在一个进程里运行。',
+    aEyebrow:'架构', aTitle:'接入、平台、互联，用事件总线串起来', aDesc:'数采仪的报文在接入层解出来后变成事件，入库、报警、转发、推送各自订阅，一个慢了不拖累接入。全部角色在一个进程里运行。',
     dDev:'数采仪', dTcp:'2025 可加密', dCore:'env-hub（单进程）', dAccess:'接入', dAccess1:'会话 · 版本 · 加解密', dAccess2:'联网激活 · 命令跟踪', dAccess3:'补采下发',
     dBus:'事件总线', dPlat:'平台', dPlat1:'台账 · 数据 · 完整性', dPlat2:'报警 · 通知', dPlat3:'权限 · AI', dInt:'互联', dInt1:'HJ 212 转发', dInt2:'数据推送',
     dCmd:'命令', dBrowser:'浏览器', dBiz1:'行业系统', dBiz2:'外部 Agent', dUpper:'上级 HJ 212 平台', dApi:'开放接口 / MCP',
@@ -573,7 +573,7 @@ var I18N = {
     t4t:'Frame monitor', t4d:'Live traffic, encrypted frames shown decrypted, click a frame to parse it',
     t5t:'HJ 212 forwarding', t5d:'Upper platform links, bindings, forwarding queue and resend',
     t6t:'Alarms', t6d:'Exceedances, outages, abnormal flags, missing data and more; acknowledge and close',
-    aEyebrow:'Architecture', aTitle:'Access, platform and integration, joined by an event bus', aDesc:'Frames decoded by the access layer become events. Storage, alarms, forwarding and push each subscribe on their own, so a slow consumer never holds up device access. In this version all roles run in one process.',
+    aEyebrow:'Architecture', aTitle:'Access, platform and integration, joined by an event bus', aDesc:'Frames decoded by the access layer become events. Storage, alarms, forwarding and push each subscribe on their own, so a slow consumer never holds up device access. All roles run in one process.',
     dDev:'DAUs', dTcp:'SM4 on 2025', dCore:'env-hub (single process)', dAccess:'Access', dAccess1:'sessions · versions', dAccess2:'encryption · activation', dAccess3:'commands · backfill',
     dBus:'Event bus', dPlat:'Platform', dPlat1:'ledger · data', dPlat2:'completeness · alarms', dPlat3:'permissions · AI', dInt:'Integration', dInt1:'HJ 212 forwarding', dInt2:'data push',
     dCmd:'commands', dBrowser:'Browser', dBiz1:'Business systems', dBiz2:'external agents', dUpper:'Upper HJ 212 platforms', dApi:'open API / MCP',

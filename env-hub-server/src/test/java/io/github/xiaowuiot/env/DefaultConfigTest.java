@@ -23,7 +23,7 @@ class DefaultConfigTest {
         }
     }
 
-    /** 附录 H 文件上传还没有实现：默认配置里不写它的端口，免得部署的人以为 9213 在监听 */
+    /** 附录 H 文件上传不启用：默认配置里不写它的端口，免得部署的人以为 9213 在监听 */
     @Test
     void noMediaPortInDefaults() throws IOException {
         try (InputStream in = DefaultConfigTest.class.getResourceAsStream("/application.yml")) {

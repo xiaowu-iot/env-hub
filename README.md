@@ -66,7 +66,7 @@ flowchart LR
     P -.开放接口 / MCP.-> AG["行业系统、外部 Agent"]
 ```
 
-数采仪的报文在接入层解出来后变成事件放进事件总线，入库、报警、转发、推送各自订阅，一个慢了不拖累接入。当前版本全部角色在一个进程里运行。详见 [架构说明](docs/architecture.md)。
+数采仪的报文在接入层解出来后变成事件放进事件总线，入库、报警、转发、推送各自订阅，一个慢了不拖累接入。全部角色在一个进程里运行。详见 [架构说明](docs/architecture.md)。
 
 ## 快速开始
 
@@ -193,11 +193,6 @@ docs/                  文档
 ```
 
 技术栈：JDK 21（虚拟线程、record、sealed + 模式匹配）、Spring Boot 4.2、Netty、H2 / MySQL 8 + Flyway、Vue 3。协议编解码在 [iot-protocols](https://github.com/xiaowu-iot/iot-protocols)。
-
-## 后续规划
-
-- 分角色、多节点部署：跨进程的事件总线和命令网关，接入、平台、互联分开扩容
-- 附录 H 多媒体文件、VOCs 谱图的 HTTP 上传接收
 
 ## 支持项目
 
