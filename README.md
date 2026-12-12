@@ -6,7 +6,7 @@
 
 2005 / 2017 / 2025 混接 → 数据入库与完整性 → 命令与补采 → 报警 → 转发上级平台与推送 → AI 值守，一个平台走完
 
-[English](README.en.md) · [快速开始](#快速开始) · [功能一览](#功能一览) · [文档](#文档) · [配套教程](https://learn.xiaowuiot.com)
+[English](README.en.md) · [官网](https://env-hub.xiaowuiot.com) · [快速开始](#快速开始) · [功能一览](#功能一览) · [文档](#文档) · [配套教程](https://learn.xiaowuiot.com)
 
 [![许可证](https://img.shields.io/badge/%E8%AE%B8%E5%8F%AF%E8%AF%81-Apache--2.0-blue)](LICENSE)
 [![JDK](https://img.shields.io/badge/JDK-21-orange)](#开发)

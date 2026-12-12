@@ -6,7 +6,7 @@
 
 Mixed 2005 / 2017 / 2025 access → data storage and completeness → commands and backfill → alarms → forwarding to upper platforms and push → AI on duty, all in one platform
 
-[简体中文](README.md) · [Quick start](#quick-start) · [Features](#features) · [Docs](#docs)
+[简体中文](README.md) · [Website](https://env-hub.xiaowuiot.com) · [Quick start](#quick-start) · [Features](#features) · [Docs](#docs)
 
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 [![JDK](https://img.shields.io/badge/JDK-21-orange)](#development)
