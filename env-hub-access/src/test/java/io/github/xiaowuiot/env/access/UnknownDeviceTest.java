@@ -101,8 +101,12 @@ class UnknownDeviceTest {
         Socket s = h.connect();
         send(s, data(A, "123456", "2011", "DataTime=20261211120000;w01018-Rtd=1"));
         await().atMost(Duration.ofSeconds(3)).until(() -> h.registry.find(A).isPresent());
-        for (int i = 10; i < 60; i++) {
-            send(s, data("999999900000" + i, "123456", "2011", "DataTime=20261211120000;w01018-Rtd=1"));
+        try {
+            for (int i = 10; i < 60; i++) {
+                send(s, data("999999900000" + i, "123456", "2011", "DataTime=20261211120000;w01018-Rtd=1"));
+            }
+        } catch (IOException e) {
+            // 一条连接换着多个 MN，服务端可能先把连接断了
         }
         Thread.sleep(500);
         assertThat(h.registry.autoCreatedCount()).isEqualTo(1);
